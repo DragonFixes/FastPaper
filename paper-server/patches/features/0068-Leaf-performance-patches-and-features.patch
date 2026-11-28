@@ -382,7 +382,7 @@ index 7c6632c6aed67ec6a5436e81ef8e4fac0082b297..5e92e32bca2d09373db2b304b699bf52
      }
  }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1c529059f 100644
+index 0dd3bbd46ad882ae89c477d2efbda8085ae0c87e..df03781acefd907ec98d7af7a8c5b492f5891f11 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -51,6 +51,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
@@ -413,7 +413,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
      }
  
      @Override
-@@ -294,6 +304,21 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -297,6 +307,21 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          try {
              final Boolean ticketBlockBefore = this.blockTicketUpdates();
              try {
@@ -435,7 +435,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
                  ((ChunkSystemEntity)entity).moonrise$setUpdatingSectionStatus(true);
                  try {
                      if (created) {
-@@ -442,7 +467,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -445,7 +470,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
              return Visibility.TICKING;
          }
          final FullChunkStatus entityStatus = ((ChunkSystemEntity)entity).moonrise$getChunkStatus();
@@ -451,7 +451,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
      }
  
      protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
-@@ -533,6 +565,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -536,6 +568,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
                  LOGGER.warn("Failed to remove entity " + entity + " from entity slices (" + sectionX + "," + sectionZ + ")");
              }
          }
@@ -459,7 +459,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
          ((ChunkSystemEntity)entity).moonrise$setSectionX(Integer.MIN_VALUE);
          ((ChunkSystemEntity)entity).moonrise$setSectionY(Integer.MIN_VALUE);
          ((ChunkSystemEntity)entity).moonrise$setSectionZ(Integer.MIN_VALUE);
-@@ -566,7 +599,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -569,7 +602,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          } finally { io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held); } // Swift - async entities: serialise shared-state writes
      }
  
@@ -468,7 +468,16 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
          // ensure we own the entity
          this.checkThread(entity, "Cannot move entity off-main");
  
-@@ -600,6 +633,12 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -592,7 +625,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         }
+         if (swift$held && (((ChunkSystemEntity)entity).moonrise$getSectionX() != sectionX
+             || ((ChunkSystemEntity)entity).moonrise$getSectionY() != sectionY || ((ChunkSystemEntity)entity).moonrise$getSectionZ() != sectionZ)) {
+-            return ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE ? null : this.moveEntity(entity);
++            return ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE ? null : this.moveEntity(entity, notificationMask);
+         }
+         // Swift end - async entities
+ 
+@@ -613,6 +646,12 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
              LOGGER.warn("Could not add entity " + entity + " to its new chunk section (" + newSectionX + "," + newSectionY + "," + newSectionZ + ") as it is already contained in the section");
          }
  
@@ -481,7 +490,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
          ((ChunkSystemEntity)entity).moonrise$setSectionX(newSectionX);
          ((ChunkSystemEntity)entity).moonrise$setSectionY(newSectionY);
          ((ChunkSystemEntity)entity).moonrise$setSectionZ(newSectionZ);
-@@ -657,6 +696,89 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -670,6 +709,89 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          }
      }
  
@@ -571,7 +580,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
      public void getHardCollidingEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
          final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
          final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
-@@ -917,11 +1039,13 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -930,11 +1052,13 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
              } else {
                  this.addChunk(chunkX, chunkZ, slices);
              }
@@ -585,7 +594,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
          this.removeChunk(chunkX, chunkZ);
      }
  
-@@ -976,6 +1100,34 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -989,6 +1113,34 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          }
      }
  
@@ -620,7 +629,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
      public static final class ChunkSlicesRegion {
  
          private final ChunkEntitySlices[] slices = new ChunkEntitySlices[REGION_SIZE * REGION_SIZE];
-@@ -1008,33 +1160,43 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -1021,33 +1173,43 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          }
      }
  
@@ -666,7 +675,7 @@ index 045057704ed788bd020c101d97921141e4b2395c..03f209ca27749dac192a7890af1d8ed1
              final Visibility tickingState = EntityLookup.getEntityStatus(entity);
  
              EntityLookup.this.removeEntity(entity);
-@@ -1045,9 +1207,24 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -1058,9 +1220,24 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
  
              this.entity.setLevelCallback(NoOpCallback.INSTANCE);
          }
@@ -2656,7 +2665,7 @@ index 20e5d7b80fef1d5469afdeefa573e1329e1644b6..1adcc0576308aab07b7ed73c214066f5
 +    // Paper end - optimise temptation lookups
  }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 7221a2bc2ac2063458166e3784089f6243d2527f..4a7ba0853466bb7faaa06eb179f3de6e35fd3d80 100644
+index 2c4dd8aa1f3da2b4d64f4f97c1285978687ee914..909b28ef12e3931c6ca05fcab31f69b022542c16 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -797,6 +797,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -3182,7 +3191,7 @@ index f1c57bc4310784999784d77678ea88912d6e41db..581aea02f6ed53d072caf47ddc051b49
  
      public static boolean hasWaterBreathing(final LivingEntity mob) {
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 1110c0bc46a1bbb2478bc67abc129d3784b974ae..14f4e075ddf0da256db4e1fa1b580e246129012e 100644
+index 3a827f606e1ec5e86328ca5bd021ed935504f553..0d0765de3ba9cba46aabe0a717eb5776d73c7727 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -166,7 +166,7 @@ public abstract class Entity
@@ -3289,8 +3298,8 @@ index 1110c0bc46a1bbb2478bc67abc129d3784b974ae..14f4e075ddf0da256db4e1fa1b580e24
 +    // Leaf start - Rewrite entity despawn time
 +    private int calculateMissedTicks() {
 +        return net.minecraft.server.MinecraftServer.currentTick - this.lastTickTime;
-     }
- 
++    }
++
 +    public final boolean detectDespawnTime() {
 +        return this.detectDespawnTime(false);
 +    }
@@ -3326,8 +3335,8 @@ index 1110c0bc46a1bbb2478bc67abc129d3784b974ae..14f4e075ddf0da256db4e1fa1b580e24
 +        }
 +        this.totalEntityAge++;
 +        this.updateLastTick();
-+    }
-+
+     }
+ 
 +    protected void updateLastTick() {
 +        this.lastTickTime = net.minecraft.server.MinecraftServer.currentTick;
 +    }
@@ -3836,7 +3845,7 @@ index 1110c0bc46a1bbb2478bc67abc129d3784b974ae..14f4e075ddf0da256db4e1fa1b580e24
                  if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
                      serverLevel.getWaypointManager().updateWaypoint(waypoint);
                  }
-@@ -5528,13 +5621,21 @@ public abstract class Entity
+@@ -5540,13 +5633,21 @@ public abstract class Entity
      @Override
      public void setLevelCallback(final EntityInLevelCallback levelCallback) {
          this.levelCallback = levelCallback;
@@ -3859,7 +3868,7 @@ index 1110c0bc46a1bbb2478bc67abc129d3784b974ae..14f4e075ddf0da256db4e1fa1b580e24
      }
  
      @Override
-@@ -5801,6 +5902,14 @@ public abstract class Entity
+@@ -5813,6 +5914,14 @@ public abstract class Entity
      }
      // Purpur end - Ridables
  
@@ -4442,7 +4451,7 @@ index 98034a4c96bf2972316078d3b3a49140921aab50..a2841d21529c28620ac68558cc528e13
      }
  
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 24a52129f9d2e4678cf292b0974d354b53f118d3..06ff7c98df8107f5f7ea3aaa7be02e13441698ab 100644
+index 716eac2d255f8871dfae25fb6935d00d69b68aeb..523ad4fb8caab5f1ff506172b8420ba9ce56b175 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -154,7 +154,7 @@ import org.bukkit.event.entity.EntityRegainHealthEvent;
@@ -6472,7 +6481,7 @@ index 8f67a2e50d2d52eedf6e9f5d5cdce9e5a7c68345..2ed79b97be5a7eb98f3d2da2a643c3d9
          this.goalSelector.addGoal(8, new WaterAvoidingRandomStrollGoal(this, 0.35));
          this.goalSelector.addGoal(9, new InteractGoal(this, Player.class, 3.0F, 1.0F));
 diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
-index 2b4914ff356655a6b5b3d17f4f545b32ebebea24..7bbc7e164024fa7b437c4bc098de9a6aa68a0840 100644
+index e2aa51970607b160bbf22af2f06d1d937116d5f7..024ca0de86a7e26008fb14b77427aaded349fbc5 100644
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
 @@ -528,7 +528,13 @@ public abstract class Player extends Avatar implements ContainerUser {

@@ -67,18 +67,22 @@ index 5b7ed8e5067683143c99473a126e17baa531903c..7d9b040b4784be83fee7a5dd55fad74a
          }
      }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141e4b2395c 100644
+index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..0dd3bbd46ad882ae89c477d2efbda8085ae0c87e 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-@@ -275,6 +275,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -275,7 +275,11 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
  
      public void entityStatusChange(final Entity entity, final ChunkEntitySlices slices, final Visibility oldVisibility, final Visibility newVisibility, final boolean moved,
                                     final boolean created, final boolean destroyed) {
 +        final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes
          this.checkThread(entity, "Entity status change must only happen on the main thread");
++        if (swift$held && moved && ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE) {
++            return; // Swift - async entities: removed by another thread after its move; the removal already hid it
++        }
  
          if (((ChunkSystemEntity)entity).moonrise$isUpdatingSectionStatus()) {
-@@ -370,6 +371,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+             // recursive status update
+@@ -370,6 +374,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
                  slices.stopPreventingStatusUpdates(false);
              }
          }
@@ -86,7 +90,7 @@ index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141
      }
  
      public void chunkStatusChange(final int x, final int z, final FullChunkStatus newStatus) {
-@@ -444,6 +446,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -444,6 +449,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
      }
  
      protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
@@ -94,7 +98,7 @@ index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141
          final BlockPos pos = entity.blockPosition();
          final int sectionX = pos.getX() >> 4;
          final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
-@@ -495,6 +498,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -495,6 +501,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          this.entityStatusChange(entity, slices, Visibility.HIDDEN, getEntityStatus(entity), false, !fromDisk, false);
  
          return true;
@@ -102,7 +106,7 @@ index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141
      }
  
      public boolean canRemoveEntity(final Entity entity) {
-@@ -509,6 +513,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -509,6 +516,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
      }
  
      protected void removeEntity(final Entity entity) {
@@ -110,7 +114,7 @@ index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141
          final int sectionX = ((ChunkSystemEntity)entity).moonrise$getSectionX();
          final int sectionY = ((ChunkSystemEntity)entity).moonrise$getSectionY();
          final int sectionZ = ((ChunkSystemEntity)entity).moonrise$getSectionZ();
-@@ -558,6 +563,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -558,6 +566,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          if (slices != null && slices.isEmpty()) {
              this.onEmptySlices(sectionX, sectionZ);
          }
@@ -118,15 +122,25 @@ index 7bff90cf6f55eb9a037e66b2a922210b44ed7339..045057704ed788bd020c101d97921141
      }
  
      protected ChunkEntitySlices moveEntity(final Entity entity) {
-@@ -575,6 +581,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -575,6 +584,17 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          if (newSectionX == sectionX && newSectionY == sectionY && newSectionZ == sectionZ) {
              return null;
          }
 +        final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes
++        // Swift start - async entities: the section fields were read before the lock; another thread may have removed
++        // the entity since (removal files it under Integer.MIN_VALUE) or moved it. Removed: nothing to move. Moved: redo
++        if (swift$held && ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE) {
++            return null;
++        }
++        if (swift$held && (((ChunkSystemEntity)entity).moonrise$getSectionX() != sectionX
++            || ((ChunkSystemEntity)entity).moonrise$getSectionY() != sectionY || ((ChunkSystemEntity)entity).moonrise$getSectionZ() != sectionZ)) {
++            return ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE ? null : this.moveEntity(entity);
++        }
++        // Swift end - async entities
  
          // ensure the new section is owned by this tick thread
          this.checkThread(newSectionX, newSectionZ, "Cannot move entity off-main");
-@@ -608,6 +615,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+@@ -608,6 +628,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          );
  
          return slices;
@@ -227,7 +241,7 @@ index c7aca4fb8fbfea24d59559730c68365ec33bf548..a3b2a371e427e1ffb0a194b0d9c54eea
  
      private Explosion.BlockInteraction getDestroyType(final GameRule<Boolean> gameRule) {
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 40bc2cec8a5de5234f90e5d8fe08c63470fb2f44..951eb1bdcda9418e99fc9ce62839aec719134051 100644
+index 40bc2cec8a5de5234f90e5d8fe08c63470fb2f44..4f4cff1a463421b5e54ca0948e7dfe9a1ac8314f 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -5059,11 +5059,12 @@ public abstract class Entity
@@ -246,8 +260,27 @@ index 40bc2cec8a5de5234f90e5d8fe08c63470fb2f44..951eb1bdcda9418e99fc9ce62839aec7
      }
  
      public ChunkPos chunkPosition() {
+@@ -5340,6 +5341,18 @@ public abstract class Entity
+ 
+     @Override
+     public final void setRemoved(final Entity.RemovalReason reason, org.bukkit.event.entity.EntityRemoveEvent.@Nullable Cause cause) { // CraftBukkit - add Bukkit remove cause
++        // Swift start - async entities: check and remove under the shared lock, or the check below can see another
++        // thread's status update of this entity (a move) in progress and refuse the removal
++        final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock();
++        try {
++            this.swift$setRemoved(reason, cause);
++        } finally {
++            io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held);
++        }
++    }
++
++    private void swift$setRemoved(final Entity.RemovalReason reason, org.bukkit.event.entity.EntityRemoveEvent.@Nullable Cause cause) {
++        // Swift end - async entities
+         // Paper start - rewrite chunk system
+         if (!((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this.level).moonrise$getEntityLookup().canRemoveEntity((Entity)(Object)this)) {
+             LOGGER.warn("Entity " + this + " is currently prevented from being removed from the world since it is processing section status updates", new Throwable());
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 741dd904a1bdaa094d066c890a085cbd7f2c1a4f..b56548c7c87e624271a1653da47b298915c9eedf 100644
+index 49e4e0ef722716909b0a369c1f87c83555947d0b..ccd484a004e5b3d5b28e2630db42fc0bc70d0acb 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -1440,6 +1440,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin

@@ -1417,7 +1417,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          // Paper end - rewrite chunk system
      }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index ea2d18c5f0a941e8af52e301855231968ae10b9f..7221a2bc2ac2063458166e3784089f6243d2527f 100644
+index deeca9cf5d64020e427d5df7d116ed9a12c627db..2c4dd8aa1f3da2b4d64f4f97c1285978687ee914 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -451,6 +451,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -2480,7 +2480,7 @@ index 27bb2fcec956ae57596fe1091c395a663eefd801..86314884bfd3a1637888c2440efd5cb4
              // Purpur end - Configurable daylight cycle
              this.setDirty();
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 6cb0e125c1cff9099e286bf7f223322fe8a2d141..1110c0bc46a1bbb2478bc67abc129d3784b974ae 100644
+index 3150fbfc95497ac7573d4df80859499e94955258..3a827f606e1ec5e86328ca5bd021ed935504f553 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -175,7 +175,7 @@ public abstract class Entity
@@ -2546,7 +2546,7 @@ index 6cb0e125c1cff9099e286bf7f223322fe8a2d141..1110c0bc46a1bbb2478bc67abc129d37
                  output.putInt("Bukkit.MaxAirSupply", this.getMaxAirSupply());
              }
              output.putInt("Spigot.ticksLived", this.totalEntityAge); // Paper
-@@ -5819,4 +5800,34 @@ public abstract class Entity
+@@ -5831,4 +5812,34 @@ public abstract class Entity
          return false;
      }
      // Purpur end - Ridables
@@ -2664,7 +2664,7 @@ index 16f93e7a1a89a1581dbbe1235ced1863126dc007..e7d4037e81e0e813aa1db8538d808533
      private int repairPlayerItems(final ServerPlayer player, final int amount) {
          Optional<EnchantedItemInUse> selected = level().purpurConfig.useBetterMending ? EnchantmentHelper.getMostDamagedItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player) :EnchantmentHelper.getRandomItemWith(// Purpur - Add option to mend the most damaged equipment first
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 21f9dcd977fc0c4bf468e53afbb5b9ee92d5e5f9..24a52129f9d2e4678cf292b0974d354b53f118d3 100644
+index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d69b68aeb 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -235,6 +235,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin

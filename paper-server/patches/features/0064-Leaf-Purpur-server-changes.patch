@@ -858,7 +858,7 @@ index a3b2a371e427e1ffb0a194b0d9c54eea22e94bef..beb6d333177661de1756692a38c47f15
                  }
                  // Paper end - Fix merchant inventory not closing on entity removal
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 784e29ee2453c696988702315d1947e100e2709a..64e14ac4f4e7731faf35be506e810be140c9971f 100644
+index 0c10c3c8ead54930aa2e6f9cfede5ead2b12ed22..01f76744101fdb9efbfb6b6fb3e8ace280385882 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -446,6 +446,9 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -1876,7 +1876,7 @@ index ae3c3947e239b46ce47d361d33a41fe88fb730c3..bffd23881a6aaa4e1aaf9437b26fdaed
      }
  
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index e0169f5c94fffbc857e30088957c37282da80a16..b1163513254724c1ef2dc29c220550f44c1b79f1 100644
+index 6fd4ada36c35cc7fb80a031e5acc2c2f83644757..675786e0e8bbb38bdb1e6857497bd78429ade5f3 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -167,6 +167,7 @@ public abstract class Entity
@@ -2092,7 +2092,7 @@ index e0169f5c94fffbc857e30088957c37282da80a16..b1163513254724c1ef2dc29c220550f4
      }
  
      public void onExplosionHit(final @Nullable Entity explosionCausedBy) {
-@@ -5651,4 +5714,44 @@ public abstract class Entity
+@@ -5663,4 +5726,44 @@ public abstract class Entity
          return ((ServerLevel) this.level()).isPositionEntityTicking(this.blockPosition());
      }
      // Paper end
@@ -2230,7 +2230,7 @@ index 3a594416e711fc6fdbf0ac7c3484a9830324d4d8..16f93e7a1a89a1581dbbe1235ced1863
              ItemStack itemStack = selected.get().itemStack();
              int toRepairFromXpAmount = EnchantmentHelper.modifyDurabilityToRepairFromXp(player.level(), itemStack, amount);
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 3f133689f54f06556d524e12cf01df99a851dfdf..f80244f85caf3f4796256a14893d9dad270f292d 100644
+index ab41fff4f2198c9919a986e6fe841171fb6462d2..07d832b3518efe6c511043a92d78fde753de5e8c 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -259,9 +259,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -13859,7 +13859,7 @@ index 625996a7e1c6ec51312d25d7a94a08caccba32de..c45f507573f98add97b9b48254f889de
                  spawnPosition = spawnPos;
                  break;
 diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
-index 6734876be33b09d36059336da680c34ff33a58fe..18847eb37d53ce01397b03cbcf8a22d2cd7df771 100644
+index f622b7fdf04d2fb0dd9dd5905661db7bb1e36cc6..084e44a7b2f88f666180ef41f65fdef8b2d58dd7 100644
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
 @@ -174,17 +174,40 @@ public abstract class Player extends Avatar implements ContainerUser {
@@ -14462,7 +14462,7 @@ index eece08119c52628d0918d90b595276210062b5ed..2e5ea2e0f0b0776d12ac29b5737871e6
                  Vec3 deltaMovement = this.getDeltaMovement();
                  double dx = deltaMovement.x;
 diff --git a/net/minecraft/world/food/FoodData.java b/net/minecraft/world/food/FoodData.java
-index 38ccab90d09c92e6b70d1457931b64fb4e6ff7ec..e0daaf002104bd72a1412856f84e185618157b30 100644
+index 15961c16d08acc53a8ab01161210e6eef18ee954..b33b64080b3d1a9c82cffcbcb6e24fe7368b31d7 100644
 --- a/net/minecraft/world/food/FoodData.java
 +++ b/net/minecraft/world/food/FoodData.java
 @@ -87,7 +87,7 @@ public class FoodData {

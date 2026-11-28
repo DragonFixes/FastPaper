@@ -467,6 +467,136 @@ final class SwiftAsyncTests {
     }
 
     /**
+     * An entity removed by another worker while its own tick is still moving it (a frog eating a slime, a mob
+     * picking up an item that ticks on another worker). Each victim is moved back and forth across a
+     * chunk-section border on one thread while its partner, ticking side by side on another thread, discards
+     * it. Moonrise's removal files the entity under section {@code Integer.MIN_VALUE}; a move that had read the
+     * section fields before taking the shared lock then threw {@code NullPointerException: "old" is null} in
+     * {@code EntityLookup.moveEntity}, or filed the removed entity into a chunk again. Neither may happen: no
+     * move throws and no chunk keeps a removed entity. Runs parallel phases directly (as
+     * {@link #workerChunkLoad}), so it checks this in every mode.
+     */
+    static void removedWhileMoving(final GameTestHelper helper) {
+        final ServerLevel level = helper.getLevel();
+        final var lookup = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel) level).moonrise$getEntityLookup();
+        final BlockPos base = helper.absolutePos(new BlockPos(4, 1, 4));
+        final double border = ((base.getY() >> 4) + 1) << 4; // a section border above the platform
+        final int pairs = 32;
+        final int rounds = 40;
+        final java.util.concurrent.atomic.AtomicInteger thrown = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicReference<Throwable> first = new java.util.concurrent.atomic.AtomicReference<>();
+        final Set<String> threads = ConcurrentHashMap.newKeySet();
+        final StringBuilder p = new StringBuilder();
+        int ghosts = 0;
+        int roundsRun = 0;
+        final int minBefore = SwiftAsync.minParallel;
+        SwiftAsync.minParallel = 1;
+        try {
+            for (int round = 0; round < rounds; round++) {
+                roundsRun++;
+                final List<Entity> order = new ArrayList<>();
+                final Map<Entity, Integer> victimIndex = new HashMap<>();
+                final Map<Entity, Entity> victimOf = new HashMap<>();
+                final Entity[] victims = new Entity[pairs];
+                for (int i = 0; i < pairs; i++) {
+                    final BlockPos at = new BlockPos(1 + i % 7, 1, 1 + (i / 7) % 7);
+                    final Mob victim = mob(helper, EntityTypes.ZOMBIE, at);
+                    victim.setNoAi(true);
+                    final Mob killer = mob(helper, EntityTypes.ZOMBIE, at);
+                    killer.setNoAi(true);
+                    victims[i] = victim;
+                    victimIndex.put(victim, i);
+                    victimOf.put(killer, victim);
+                    order.add(victim); // one entity per task, so victim i and its killer run side by side
+                    order.add(killer);
+                }
+                final java.util.concurrent.atomic.AtomicIntegerArray started = new java.util.concurrent.atomic.AtomicIntegerArray(pairs);
+                final java.util.concurrent.atomic.AtomicIntegerArray killed = new java.util.concurrent.atomic.AtomicIntegerArray(pairs);
+                SwiftAsync.tickEntities(level, order, entity -> {
+                    threads.add(Thread.currentThread().getName());
+                    final Integer vi = victimIndex.get(entity);
+                    if (vi != null) {
+                        final double x = entity.getX();
+                        final double z = entity.getZ();
+                        final long deadline = System.nanoTime() + 20_000_000L;
+                        started.set(vi, 1);
+                        int stopAt = -1;
+                        try {
+                            for (int i = 0; ; i++) {
+                                entity.setPos(x, (i & 1) == 0 ? border - 0.5 : border + 0.5, z); // crosses the border every time
+                                if (stopAt < 0 && killed.get(vi) != 0) {
+                                    stopAt = i + 64; // keep moving a little after the removal
+                                }
+                                if ((stopAt >= 0 && i >= stopAt) || System.nanoTime() > deadline) {
+                                    break;
+                                }
+                            }
+                        } catch (final Throwable t) {
+                            thrown.incrementAndGet();
+                            first.compareAndSet(null, t);
+                        }
+                        return;
+                    }
+                    final Entity victim = victimOf.get(entity);
+                    final int i = victimIndex.get(victim);
+                    final long deadline = System.nanoTime() + 20_000_000L;
+                    while (started.get(i) == 0 && System.nanoTime() < deadline) {
+                        Thread.onSpinWait();
+                    }
+                    victim.discard();
+                    killed.set(i, 1);
+                });
+                for (final Entity victim : victims) {
+                    if (!victim.isRemoved()) {
+                        p.append("\n  victim not removed: ").append(victim);
+                    }
+                    if (level.getEntity(victim.getId()) != null) {
+                        p.append("\n  removed victim still found by id: ").append(victim);
+                    }
+                }
+                for (int cx = (base.getX() >> 4) - 1; cx <= (base.getX() >> 4) + 1; cx++) {
+                    for (int cz = (base.getZ() >> 4) - 1; cz <= (base.getZ() >> 4) + 1; cz++) {
+                        final var slices = lookup.getChunk(cx, cz);
+                        if (slices == null) {
+                            continue;
+                        }
+                        for (final Entity e : slices.getAllEntities()) {
+                            if (e.isRemoved()) {
+                                ghosts++;
+                            }
+                        }
+                    }
+                }
+                for (final Entity e : order) {
+                    e.discard();
+                }
+                if (thrown.get() != 0 || ghosts != 0 || !p.isEmpty()) {
+                    break;
+                }
+            }
+        } finally {
+            SwiftAsync.minParallel = minBefore;
+        }
+        if (thrown.get() != 0) {
+            LOG.error("[SwiftGameTests] async removed while moving: a move threw", first.get());
+            p.append("\n  ").append(thrown.get()).append(" moves of a removed entity threw, first: ").append(first.get());
+        }
+        if (ghosts != 0) {
+            p.append("\n  ").append(ghosts).append(" removed entities still filed in a chunk's entity slices");
+        }
+        if (SwiftAsync.THREADS > 0 && threads.stream().noneMatch(n -> n.startsWith("Swift Entity Worker"))) {
+            p.append("\n  no worker thread took part (threads: ").append(threads).append(')');
+        }
+        LOG.info("[SwiftGameTests] async removed while moving: {} pairs, {} of {} rounds run, {} threads",
+            pairs, roundsRun, rounds, threads.size());
+        if (!p.isEmpty()) {
+            helper.fail(Component.literal("after " + roundsRun + " rounds:" + p));
+        } else {
+            helper.succeed();
+        }
+    }
+
+    /**
      * Optional: cost of one entity tick pass over 300 villagers (brains, sensors, pathfinding), serial vs
      * parallel, measured on the same mobs. Entity cramming is switched off for the duration.
      */

@@ -88,6 +88,7 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("async_breeding_one_child_per_pair"), SwiftAsyncTests::breedingOneChildPerPair);
         register.accept(key("async_villagers_one_job_site_each"), SwiftAsyncTests::villagersOneJobSiteEach);
         register.accept(key("async_worker_chunk_load"), SwiftAsyncTests::workerChunkLoad);
+        register.accept(key("async_removed_while_moving"), SwiftAsyncTests::removedWhileMoving);
         register.accept(key("bench_async_entities"), SwiftAsyncTests::bench);
         register.accept(key("async_cramming_counts"), SwiftAsyncTests::crammingCounts);
         register.accept(key("tracker_pairs_and_unpairs"), SwiftTrackerTests::pairsAndUnpairs);

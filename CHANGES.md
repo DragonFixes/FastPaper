@@ -230,6 +230,25 @@ behave differently. This is the same trade-off Async makes.
   - The villager "nearest living entities" sensor sorted mobs by a distance that changed during the sort
     (they move on other threads), which makes Java's sort throw: in the parallel phase it now measures each
     distance once and sorts by those numbers.
+- **Fix (2026-11-24): an entity removed by another thread while its own tick moves it.** One full GameTest
+  run with every parallel switch on logged `NullPointerException: ... because "old" is null` in
+  `EntityLookup.moveEntity`, on a worker ticking a slime (in `brain_all_types`, which also has a frog, and
+  frogs eat small slimes). The cause was not a chunk unload. Moonrise's removal files the entity under section
+  `Integer.MIN_VALUE`, and `moveEntity` read the section fields *before* taking the shared lock. So a worker
+  still moving an entity that another worker had just removed (eaten, picked up, discarded) looked up a chunk
+  that does not exist. With slightly different timing it filed the removed entity into a chunk again instead.
+  Two related windows had the same cause. The status update after the move could bring the removed entity
+  back into the tracked lists (the tracker then crashed on its missing chunk data). And `Entity#setRemoved`
+  ran its "is this entity in the middle of a status update" check without the lock, so it could catch the
+  mover's update half-way and silently **refuse the removal** (the slime would survive being eaten). Now, only
+  while the parallel phase holds the lock: `moveEntity` re-checks the section fields under the lock (removed:
+  no move; moved by another thread: redo with the current fields), the status update after a move skips an
+  entity that was removed meanwhile, and `setRemoved` runs entirely under the lock. Serial ticking takes none
+  of these paths. Test `async_removed_while_moving`: 32 entities per round are moved across a chunk-section
+  border on one thread while a partner on another thread discards each one, for 40 rounds. Afterwards no move
+  may have thrown, every victim must be removed, and no chunk may still hold a removed entity. Before the
+  fix it failed in the first round every time (11-22 NPEs, or refused removals, or the tracker crash); after
+  it, 40/40 rounds in 6 of 6 runs. It runs its parallel phases directly, so it checks this in every mode.
 
 **Gain:** entity ticking spreads over the CPU cores. Benchmark (`bench_async_entities`): one entity tick pass
 over 300 villagers takes 2.9 ms serially and 0.65 ms in parallel with 8 workers plus the main thread
