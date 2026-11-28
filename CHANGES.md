@@ -277,7 +277,7 @@ nearby players should see it (pairing: spawn packet; unpairing: remove packet) a
 rotation and data changes to them. Its cost grows with entities x players near them (0.9 ms/tick in a profile
 with 8,000 zombies and one player).
 
-**Now (with `-Dswift.asyncTracker=true`, or `parallel-entity-tracker.enabled: true` in `config/swift.yml`):**
+**Now (with `-Dswift.asyncTracker=true`, or `parallel-entity-tracker.enabled: true` in `config/fastpaper-global.yml`):**
 the same per-entity work is shared out to the worker threads of patch 0045 (the main thread helps). Entity
 ticking is finished at that point, so no entity changes while its packets are built.
 
@@ -412,7 +412,7 @@ comparator sort), `sort_sensor_memory_nearest_first` (a real villager's sensor m
 ---
 ## 0051: async pathfinding (`swift-invasive`, off by default)
 
-**Like 0045, this changes timing**, so it is off unless `async-pathfinding.enabled: true` in swift.yml
+**Like 0045, this changes timing**, so it is off unless `async-pathfinding.enabled: true` in fastpaper-global.yml
 (`-Dswift.asyncPathfinding=true`). Threads: `async-pathfinding.threads` (default 2).
 
 **Before:** every path search (A* over the blocks around the mob) runs on the main thread inside the mob's
@@ -570,7 +570,7 @@ before decoding, and saves collect into a `ChunkBuffer`, so nothing is streamed 
 - One compressor and one decompressor per thread; they are freed when the thread dies.
 - Natives in the jar: `linux_x86_64/libdeflate.so` (needs glibc 2.14+) and `windows_x86_64/libdeflate.dll`,
   built from the libdeflate 1.26 source with `-O2`; libdeflate picks its AVX2/BMI2 code at run time.
-- Switches: `swift.nativeDeflate` (swift.yml `optimizations.native-region-deflate`), level
+- Switches: `swift.nativeDeflate` (fastpaper-global.yml `optimizations.native-region-deflate`), level
   `swift.nativeDeflate.level` (0-12, default 6 = the JDK's default, same file size), and
   `swift.nativeDeflate.library=<path>` to use a system libdeflate instead.
 
@@ -809,7 +809,7 @@ where they are.
 
 `/locate structure` and `/locate biome`, eyes of ender and dolphin treasure searches can take seconds on a
 far or modded world, all on the main thread; that freezes the server and can trip the watchdog. With
-`async-locate.enabled: true` in `config/swift.yml` (`-Dfastpaper.asyncLocate=true`) the search runs on locate
+`async-locate.enabled: true` in `config/fastpaper-global.yml` (`-Dfastpaper.asyncLocate=true`) the search runs on locate
 threads instead, like the [Async Locator](https://github.com/thebrightspark/AsyncLocator) mod (bright_spark,
 MIT; see also [Async Locator Refined](https://github.com/Alvaro842DEV/AsyncLocator-Refined)). Off by default:
 the answer arrives a few ticks later.

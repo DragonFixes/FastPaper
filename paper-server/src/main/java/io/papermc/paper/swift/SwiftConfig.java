@@ -6,7 +6,8 @@ import java.util.List;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 /**
- * Swift - {@code config/swift.yml} (next to Paper's own config files): one place for every Swift switch.
+ * Swift - {@code config/fastpaper-global.yml} (next to Paper's own config files): one place for every Swift and
+ * FastPaper switch. A {@code config/swift.yml} from older builds is renamed to it on the first start.
  * <p>
  * Read once at startup, before any server class looks at its switch. Every switch is still a Java system
  * property ({@code -Dswift.*}); a property given on the command line wins over the file. A missing file
@@ -110,14 +111,22 @@ public final class SwiftConfig {
     );
 
     public static void load(final File configDir) {
-        final File file = new File(configDir, "swift.yml");
+        final File file = new File(configDir, "fastpaper-global.yml");
+        final File legacy = new File(configDir, "swift.yml");
+        if (!file.exists() && legacy.isFile()) {
+            if (legacy.renameTo(file)) {
+                System.out.println("[FastPaper] renamed " + legacy.getPath() + " to " + file.getName());
+            } else {
+                System.err.println("[FastPaper] could not rename " + legacy.getPath() + " to " + file.getName() + "; its settings are not read");
+            }
+        }
         final YamlConfiguration yaml = file.isFile() ? YamlConfiguration.loadConfiguration(file) : new YamlConfiguration();
         boolean changed = !file.isFile();
         yaml.options().setHeader(List.of(
-            "Swift Paper settings. Restart the server to apply changes.",
-            "Each setting is also a Java system property (shown in the comment); -Dswift.<name>=... on the",
+            "FastPaper settings. Restart the server to apply changes.",
+            "Each setting is also a Java system property (shown in the comment); -D<property>=... on the",
             "command line overrides this file.",
-            "Details: CHANGES.md in the Swift Paper repository."));
+            "Details: CHANGES.md in the FastPaper repository."));
         yaml.options().parseComments(true);
 
         final List<String> applied = new ArrayList<>();
@@ -154,9 +163,9 @@ public final class SwiftConfig {
                 configDir.mkdirs();
                 yaml.save(file);
             } catch (final Exception e) {
-                System.err.println("[Swift] could not write " + file + ": " + e);
+                System.err.println("[FastPaper] could not write " + file + ": " + e);
             }
         }
-        System.out.println("[Swift] loaded " + file.getPath() + (applied.isEmpty() ? " (all defaults)" : ", non-default: " + String.join(", ", applied)));
+        System.out.println("[FastPaper] loaded " + file.getPath() + (applied.isEmpty() ? " (all defaults)" : ", non-default: " + String.join(", ", applied)));
     }
 }

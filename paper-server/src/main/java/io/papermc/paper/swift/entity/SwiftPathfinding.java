@@ -31,7 +31,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Swift - async pathfinding: a ground mob's path search runs on a pathfinding thread instead of the main thread.
- * Off by default ({@code -Dswift.asyncPathfinding=true}, {@code async-pathfinding.enabled} in swift.yml).
+ * Off by default ({@code -Dswift.asyncPathfinding=true}, {@code async-pathfinding.enabled} in fastpaper-global.yml).
  * <p>
  * <b>How a request works.</b> {@code PathNavigation#createPath} does everything up to the search as usual on the
  * main thread (the checks, {@code EntityPathfindEvent}, the region snapshot of loaded chunks), plus the part of

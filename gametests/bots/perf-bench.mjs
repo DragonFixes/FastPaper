@@ -48,7 +48,7 @@ const SCENARIO = process.env.SCENARIO || 'farm'
 
 function prepare () {
   for (const d of ['world', 'world_nether', 'world_the_end']) fs.rmSync(path.join(RUN, d), { recursive: true, force: true })
-  fs.rmSync(path.join(RUN, 'config', 'swift.yml'), { force: true })
+  fs.rmSync(path.join(RUN, 'config', 'fastpaper-global.yml'), { force: true })
   fs.writeFileSync(path.join(RUN, 'eula.txt'), 'eula=true\n')
   const spawn = SCENARIO === 'spawn'
   fs.writeFileSync(path.join(RUN, 'server.properties'), [
