@@ -1,0 +1,292 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Sat, 28 Nov 2026 15:33:07 -0500
+Subject: [PATCH] FastPaper: async locate for commands, eyes of ender and
+ dolphins
+
+
+diff --git a/net/minecraft/server/commands/LocateCommand.java b/net/minecraft/server/commands/LocateCommand.java
+index d018ec1c7876ddc883223d548fbe6a513e14bcfe..ee66eb7df854fb04b37d7e29174a4f078ed84a3e 100644
+--- a/net/minecraft/server/commands/LocateCommand.java
++++ b/net/minecraft/server/commands/LocateCommand.java
+@@ -99,6 +99,24 @@ public class LocateCommand {
+         BlockPos sourcePos = BlockPos.containing(source.getPosition());
+         ServerLevel serverLevel = source.getLevel();
+         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
++        // FastPaper start - async locate
++        if (io.papermc.paper.fastpaper.locate.AsyncLocate.forCommand(source)) {
++            io.papermc.paper.fastpaper.locate.AsyncLocate.onMain(
++                serverLevel, io.papermc.paper.fastpaper.locate.AsyncLocate.structure(serverLevel, target, sourcePos, 100), (found, error) -> {
++                    stopwatch.stop();
++                    if (sendAsyncFailure(source, error, resourceOrTag.asPrintable())) {
++                        return;
++                    }
++                    if (found == null) {
++                        source.sendFailure(ComponentUtils.fromMessage(ERROR_STRUCTURE_NOT_FOUND.create(resourceOrTag.asPrintable()).getRawMessage()));
++                    } else {
++                        showLocateResult(source, resourceOrTag, sourcePos, found, "commands.locate.structure.success", false, stopwatch.elapsed());
++                    }
++                }
++            );
++            return 1;
++        }
++        // FastPaper end - async locate
+         Pair<BlockPos, Holder<Structure>> nearest = serverLevel.getChunkSource()
+             .getGenerator()
+             .findNearestMapStructure(serverLevel, target, sourcePos, 100, false);
+@@ -113,6 +131,24 @@ public class LocateCommand {
+     private static int locateBiome(final CommandSourceStack source, final ResourceOrTagArgument.Result<Biome> elementOrTag) throws CommandSyntaxException {
+         BlockPos sourcePos = BlockPos.containing(source.getPosition());
+         Stopwatch stopwatch = Stopwatch.createStarted(Util.TICKER);
++        // FastPaper start - async locate
++        if (io.papermc.paper.fastpaper.locate.AsyncLocate.forCommand(source)) {
++            io.papermc.paper.fastpaper.locate.AsyncLocate.onMain(
++                source.getLevel(), io.papermc.paper.fastpaper.locate.AsyncLocate.biome(source.getLevel(), elementOrTag, sourcePos, 6400, 32, 64), (found, error) -> {
++                    stopwatch.stop();
++                    if (sendAsyncFailure(source, error, elementOrTag.asPrintable())) {
++                        return;
++                    }
++                    if (found == null) {
++                        source.sendFailure(ComponentUtils.fromMessage(ERROR_BIOME_NOT_FOUND.create(elementOrTag.asPrintable()).getRawMessage()));
++                    } else {
++                        showLocateResult(source, elementOrTag, sourcePos, found, "commands.locate.biome.success", true, stopwatch.elapsed());
++                    }
++                }
++            );
++            return 1;
++        }
++        // FastPaper end - async locate
+         Pair<BlockPos, Holder<Biome>> nearest = source.getLevel().findClosestBiome3d(elementOrTag, sourcePos, 6400, 32, 64);
+         stopwatch.stop();
+         if (nearest == null) {
+@@ -122,6 +158,25 @@ public class LocateCommand {
+         }
+     }
+ 
++    // FastPaper start - async locate
++    /**
++     * Handles an async search that finished without an answer, or a player who left meanwhile. Returns true when
++     * nothing more should be sent.
++     */
++    private static boolean sendAsyncFailure(final CommandSourceStack source, final @org.jspecify.annotations.Nullable Throwable error, final String target) {
++        if (source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player && player.hasDisconnected()) {
++            return true;
++        }
++        if (error == null) {
++            return false;
++        }
++        source.sendFailure(io.papermc.paper.fastpaper.locate.AsyncLocate.isQueueFull(error)
++            ? Component.literal("Too many locate searches are running, try again in a moment")
++            : Component.literal("An error occurred while locating " + target));
++        return true;
++    }
++    // FastPaper end - async locate
++
+     private static int locatePoi(final CommandSourceStack source, final ResourceOrTagArgument.Result<PoiType> resourceOrTag) throws CommandSyntaxException {
+         BlockPos sourcePos = BlockPos.containing(source.getPosition());
+         ServerLevel serverLevel = source.getLevel();
+diff --git a/net/minecraft/world/entity/animal/dolphin/Dolphin.java b/net/minecraft/world/entity/animal/dolphin/Dolphin.java
+index 8ad590908a917d8c8e6ed722534fe18060b4679c..9446389a20e4101ab06afca24a3acdc3f9f2d2e6 100644
+--- a/net/minecraft/world/entity/animal/dolphin/Dolphin.java
++++ b/net/minecraft/world/entity/animal/dolphin/Dolphin.java
+@@ -491,6 +491,7 @@ public class Dolphin extends AgeableWaterCreature {
+     private static class DolphinSwimToTreasureGoal extends Goal {
+         private final Dolphin dolphin;
+         private boolean stuck;
++        private java.util.concurrent.@Nullable CompletableFuture<?> locating; // FastPaper - async locate: the running treasure search
+ 
+         public DolphinSwimToTreasureGoal(final Dolphin dolphin) {
+             this.dolphin = dolphin;
+@@ -510,6 +511,11 @@ public class Dolphin extends AgeableWaterCreature {
+ 
+         @Override
+         public boolean canContinueToUse() {
++            // FastPaper start - async locate: wait for the search where vanilla would have its answer already
++            if (this.locating != null) {
++                return this.dolphin.getAirSupply() >= 100;
++            }
++            // FastPaper end - async locate
+             BlockPos treasurePos = this.dolphin.treasurePos;
+             return treasurePos != null
+                 && !BlockPos.containing(treasurePos.getX(), this.dolphin.getY(), treasurePos.getZ()).closerToCenterThan(this.dolphin.position(), 4.0)
+@@ -524,7 +530,32 @@ public class Dolphin extends AgeableWaterCreature {
+                 this.stuck = false;
+                 this.dolphin.getNavigation().stop();
+                 BlockPos dolphinPos = this.dolphin.blockPosition();
++                // FastPaper start - async locate
++                if (io.papermc.paper.fastpaper.locate.AsyncLocate.forDolphins()) {
++                    final java.util.concurrent.CompletableFuture<@Nullable BlockPos> search =
++                        io.papermc.paper.fastpaper.locate.AsyncLocate.structure(level, StructureTags.DOLPHIN_LOCATED, dolphinPos, 50);
++                    this.locating = search;
++                    io.papermc.paper.fastpaper.locate.AsyncLocate.onMain(level, search, (found, error) -> {
++                        if (this.locating != search) {
++                            return; // the goal stopped or started a new search meanwhile
++                        }
++                        this.locating = null;
++                        if (!this.dolphin.isRemoved() && this.dolphin.level() == level) {
++                            this.useTreasure(level, found);
++                        }
++                    });
++                    return;
++                }
++                // FastPaper end - async locate
+                 BlockPos treasurePos = level.findNearestMapStructure(StructureTags.DOLPHIN_LOCATED, dolphinPos, 50, false);
++                this.useTreasure(level, treasurePos); // FastPaper - async locate
++            }
++        }
++
++        // FastPaper start - async locate
++        private void useTreasure(final ServerLevel level, final @Nullable BlockPos treasurePos) {
++            {
++                // FastPaper end - async locate
+                 if (treasurePos != null) {
+                     this.dolphin.treasurePos = treasurePos;
+                     level.broadcastEntityEvent(this.dolphin, EntityEvent.DOLPHIN_LOOKING_FOR_TREASURE);
+@@ -536,6 +567,12 @@ public class Dolphin extends AgeableWaterCreature {
+ 
+         @Override
+         public void stop() {
++            // FastPaper start - async locate: stopped before the answer came; keep the fish for the next try
++            if (this.locating != null) {
++                this.locating = null;
++                return;
++            }
++            // FastPaper end - async locate
+             BlockPos treasurePos = this.dolphin.treasurePos;
+             if (treasurePos == null
+                 || BlockPos.containing(treasurePos.getX(), this.dolphin.getY(), treasurePos.getZ()).closerToCenterThan(this.dolphin.position(), 4.0)
+@@ -546,6 +583,7 @@ public class Dolphin extends AgeableWaterCreature {
+ 
+         @Override
+         public void tick() {
++            if (this.locating != null) return; // FastPaper - async locate: no target yet
+             if (this.dolphin.treasurePos != null) {
+                 Level level = this.dolphin.level();
+                 if (this.dolphin.closeToNextPos() || this.dolphin.getNavigation().isDone()) {
+diff --git a/net/minecraft/world/item/EnderEyeItem.java b/net/minecraft/world/item/EnderEyeItem.java
+index c4142579c30d65baea9b6b249dc27f76077d39e8..050e3c3330f0a7b7d6d4fa55922d17576c0154b8 100644
+--- a/net/minecraft/world/item/EnderEyeItem.java
++++ b/net/minecraft/world/item/EnderEyeItem.java
+@@ -113,18 +113,45 @@ public class EnderEyeItem extends Item {
+ 
+         player.startUsingItem(hand);
+         if (level instanceof ServerLevel serverLevel) {
++            // FastPaper start - async locate: throw the eye once the stronghold is found, if the eye is still in hand
++            if (io.papermc.paper.fastpaper.locate.AsyncLocate.forEyeOfEnder()) {
++                io.papermc.paper.fastpaper.locate.AsyncLocate.onMain(
++                    serverLevel, io.papermc.paper.fastpaper.locate.AsyncLocate.structure(serverLevel, StructureTags.EYE_OF_ENDER_LOCATED, player.blockPosition(), 100),
++                    (found, error) -> {
++                        ItemStack held = player.getItemInHand(hand);
++                        if (found != null && !player.isRemoved() && player.level() == serverLevel && held.is(this)) {
++                            this.throwEye(serverLevel, player, held, found);
++                        }
++                    }
++                );
++                return InteractionResult.SUCCESS_SERVER;
++            }
++            // FastPaper end - async locate
+             BlockPos nearestMapFeature = serverLevel.findNearestMapStructure(StructureTags.EYE_OF_ENDER_LOCATED, player.blockPosition(), 100, false);
+             if (nearestMapFeature == null) {
+                 return InteractionResult.CONSUME;
+             }
+ 
++            // FastPaper start - async locate
++            if (!this.throwEye(serverLevel, player, itemStack, nearestMapFeature)) {
++                return InteractionResult.FAIL;
++            }
++        }
++
++        return InteractionResult.SUCCESS_SERVER;
++    }
++
++    /** Throws an eye of ender towards {@code nearestMapFeature}; false when a plugin cancelled its spawn. */
++    private boolean throwEye(final ServerLevel level, final Player player, final ItemStack itemStack, final BlockPos nearestMapFeature) {
++        {
++            // FastPaper end - async locate
+             EyeOfEnder eyeOfEnder = new EyeOfEnder(level, player.getX(), player.getY(0.5), player.getZ());
+             eyeOfEnder.setItem(itemStack);
+             eyeOfEnder.signalTo(Vec3.atLowerCornerOf(nearestMapFeature));
+             level.gameEvent(GameEvent.PROJECTILE_SHOOT, eyeOfEnder.position(), GameEvent.Context.of(player));
+             // CraftBukkit start
+             if (!level.addFreshEntity(eyeOfEnder)) {
+-                return InteractionResult.FAIL;
++                return false; // FastPaper - async locate
+             }
+             // CraftBukkit end
+             if (player instanceof ServerPlayer serverPlayer) {
+@@ -137,6 +164,6 @@ public class EnderEyeItem extends Item {
+             player.awardStat(Stats.ITEM_USED.get(this));
+         }
+ 
+-        return InteractionResult.SUCCESS_SERVER;
++        return true; // FastPaper - async locate
+     }
+ }
+diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
+index 968de3ccdb44b3e15aa75a80aeecfa6341f17e21..d8340af6c2b9d69a99b2d1ecdccaceea12ac2e48 100644
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -170,6 +170,34 @@ public abstract class ChunkGenerator {
+ 
+     public @Nullable Pair<BlockPos, Holder<Structure>> findNearestMapStructure(
+         final ServerLevel level, HolderSet<Structure> wantedStructures, BlockPos pos, int maxSearchRadius, boolean createReference
++    ) {
++        // FastPaper start - async locate: the event runs on the calling thread, the search may run elsewhere
++        final LocateRequest request = prepareLocate(level, wantedStructures, pos, maxSearchRadius, createReference);
++        if (request == null) {
++            return null;
++        }
++        if (request.presetResult() != null) {
++            return request.presetResult();
++        }
++        return this.searchNearestMapStructure(level, request.structures(), request.origin(), request.radius(), request.createReference());
++    }
++
++    /**
++     * A structure search after {@link io.papermc.paper.event.world.StructuresLocateEvent}: the structures, origin,
++     * radius and reference mode the event settled on, or the result a plugin supplied.
++     */
++    public record LocateRequest(
++        HolderSet<Structure> structures, BlockPos origin, int radius, boolean createReference,
++        @Nullable Pair<BlockPos, Holder<Structure>> presetResult
++    ) {
++    }
++
++    /**
++     * Runs the checks and the locate event of {@link #findNearestMapStructure}. Returns null when there is nothing to
++     * search: structures are off or a plugin cancelled the event. Call it on the thread that may fire events.
++     */
++    public static @Nullable LocateRequest prepareLocate(
++        final ServerLevel level, HolderSet<Structure> wantedStructures, BlockPos pos, int maxSearchRadius, boolean createReference
+     ) {
+         if (SharedConstants.DEBUG_DISABLE_FEATURES) {
+             return null;
+@@ -189,7 +217,7 @@ public abstract class ChunkGenerator {
+                 return null;
+             }
+             if (event.getResult() != null) {
+-                return Pair.of(io.papermc.paper.util.MCUtil.toBlockPos(event.getResult().pos()), org.bukkit.craftbukkit.generator.structure.CraftStructure.bukkitToMinecraftHolder(event.getResult().structure()));
++                return new LocateRequest(wantedStructures, pos, maxSearchRadius, createReference, Pair.of(io.papermc.paper.util.MCUtil.toBlockPos(event.getResult().pos()), org.bukkit.craftbukkit.generator.structure.CraftStructure.bukkitToMinecraftHolder(event.getResult().structure()))); // FastPaper - async locate
+             }
+             pos = org.bukkit.craftbukkit.util.CraftLocation.toBlockPos(event.getOrigin());
+             maxSearchRadius = event.getRadius();
+@@ -197,6 +225,19 @@ public abstract class ChunkGenerator {
+             wantedStructures = HolderSet.direct(org.bukkit.craftbukkit.generator.structure.CraftStructure::bukkitToMinecraftHolder, event.getStructures());
+         }
+         // Paper end
++        return new LocateRequest(wantedStructures, pos, maxSearchRadius, createReference, null);
++    }
++
++    /**
++     * The structure search of {@link #findNearestMapStructure} without its checks and event. Without
++     * {@code createReference} it is safe off the main thread: structure checks use synchronised caches and chunk
++     * loads go through the chunk system. With it, the search claims the structure it finds by raising an
++     * unsynchronised reference count, so it stays on the main thread.
++     */
++    public @Nullable Pair<BlockPos, Holder<Structure>> searchNearestMapStructure(
++        final ServerLevel level, final HolderSet<Structure> wantedStructures, final BlockPos pos, final int maxSearchRadius, final boolean createReference
++    ) {
++        // FastPaper end - async locate
+         ChunkGeneratorStructureState generatorState = level.getChunkSource().getGeneratorState();
+         Map<StructurePlacement, Set<Holder<Structure>>> placementScans = new Object2ObjectArrayMap<>();
+ 

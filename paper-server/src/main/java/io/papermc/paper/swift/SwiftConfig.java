@@ -87,6 +87,23 @@ public final class SwiftConfig {
                 "see a block changed during the rest of that tick.")),
         new Option("async-pathfinding.threads", "swift.asyncPathfinding.threads", 2,
             List.of("Pathfinding threads. If they fall behind, the main thread runs the waiting searches itself.")),
+        // async locate
+        new Option("async-locate.enabled", "fastpaper.asyncLocate", false,
+            List.of("Structure and biome searches (/locate, eyes of ender, dolphin treasure) run on locate threads",
+                "instead of freezing the main thread (FastPaper, like the Async Locator mod).",
+                "CHANGES TIMING: the answer arrives a few ticks later. /locate typed by a player or the console",
+                "replies when the search is done; command blocks, functions and execute store still search",
+                "on the main thread, since they read the result at once.")),
+        new Option("async-locate.locate-command", "fastpaper.asyncLocate.command", true,
+            List.of("/locate structure and /locate biome typed by players and the console. /locate poi stays on the main thread.")),
+        new Option("async-locate.eye-of-ender", "fastpaper.asyncLocate.eyeOfEnder", true,
+            List.of("Eyes of ender are thrown once the stronghold is found (if still held), not on the click.")),
+        new Option("async-locate.dolphins", "fastpaper.asyncLocate.dolphins", true,
+            List.of("Dolphins fed fish wait in place until their treasure search is done.")),
+        new Option("async-locate.threads", "fastpaper.asyncLocate.threads", 2,
+            List.of("Locate threads.")),
+        new Option("async-locate.max-queued", "fastpaper.asyncLocate.maxQueued", 64,
+            List.of("Searches waiting for a thread; more than this are refused (\"try again\" for /locate).")),
         // debugging
         new Option("debug.shadow-verify", "swift.verify", false,
             List.of("Run the original code next to each optimisation and log any difference. Slow; for testing."))

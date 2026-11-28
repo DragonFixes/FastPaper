@@ -47,6 +47,7 @@ exception to the "same gameplay" rule and is off by default (see its section).
 | 0064-0068 | Leaf 26.3 patches (Purpur, Gale, Leaf); **not gameplay-identical**, see their section | Leaf, Gale and Purpur config files |
 | 0069 | Villagers/piglins looking for a nearby player only visit the players their sensor saw | `swift.lookInteractTypeIndex` |
 | 0050+ | Brain sensors sort one packed array instead of two (same order) | `swift.sensorSortPacked` |
+| 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | off unless `fastpaper.asyncLocate=true` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -803,6 +804,43 @@ the player fails and changes nothing; with it on, `foodLevel`, `Health`, `Air` v
 append and remove, `SelectedItemSlot`, `Inventory` append, `active_effects` (speed raises movement speed,
 removing it restores it), `attributes` and `Pos` apply, and a merge of an unrelated key leaves the player
 where they are.
+
+## 0071: async locate (FastPaper, off by default)
+
+`/locate structure` and `/locate biome`, eyes of ender and dolphin treasure searches can take seconds on a
+far or modded world, all on the main thread; that freezes the server and can trip the watchdog. With
+`async-locate.enabled: true` in `config/swift.yml` (`-Dfastpaper.asyncLocate=true`) the search runs on locate
+threads instead, like the [Async Locator](https://github.com/thebrightspark/AsyncLocator) mod (bright_spark,
+MIT; see also [Async Locator Refined](https://github.com/Alvaro842DEV/AsyncLocator-Refined)). Off by default:
+the answer arrives a few ticks later.
+
+- **`/locate`** typed by a player or the console replies when the search is done. Anything that reads the
+  result in the same tick still searches on the main thread: command blocks, functions (output suppressed),
+  `execute store` and `return run` (they set a result callback). `/locate poi` always does, because POI data is
+  main-thread only (Moonrise checks it) and its search is bounded to 256 blocks. Queue full: "try again".
+- **Eyes of ender** are thrown once the stronghold is found, from where the player is then, if they still hold
+  an eye in that hand. Nothing is used up before that, so there is nothing to refund.
+- **Dolphins** fed fish wait in place while the search runs; then they swim off or give up, as in vanilla. If
+  the goal stops before the answer arrives, the dolphin keeps its fish and tries again later.
+
+`StructuresLocateEvent` still fires on the calling thread before the search starts:
+`ChunkGenerator#findNearestMapStructure` is split into `prepareLocate` (checks and event) and
+`searchNearestMapStructure` (the search). The search is safe off-thread without `createReference`: Moonrise's
+`StructureCheck` uses synchronised caches, and off-thread chunk loads go through the chunk scheduler, so the main
+thread only adds a ticket. If a plugin switches the event to "find unexplored", that search runs on the main
+thread, since claiming a structure raises an unsynchronised reference count. Biome searches only sample the
+noise. Results go back through the server's task queue and are dropped if the world was unloaded.
+
+Switches: `async-locate.locate-command`, `.eye-of-ender`, `.dolphins` (each on by default once enabled),
+`.threads` (2), `.max-queued` (64; more are refused).
+
+Not covered yet: explorer maps (cartographer trades, chest loot). They claim the structure they find, and the
+map item would need a placeholder that is filled in later.
+
+**Code:** `io.papermc.paper.fastpaper.locate.AsyncLocate`.
+**Tests:** `async_locate_command` (a fake op player): with the switch on, `/locate` biome, missing biome and
+structure replies arrive after the command, not inside it, and match the main-thread replies word for word;
+`execute store ... run locate` still replies at once.
 
 ## How the changes are tested
 
