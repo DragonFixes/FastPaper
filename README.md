@@ -34,7 +34,7 @@ The server does less work to reach the same result.
 - **Native region compression.** Chunk, entity and POI files are deflated by libdeflate, in the same zlib format.
 - **Every change has an off switch.** Each one is a `-D` flag, so it can be disabled on a live server without a rebuild.
 - **Opt-in parallelism.** Parallel entity ticking, async tracking and async pathfinding change tick order, so they are off by default.
-- **Built on [Swift](https://github.com/Swift-ality/Paper), [Leaf](https://github.com/Winds-Studio/Leaf) and [Purpur](https://github.com/PurpurMC/Purpur)** patches, with a gameplay-parity test suite behind them.
+- **Built on [Swift](https://github.com/Swift-ality/SwiftPaper), [Leaf](https://github.com/Winds-Studio/Leaf) and [Purpur](https://github.com/PurpurMC/Purpur)** patches, with a gameplay-parity test suite behind them.
 
 See **[CHANGES.md](CHANGES.md)** for every change, what it does, its switch, and measured gains, and
 [docs/swift-perf-candidates.md](docs/swift-perf-candidates.md) for profiled candidates for future work.
@@ -165,7 +165,7 @@ FastPaper builds on the work of these projects:
 | Project | By | What FastPaper uses |
 |---|---|---|
 | [Paper](https://github.com/PaperMC/Paper) | the PaperMC team | The server FastPaper is a fork of |
-| [Swift](https://github.com/Swift-ality/Paper) | Swift-ality | The performance patches |
+| [Swift](https://github.com/Swift-ality/SwiftPaper) | Swift-ality | The performance patches |
 | [Leaf](https://github.com/Winds-Studio/Leaf) | Winds Studio | Leaf's 26.3 patches, including the Gale patches they carry |
 | [Purpur](https://github.com/PurpurMC/Purpur) | the PurpurMC team | Purpur's server changes and the `/tpsbar` and `/rambar` commands |
 | [Modify Player Data](https://github.com/eclipseisoffline/modifyplayerdata) | eclipseisoffline | The idea and behavior behind letting data commands modify players |
