@@ -33,11 +33,12 @@
     Release channel: stable (default), beta or experimental.
 
 .PARAMETER Commit
-    Git commit the jar was built from. Default: HEAD of this repository.
+    Git commit the jar was built from. Default: the hash in the jar name
+    (fastpaper-<mc>-<hash>-server.jar), else HEAD.
 
 .PARAMETER Changes
     One-line summary shown in the loader's startup report. Default: the subject
-    of the HEAD commit.
+    of that commit.
 
 .PARAMETER ApiUrl
     API base URL. Default https://api.drak.gg.
@@ -106,8 +107,21 @@ try {
             $McVersion = $line.Matches[0].Groups[1].Value
         }
     }
-    if (-not $Commit) { $Commit = (git -C $root rev-parse HEAD).Trim() }
-    if (-not $Changes) { $Changes = (git -C $root log -1 --format=%s).Trim() }
+    # build-deploy names jars fastpaper-<mc>-<short hash>-server.jar after the commit they were built from,
+    # which can be older than HEAD; that commit is the one the build reports.
+    if (-not $Commit) {
+        $nameMatch = [regex]::Match((Split-Path -Leaf $Jar), '-([0-9a-f]{7,40})-server\.jar$')
+        if ($nameMatch.Success) {
+            $resolved = git -C $root rev-parse --verify --quiet "$($nameMatch.Groups[1].Value)^{commit}"
+            $Commit = if ($LASTEXITCODE -eq 0 -and $resolved) { $resolved.Trim() } else { $nameMatch.Groups[1].Value }
+        } else {
+            $Commit = (git -C $root rev-parse HEAD).Trim()
+        }
+    }
+    if (-not $Changes) {
+        $subject = git -C $root log -1 --format=%s $Commit 2>$null
+        $Changes = if ($LASTEXITCODE -eq 0 -and $subject) { $subject.Trim() } else { (git -C $root log -1 --format=%s).Trim() }
+    }
 
     $item = Get-Item -LiteralPath $Jar
     $sha = (Get-FileHash -LiteralPath $Jar -Algorithm SHA256).Hash.ToLowerInvariant()
