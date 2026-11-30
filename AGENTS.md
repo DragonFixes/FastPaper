@@ -85,7 +85,9 @@ repository root.
 | `sync-upstream` | Fetches `paper` and `upstream`, reports ahead/behind, optionally merges a ref (`-NoFetch` skips the fetch; never pushes) |
 | `clean` | Removes build output (and optionally `deploy\`) |
 | `build-loader` | Builds and tests `fastpaper-loader`, copies the jar to `deploy\loader\` |
-| `publish-jar` | Uploads a jar to `api.drak.gg` (`POST /api/v1/software/<project>/builds`); token from `$env:DRAKGG_API_TOKEN`, never printed |
+| `publish-jar` | Uploads a jar to `api.drak.gg` (`POST /api/v1/software/<project>/builds`); token from `DRAKGG_API_TOKEN` (process env, else the stored user/machine value), never printed |
+| `publish-server` | `publish-jar` for the server: newest `deploy\*-server.jar` as project `fastpaper`; `-Build` runs `build-deploy` first |
+| `publish-loader` | `publish-jar` for the loader as project `fastpaper-loader`, labelled with the newest commit under `fastpaper-loader\`; `-Build` runs `build-loader` first |
 
 ```powershell
 scripts\build-deploy.bat                 # full build into deploy\
@@ -115,7 +117,18 @@ scripts\publish-jar.bat -DryRun                          # show jar, SHA-256 and
 scripts\publish-jar.bat                                  # newest deploy\*-server.jar as the next 26.3 build
 scripts\publish-jar.bat -Channel beta -Changes "..." -Force
 scripts\publish-jar.bat -Project fastpaper-loader        # publish the loader itself
+
+scripts\publish-server.bat -DryRun                       # what would be sent
+scripts\publish-server.bat -Build -Force                 # build-deploy, then publish
+scripts\publish-loader.bat -DryRun
+scripts\publish-loader.bat -Build -Force                 # build-loader (with tests), then publish
 ```
+
+Published loaders are served at
+`https://api.drak.gg/v1/software/server/fastpaper/loader/latest` (302 to the newest
+`fastpaper-loader` jar; route in DrakGGUtils `software.routes.ts`). Servers running the
+loader pick up a new server build on their next start; the loader asks for the `stable`
+channel by default, so a build published only to `beta` is not used by them.
 
 Publishing needs a WAPIC API key with `panel.software.publish` in
 `DRAKGG_API_TOKEN`. Never read or print it; ask the user to run the publish

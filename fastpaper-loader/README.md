@@ -74,8 +74,11 @@ stops. If it hasn't stopped after 90 seconds, it is killed.
 
 ```powershell
 scripts\build-loader.bat              # build + tests, copy to deploy\loader\
-scripts\publish-jar.bat -Project fastpaper-loader
+scripts\publish-loader.bat            # upload deploy\loader\fastpaperloader.jar to api.drak.gg
 ```
+
+The newest published loader is at
+`https://api.drak.gg/v1/software/server/fastpaper/loader/latest`.
 
 The loader is a standalone Gradle build compiled for Java 8 bytecode, separate from the server
 build (which targets Java 25).

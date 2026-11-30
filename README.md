@@ -41,18 +41,47 @@ See **[CHANGES.md](CHANGES.md)** for every change, what it does, its switch, and
 
 ## 🖥️ Server admins
 
-The easiest way to run FastPaper is the **loader**, `fastpaperloader.jar`. On every start it
-prints a report (links, system and server stats), downloads the newest FastPaper build from
-`api.drak.gg` if yours is out of date, checks its SHA-256, and starts it with tuned JVM flags:
+### The loader (recommended)
+
+The easiest way to run FastPaper is the **loader**, `fastpaperloader.jar`. It is a small jar
+that keeps your server on the newest FastPaper build. On every start it:
+
+- prints a report: links, your OS, CPU, RAM, Java and disk, plugins, worlds and past sessions;
+- checks for Java 25 before downloading anything;
+- downloads the newest build from `api.drak.gg` when yours is out of date, and checks its SHA-256;
+- starts FastPaper with tuned JVM flags, or with the flags from your own start line.
+
+If the API can't be reached, the cached build runs.
+
+**Get it** from
+[`api.drak.gg/v1/software/server/fastpaper/loader/latest`](https://api.drak.gg/v1/software/server/fastpaper/loader/latest),
+which always serves the newest loader. From a shell, in your server folder:
+
+```sh
+curl -L -o fastpaperloader.jar https://api.drak.gg/v1/software/server/fastpaper/loader/latest
+# or
+wget -O fastpaperloader.jar https://api.drak.gg/v1/software/server/fastpaper/loader/latest
+```
+
+```powershell
+Invoke-WebRequest https://api.drak.gg/v1/software/server/fastpaper/loader/latest -OutFile fastpaperloader.jar
+```
+
+**Run it** in place of the server jar:
 
 ```sh
 java -Xmx8G -jar fastpaperloader.jar nogui
 ```
 
-Get the loader from
-[`api.drak.gg/v1/software/fastpaper-loader/latest/download`](https://api.drak.gg/v1/software/fastpaper-loader/latest/download).
-It works with server panels such as Pterodactyl; see [fastpaper-loader/README.md](fastpaper-loader/README.md)
-for its settings.
+**On a server panel** (Pterodactyl and similar), upload `fastpaperloader.jar` and set it as the
+server jar. Keep your usual startup line: the loader passes its `-Xmx` and other JVM flags on to
+the server. A stop from the panel saves the world and stops the server cleanly.
+
+The first start writes `fastpaper-loader.properties`, where you can pin a build, pick the `beta`
+channel, set the heap or add JVM flags. See [fastpaper-loader/README.md](fastpaper-loader/README.md)
+for every setting.
+
+### The server jar
 
 You can also run the server jar yourself, like any Paper server. Paper's
 [documentation](https://docs.papermc.io) applies to configuration and plugins, except for the
