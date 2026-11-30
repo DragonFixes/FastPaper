@@ -7,7 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-/** Session history kept in {@code cache/fastpaper/loader-state.properties}: starts, uptime, exits. */
+/** Session history kept in {@code cache/<project>/loader-state.properties}: starts, uptime, exits. */
 final class LoaderState {
 
     private final Path file;

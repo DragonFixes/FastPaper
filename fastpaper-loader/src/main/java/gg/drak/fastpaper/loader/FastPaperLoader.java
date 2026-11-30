@@ -22,7 +22,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * FastPaper loader: prints a startup report, fetches the current FastPaper build from
+ * The loader: prints a startup report, fetches the current server build from
  * api.drak.gg, and runs it in a child JVM with tuned arguments.
  *
  * <p>The server runs as a child process so the loader can choose its JVM flags. The

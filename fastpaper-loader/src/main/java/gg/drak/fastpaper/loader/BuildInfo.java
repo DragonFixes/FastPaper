@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Properties;
 
-/** One published FastPaper build, as the API describes it or as the cache remembers it. */
+/** One published server build, as the API describes it or as the cache remembers it. */
 final class BuildInfo {
 
     final String mcVersion;

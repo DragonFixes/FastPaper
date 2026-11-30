@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Finds the FastPaper build to run and keeps it in {@code cache/fastpaper/}.
+ * Finds the server build to run and keeps it in {@code cache/<project>/} ({@link Brand#PROJECT}).
  *
  * <p>The API is asked for the wanted build on every start; the jar is downloaded only
  * when its SHA-256 differs from the cached one. A download goes to a temporary file
