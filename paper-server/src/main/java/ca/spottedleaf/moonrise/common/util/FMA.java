@@ -56,7 +56,9 @@ public final class FMA {
                 try {
                     for (final String line : new SystemInfo().getHardware().getProcessor().getFeatureFlags()) {
                         if (line.toLowerCase(Locale.ROOT).matches("(?s).*\\bfma\\b.*")) {
-                            LOGGER.info("FMA supported: " + true + " for Linux platform with feature flag: " + line);
+                            // The matching line is the CPU's whole flag list, so it only goes to the debug log.
+                            LOGGER.info("FMA supported: " + true + " for Linux platform with the fma CPU flag");
+                            LOGGER.debug("CPU feature flags: {}", line);
                             return true;
                         }
                     }
