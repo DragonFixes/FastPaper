@@ -2,7 +2,7 @@
 setlocal
 rem Usage: publish-jar.bat [-Jar <path>] [-Project <fastpaper|fastpaper-loader>] [-McVersion <version>]
 rem                        [-Channel <stable|beta|experimental>] [-Commit <hash>] [-Changes <text>]
-rem                        [-ApiUrl <url>] [-DryRun] [-Force]
+rem                        [-ApiUrl <url>] [-Direct] [-DryRun] [-Force]
 rem Uploads a FastPaper jar to api.drak.gg. Needs DRAKGG_API_TOKEN set.
 rem All arguments are forwarded unchanged to publish-jar.ps1; see Get-Help .\scripts\publish-jar.ps1 -Full.
 

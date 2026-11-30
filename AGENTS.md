@@ -130,6 +130,8 @@ Published loaders are served at
 loader pick up a new server build on their next start; the loader asks for the `stable`
 channel by default, so a build published only to `beta` is not used by them.
 
+Jars over 90 MiB (or any with `-Direct`) skip the multipart upload: Cloudflare in front of api.drak.gg refuses bodies over 100 MB, so `publish-jar` reserves the build (`POST /api/v1/software/<project>/uploads`), PUTs the jar to the signed bucket URL it returns, then calls `.../complete`, where the API hashes the object before publishing. That path requires the master API key in `DRAKGG_API_TOKEN`.
+
 Publishing needs a WAPIC API key with `panel.software.publish` in
 `DRAKGG_API_TOKEN`. Never read or print it; ask the user to run the publish
 with `! scripts\publish-jar.bat` when it is not set. The API lives in

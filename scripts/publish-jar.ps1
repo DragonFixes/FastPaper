@@ -43,6 +43,11 @@
 .PARAMETER ApiUrl
     API base URL. Default https://api.drak.gg.
 
+.PARAMETER Direct
+    Upload straight to the bucket (reserve, PUT, complete) even for a small jar.
+    Jars over 90 MiB always do, since Cloudflare refuses larger request bodies.
+    Needs the master API key in DRAKGG_API_TOKEN.
+
 .PARAMETER DryRun
     Show what would be uploaded without uploading.
 
@@ -74,9 +79,13 @@ param(
     [string]$Commit,
     [string]$Changes,
     [string]$ApiUrl = 'https://api.drak.gg',
+    [switch]$Direct,
     [switch]$DryRun,
     [switch]$Force
 )
+
+# Cloudflare caps request bodies at 100 MB; leave room for the multipart framing.
+$DirectThreshold = 90MB
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -133,6 +142,7 @@ try {
     Write-Host "Target   $endpoint"
     Write-Host "Fields   mcVersion=$McVersion channel=$Channel commit=$Commit"
     Write-Host "Changes  $Changes"
+    Write-Host ("Upload   {0}" -f $(if ($Direct -or $item.Length -gt $DirectThreshold) { 'direct to the bucket (master API key)' } else { 'multipart through the API' }))
 
     if ($DryRun) {
         Write-Host 'Dry run: nothing uploaded.' -ForegroundColor Yellow
@@ -157,31 +167,72 @@ try {
         if ($answer -notmatch '^(y|yes)$') { Write-Host 'Cancelled.'; exit 1 }
     }
 
+    # Cloudflare in front of api.drak.gg refuses request bodies over 100 MB, so large jars go
+    # straight to the bucket: reserve a build, PUT the jar to its signed URL, then have the API
+    # hash it and publish. That path takes the master API key itself.
+    $useDirect = $Direct -or $item.Length -gt $DirectThreshold
     $headerFile = [System.IO.Path]::GetTempFileName()
     $bodyFile = [System.IO.Path]::GetTempFileName()
     try {
         [System.IO.File]::WriteAllText($headerFile, "Authorization: Bearer $($env:DRAKGG_API_TOKEN)")
-        $status = & $curl --silent --show-error --output $bodyFile --write-out '%{http_code}' `
-            --header "@$headerFile" `
-            --form-string "mcVersion=$McVersion" `
-            --form-string "channel=$Channel" `
-            --form-string "commit=$Commit" `
-            --form-string "changes=$Changes" `
-            --form "file=@$Jar;type=application/java-archive" `
-            $endpoint
-        if ($LASTEXITCODE -ne 0) { throw "curl failed with exit code $LASTEXITCODE" }
-        $body = Get-Content -LiteralPath $bodyFile -Raw
+
+        function Invoke-Api([string]$Url, [string[]]$Extra) {
+            $code = & $curl --silent --show-error --output $bodyFile --write-out '%{http_code}' `
+                --header "@$headerFile" @Extra $Url
+            if ($LASTEXITCODE -ne 0) { throw "curl failed with exit code $LASTEXITCODE" }
+            $text = Get-Content -LiteralPath $bodyFile -Raw
+            $parsed = $null
+            try { $parsed = $text | ConvertFrom-Json } catch { }
+            return [pscustomobject]@{ Status = $code; Body = $text; Json = $parsed }
+        }
+        function Assert-Ok($Response, [string]$Expected, [string]$What) {
+            if ($Response.Status -ne $Expected -or -not $Response.Json -or -not $Response.Json.success) {
+                $message = if ($Response.Json -and $Response.Json.message) { $Response.Json.message } else { $Response.Body }
+                throw "$What failed (HTTP $($Response.Status)): $message"
+            }
+        }
+
+        if ($useDirect) {
+            $reservation = [ordered]@{
+                mcVersion = $McVersion; channel = $Channel; commit = $Commit; changes = $Changes
+                fileName = $item.Name; sha256 = $sha; sizeBytes = $item.Length
+            }
+            $jsonFile = [System.IO.Path]::GetTempFileName()
+            try {
+                [System.IO.File]::WriteAllText($jsonFile, ($reservation | ConvertTo-Json -Compress))
+                $reserved = Invoke-Api "$($ApiUrl.TrimEnd('/'))/api/v1/software/$Project/uploads" `
+                    @('--header', 'Content-Type: application/json', '--data-binary', "@$jsonFile")
+            } finally {
+                Remove-Item -LiteralPath $jsonFile -Force -ErrorAction SilentlyContinue
+            }
+            Assert-Ok $reserved '201' 'Reserving the upload'
+            $slot = $reserved.Json.data
+            Write-Host "Reserved $Project $($slot.mcVersion) build #$($slot.build); uploading to the bucket..."
+
+            # The signed URL carries its own credentials, so the API token is not sent to the bucket.
+            $putStatus = & $curl --silent --show-error --output $bodyFile --write-out '%{http_code}' `
+                --upload-file $Jar --header 'Content-Type: application/java-archive' $slot.uploadUrl
+            if ($LASTEXITCODE -ne 0) { throw "curl failed with exit code $LASTEXITCODE during the bucket upload" }
+            if ($putStatus -notmatch '^2') {
+                throw "Bucket upload failed (HTTP $putStatus): $(Get-Content -LiteralPath $bodyFile -Raw)"
+            }
+
+            $completed = Invoke-Api "$($ApiUrl.TrimEnd('/'))$($slot.completeHref)" @('--request', 'POST')
+            Assert-Ok $completed '200' 'Publishing the uploaded build'
+            $build = $completed.Json.data
+        } else {
+            $sent = Invoke-Api $endpoint @(
+                '--form-string', "mcVersion=$McVersion",
+                '--form-string', "channel=$Channel",
+                '--form-string', "commit=$Commit",
+                '--form-string', "changes=$Changes",
+                '--form', "file=@$Jar;type=application/java-archive")
+            Assert-Ok $sent '201' 'Upload'
+            $build = $sent.Json.data
+        }
     } finally {
         Remove-Item -LiteralPath $headerFile, $bodyFile -Force -ErrorAction SilentlyContinue
     }
-
-    $json = $null
-    try { $json = $body | ConvertFrom-Json } catch { }
-    if ($status -ne '201' -or -not $json -or -not $json.success) {
-        $message = if ($json -and $json.message) { $json.message } else { $body }
-        throw "Upload failed (HTTP $status): $message"
-    }
-    $build = $json.data
     if ($build.sha256 -ne $sha) { throw "The API recorded SHA-256 $($build.sha256), expected $sha." }
     Write-Host "Published $Project $($build.mcVersion) build #$($build.build)." -ForegroundColor Green
     Write-Host "Download  $($ApiUrl.TrimEnd('/'))$($build.downloadHref)"
