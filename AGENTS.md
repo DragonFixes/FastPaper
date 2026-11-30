@@ -29,7 +29,8 @@ Layout (paperweight):
 | `docs/` | Design notes and perf candidates |
 | `gametests/` | Gameplay-parity tests (datapacks, network bots, tools) |
 | `scripts/` | Helper scripts (see below) |
-| `deploy/` | Built server jar from `build-deploy` (git-ignored) |
+| `fastpaper-loader/` | `fastpaperloader.jar`: standalone Gradle build (Java 8 bytecode) that downloads FastPaper from api.drak.gg and launches it; see its README |
+| `deploy/` | Built server jar from `build-deploy`, loader in `deploy/loader/` (git-ignored) |
 
 ## Branches and remotes
 
@@ -83,6 +84,8 @@ repository root.
 | `run-server` | Runs the jar from `deploy\` in a server folder |
 | `sync-upstream` | Fetches `paper` and `upstream`, reports ahead/behind, optionally merges a ref (`-NoFetch` skips the fetch; never pushes) |
 | `clean` | Removes build output (and optionally `deploy\`) |
+| `build-loader` | Builds and tests `fastpaper-loader`, copies the jar to `deploy\loader\` |
+| `publish-jar` | Uploads a jar to `api.drak.gg` (`POST /api/v1/software/<project>/builds`); token from `$env:DRAKGG_API_TOKEN`, never printed |
 
 ```powershell
 scripts\build-deploy.bat                 # full build into deploy\
@@ -104,7 +107,20 @@ scripts\sync-upstream.bat -Merge paper/main -Force       # skip the confirmation
 
 scripts\clean.bat -DryRun
 scripts\clean.bat -Deploy                                # also empty deploy\
+
+scripts\build-loader.bat                                 # build + test the loader into deploy\loader\
+scripts\build-loader.bat -Version 1.1.0 -SkipTests
+
+scripts\publish-jar.bat -DryRun                          # show jar, SHA-256 and fields
+scripts\publish-jar.bat                                  # newest deploy\*-server.jar as the next 26.3 build
+scripts\publish-jar.bat -Channel beta -Changes "..." -Force
+scripts\publish-jar.bat -Project fastpaper-loader        # publish the loader itself
 ```
+
+Publishing needs a WAPIC API key with `panel.software.publish` in
+`DRAKGG_API_TOKEN`. Never read or print it; ask the user to run the publish
+with `! scripts\publish-jar.bat` when it is not set. The API lives in
+`C:\Development\DrakGG\DrakGGUtils` (`apps/wapic/src/routes/software.routes.ts`).
 
 ## Patch workflow
 

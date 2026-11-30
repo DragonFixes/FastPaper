@@ -41,7 +41,20 @@ See **[CHANGES.md](CHANGES.md)** for every change, what it does, its switch, and
 
 ## 🖥️ Server admins
 
-FastPaper runs like a Paper server: start the paperclip jar with `java -jar`. Paper's
+The easiest way to run FastPaper is the **loader**, `fastpaperloader.jar`. On every start it
+prints a report (links, system and server stats), downloads the newest FastPaper build from
+`api.drak.gg` if yours is out of date, checks its SHA-256, and starts it with tuned JVM flags:
+
+```sh
+java -Xmx8G -jar fastpaperloader.jar nogui
+```
+
+Get the loader from
+[`api.drak.gg/v1/software/fastpaper-loader/latest/download`](https://api.drak.gg/v1/software/fastpaper-loader/latest/download).
+It works with server panels such as Pterodactyl; see [fastpaper-loader/README.md](fastpaper-loader/README.md)
+for its settings.
+
+You can also run the server jar yourself, like any Paper server. Paper's
 [documentation](https://docs.papermc.io) applies to configuration and plugins, except for the
 FastPaper-specific switches listed in [CHANGES.md](CHANGES.md).
 
