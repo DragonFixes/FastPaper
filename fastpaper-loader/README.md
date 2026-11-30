@@ -56,6 +56,11 @@ All other JVM arguments given to the loader (`-D`, `-XX`, `-javaagent`) are pass
 after the preset, so your own flags win. Choosing a garbage collector yourself (for example
 `-XX:+UseZGC`) turns the preset off.
 
+Don't reuse a full start line from a plain server jar (`-Xms10G -Xmx10G -XX:+AlwaysPreTouch ...`).
+Those flags also apply to the loader's own JVM, which would then hold 10 GiB next to the
+server's. Give the loader only `-Xmx` and put the rest in `memory=` / `jvm-args=`. The loader
+warns when it sees this.
+
 Add `--loader-dry-run` to print the report and the server command without starting anything.
 
 ## Server panels

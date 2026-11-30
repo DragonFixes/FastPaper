@@ -22,6 +22,8 @@ final class JvmPlan {
     /** Share inside a container or panel, where the memory limit is the server's alone. */
     static final double AUTO_HEAP_SHARE_CONTAINER = 0.85;
     static final long MIN_AUTO_HEAP = GIB;
+    /** Memory a container keeps outside the heap: off-heap buffers, metaspace, threads, the loader. */
+    static final long CONTAINER_HEADROOM = 1536 * MIB;
     /** Heap used when the machine's memory cannot be read. */
     static final long FALLBACK_HEAP = 2 * GIB;
     /** Aikar's flags switch to larger young-generation and region settings above this heap. */
@@ -94,12 +96,18 @@ final class JvmPlan {
             heapSummary = "set by your -XX:MaxRAM flags";
         } else if (totalMemory > 0) {
             double fraction = container ? AUTO_HEAP_SHARE_CONTAINER : AUTO_HEAP_SHARE;
-            long share = (long) (totalMemory * fraction) / (256 * MIB) * (256 * MIB);
+            long share = (long) (totalMemory * fraction);
+            // Small containers also need room for the server JVM's native memory and the loader's own JVM.
+            boolean capped = container && totalMemory - CONTAINER_HEADROOM < share;
+            if (capped) share = totalMemory - CONTAINER_HEADROOM;
+            share = share / (256 * MIB) * (256 * MIB);
             heapBytes = Math.max(MIN_AUTO_HEAP, share);
             args.add("-Xms" + Format.heapArg(heapBytes));
             args.add("-Xmx" + Format.heapArg(heapBytes));
-            heapSummary = Format.heapArg(heapBytes) + " (" + Math.round(fraction * 100) + "% of "
-                + Format.bytes(totalMemory) + (container ? " container" : "") + " RAM)";
+            String rule = capped ? "RAM minus " + Format.bytes(CONTAINER_HEADROOM) + " headroom"
+                : Math.round(fraction * 100) + "% of RAM";
+            heapSummary = Format.heapArg(heapBytes) + " (" + rule + ", " + Format.bytes(totalMemory)
+                + (container ? " container" : "") + ")";
         } else {
             heapBytes = FALLBACK_HEAP;
             args.add("-Xms" + Format.heapArg(heapBytes));

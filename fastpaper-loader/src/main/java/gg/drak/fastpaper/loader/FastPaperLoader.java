@@ -194,6 +194,7 @@ public final class FastPaperLoader {
         console.row("Flags", plan.flagsSummary);
         console.row("Java", javaPath.equals(currentJava()) ? "the Java running this loader" : javaPath);
         if (!serverArgs.isEmpty()) console.row("Arguments", String.join(" ", serverArgs));
+        warnAboutLoaderHeap(forwarded);
         if (config.flag("tips")) {
             console.blank();
             console.raw("  " + console.paint(Console.GOLD, "Tip") + "  " + TIPS[new Random().nextInt(TIPS.length)]);
@@ -264,6 +265,23 @@ public final class FastPaperLoader {
             process.destroyForcibly();
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * A start line copied from a plain server jar ({@code -Xms10G -Xmx10G -XX:+AlwaysPreTouch})
+     * applies to the loader's own JVM before the loader runs, so the loader holds that heap
+     * for as long as the server runs, next to the server's own. It cannot be released from
+     * here, so the owner is told how to start the loader instead.
+     */
+    private void warnAboutLoaderHeap(List<String> forwarded) {
+        long committed = Runtime.getRuntime().totalMemory();
+        boolean preTouch = forwarded.contains("-XX:+AlwaysPreTouch");
+        if (committed <= 1536 * JvmPlan.MIB && !(preTouch && committed > 512 * JvmPlan.MIB)) return;
+        console.blank();
+        console.warn("The loader itself is holding " + Format.bytes(committed) + " of heap"
+            + (preTouch ? " (pre-touched by -XX:+AlwaysPreTouch)" : "") + ", on top of the server's.");
+        console.warn("Start it with only -Xmx (e.g. java -Xmx8G -jar fastpaperloader.jar), and move -Xms and");
+        console.warn("other flags to memory= / jvm-args= in " + LoaderConfig.FILE_NAME + ".");
     }
 
     // --- report ---------------------------------------------------------------

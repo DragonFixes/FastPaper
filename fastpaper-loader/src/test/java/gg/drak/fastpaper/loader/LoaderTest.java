@@ -21,7 +21,11 @@ class LoaderTest {
         assertTrue(plan.args.contains("-Xmx8192M"), plan.args.toString());
         assertTrue(plan.args.contains("-Xms8192M"));
         JvmPlan container = JvmPlan.build("auto", "aikar", true, List.of(), List.of(), 8 * GIB, true);
-        assertTrue(container.args.contains("-Xmx6912M"), container.args.toString());
+        assertTrue(container.args.contains("-Xmx6656M"), container.args.toString());
+        JvmPlan small = JvmPlan.build("auto", "aikar", true, List.of(), List.of(), 3 * GIB, true);
+        assertTrue(small.args.contains("-Xmx1536M"), small.args.toString());
+        JvmPlan tiny = JvmPlan.build("auto", "aikar", true, List.of(), List.of(), 2 * GIB, true);
+        assertTrue(tiny.args.contains("-Xmx1024M"), tiny.args.toString());
         assertTrue(plan.args.contains("-XX:+UseG1GC"));
         assertTrue(plan.args.contains("--add-modules=jdk.incubator.vector"));
     }
