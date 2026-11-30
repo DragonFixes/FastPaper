@@ -139,6 +139,13 @@ try {
         exit 0
     }
 
+    # A variable added in Windows settings only reaches processes started afterwards,
+    # so an older shell falls back to the stored user or machine value.
+    if (-not $env:DRAKGG_API_TOKEN) {
+        $stored = [Environment]::GetEnvironmentVariable('DRAKGG_API_TOKEN', 'User')
+        if (-not $stored) { $stored = [Environment]::GetEnvironmentVariable('DRAKGG_API_TOKEN', 'Machine') }
+        if ($stored) { $env:DRAKGG_API_TOKEN = $stored }
+    }
     if (-not $env:DRAKGG_API_TOKEN) {
         throw 'Set DRAKGG_API_TOKEN to a WAPIC API key with panel.software.publish before publishing.'
     }
