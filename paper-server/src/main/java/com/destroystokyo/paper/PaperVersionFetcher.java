@@ -34,6 +34,7 @@ public class PaperVersionFetcher implements VersionFetcher {
     private static final ComponentLogger COMPONENT_LOGGER = ComponentLogger.logger(LogManager.getRootLogger().getName());
     private static final int DISTANCE_ERROR = -1;
     private static final int DISTANCE_UNKNOWN = -2;
+    private static final int DISTANCE_RATE_LIMITED = -3;
     // FastPaper has no build download API; version distance is measured against the
     // GitHub repository, so only builds carrying git branch and commit info can be checked.
     private static final String REPOSITORY = "DragonFixes/FastPaper";
@@ -71,6 +72,7 @@ public class PaperVersionFetcher implements VersionFetcher {
             case DISTANCE_ERROR -> COMPONENT_LOGGER.error(text("*** Error obtaining version information! Cannot fetch version info ***"));
             case 0 -> { }
             case DISTANCE_UNKNOWN -> COMPONENT_LOGGER.warn(text("*** You are running an unknown version! Cannot fetch version info ***"));
+            case DISTANCE_RATE_LIMITED -> COMPONENT_LOGGER.warn(text("*** Cannot check for updates right now: GitHub's API rate limit was reached ***"));
             default -> {
                 COMPONENT_LOGGER.info(text("*** Currently you are " + distance + " commit" + (distance == 1 ? "" : "s") + " behind ***"));
                 COMPONENT_LOGGER.info(text("*** It is highly recommended to build the latest version from " + DOWNLOAD_PAGE + " ***"));
@@ -94,6 +96,7 @@ public class PaperVersionFetcher implements VersionFetcher {
             case DISTANCE_ERROR -> text("Error obtaining version information", NamedTextColor.YELLOW);
             case 0 -> text("You are running the latest version", NamedTextColor.GREEN);
             case DISTANCE_UNKNOWN -> text("Unknown version", NamedTextColor.YELLOW);
+            case DISTANCE_RATE_LIMITED -> text("Cannot check for updates right now (GitHub rate limit reached), try again later", NamedTextColor.YELLOW);
             default -> text("You are " + distance + " commit(s) behind", NamedTextColor.YELLOW)
                 .append(Component.newline())
                 .append(text("Get the new version at: ")
@@ -111,7 +114,19 @@ public class PaperVersionFetcher implements VersionFetcher {
             connection.setReadTimeout(5000);
             connection.setRequestProperty("User-Agent", PaperVersionFetcher.USER_AGENT);
             connection.connect();
-            if (connection.getResponseCode() == HttpURLConnection.HTTP_NOT_FOUND) return DISTANCE_UNKNOWN; // Unknown commit
+            final int code = connection.getResponseCode();
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) return DISTANCE_UNKNOWN; // Unknown commit
+            if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429) {
+                // Unauthenticated GitHub API calls are limited to 60 per hour per IP, which
+                // shared hosting addresses exhaust quickly. GitHub answers 403 or 429 then.
+                if ("0".equals(connection.getHeaderField("X-RateLimit-Remaining")) || connection.getHeaderField("Retry-After") != null) {
+                    return DISTANCE_RATE_LIMITED;
+                }
+            }
+            if (code != HttpURLConnection.HTTP_OK) {
+                LOGGER.warn("Could not check for updates: GitHub returned HTTP {}", code);
+                return DISTANCE_ERROR;
+            }
             try (final BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
                 final JsonObject obj = GSON.fromJson(reader, JsonObject.class);
                 final String status = obj.get("status").getAsString();
@@ -125,7 +140,7 @@ public class PaperVersionFetcher implements VersionFetcher {
                 return DISTANCE_ERROR;
             }
         } catch (final IOException e) {
-            LOGGER.error("Error while parsing version", e);
+            LOGGER.warn("Could not check for updates: {}", e.toString());
             return DISTANCE_ERROR;
         }
     }
