@@ -17,7 +17,7 @@ final class Console {
     static final String GREY = "\u001B[38;5;245m";
     static final String BLURPLE = "\u001B[38;5;111m";
 
-    private static final String PREFIX = "[FastPaper] ";
+    private static final String PREFIX = "[" + Brand.NAME + "] ";
     private static final int LABEL_WIDTH = 11;
 
     private final PrintStream out;

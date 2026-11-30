@@ -32,37 +32,11 @@ import java.util.regex.Pattern;
  */
 public final class FastPaperLoader {
 
-    static final String GITHUB = "https://github.com/DragonFixes/FastPaper";
-    static final String ISSUES = GITHUB + "/issues";
-    static final String DISCORD = "https://drak.gg/discord/streamline";
-    static final String CHANGES = GITHUB + "/blob/master/CHANGES.md";
-    /** Java release FastPaper for Minecraft 26.x is compiled for. */
+    /** Java release the server for Minecraft 26.x is compiled for. */
     static final int REQUIRED_JAVA = 25;
     /** How long the server gets to save and stop after the loader is told to quit. */
     private static final long SHUTDOWN_GRACE_SECONDS = 90;
     private static final String DRY_RUN_ARG = "--loader-dry-run";
-
-    private static final String[] LOGO = {
-        " _____         _   ____                       ",
-        "|  ___|_ _ ___| |_|  _ \\ __ _ _ __   ___ _ __ ",
-        "| |_ / _` / __| __| |_) / _` | '_ \\ / _ \\ '__|",
-        "|  _| (_| \\__ \\ |_|  __/ (_| | |_) |  __/ |   ",
-        "|_|  \\__,_|___/\\__|_|   \\__,_| .__/ \\___|_|   ",
-        "                             |_|              ",
-    };
-
-    private static final String[] TIPS = {
-        "Every FastPaper speed-up has a -Dswift.* switch to turn it off. See " + CHANGES,
-        "FastPaper settings live in config/fastpaper-global.yml.",
-        "Lagging? Run /spark profiler. The spark profiler ships inside FastPaper.",
-        "Stay on one build: set build=<number> in " + LoaderConfig.FILE_NAME + ".",
-        "Add JVM flags with jvm-args= in " + LoaderConfig.FILE_NAME + ", or before -jar.",
-        "Questions or a bug? The Discord is the fastest way to get help: " + DISCORD,
-        "Gameplay stays vanilla: FastPaper's patches are checked with real GameTests.",
-        "Prefer low GC pauses over throughput? Try flags=zgc in " + LoaderConfig.FILE_NAME + ".",
-        "Turn on restart-on-crash=true to bring the server back after a crash.",
-        "Star FastPaper on GitHub to follow new builds: " + GITHUB,
-    };
 
     private final Console console;
     private final Path serverDir;
@@ -83,13 +57,13 @@ public final class FastPaperLoader {
         Path serverDir = Paths.get("").toAbsolutePath();
         Manifest manifest = readManifest();
         String loaderVersion = attribute(manifest, "Implementation-Version", "dev");
-        String mcVersion = attribute(manifest, "FastPaper-Minecraft-Version", "latest");
+        String mcVersion = attribute(manifest, Brand.MC_VERSION_ATTRIBUTE, "latest");
 
         LoaderConfig config;
         try {
             config = LoaderConfig.load(serverDir, mcVersion);
         } catch (IOException e) {
-            System.err.println("[FastPaper] Could not read " + LoaderConfig.FILE_NAME + ": " + e.getMessage());
+            System.err.println("[" + Brand.NAME + "] Could not read " + LoaderConfig.FILE_NAME + ": " + e.getMessage());
             System.exit(1);
             return;
         }
@@ -126,7 +100,7 @@ public final class FastPaperLoader {
         int javaMajor = config.get("java").isEmpty() ? Stats.javaMajor() : probeJavaMajor(javaPath);
         if (javaMajor > 0 && javaMajor < REQUIRED_JAVA) {
             console.blank();
-            console.error("FastPaper needs Java " + REQUIRED_JAVA + " or newer, but " + javaPath
+            console.error(Brand.NAME + " needs Java " + REQUIRED_JAVA + " or newer, but " + javaPath
                 + " is Java " + javaMajor + ".");
             console.error("Install Java " + REQUIRED_JAVA + " (e.g. https://adoptium.net) or point java= in "
                 + LoaderConfig.FILE_NAME + " at one.");
@@ -185,7 +159,7 @@ public final class FastPaperLoader {
         JvmPlan plan = JvmPlan.build(config.get("memory"), config.get("flags"), config.flag("simd"),
             config.words("jvm-args"), forwarded, Stats.totalMemory(), Stats.hostEnvironment() != null);
         List<String> jvmArgs = new ArrayList<>(plan.args);
-        jvmArgs.add("-Dfastpaper.loader.version=" + loaderVersion);
+        jvmArgs.add("-D" + Brand.LOADER_VERSION_PROPERTY + "=" + loaderVersion);
 
         List<String> command = new ArrayList<>();
         command.add(javaPath);
@@ -202,7 +176,7 @@ public final class FastPaperLoader {
         warnAboutLoaderHeap(forwarded);
         if (config.flag("tips")) {
             console.blank();
-            console.raw("  " + console.paint(Console.GOLD, "Tip") + "  " + TIPS[new Random().nextInt(TIPS.length)]);
+            console.raw("  " + console.paint(Console.GOLD, "Tip") + "  " + Brand.TIPS[new Random().nextInt(Brand.TIPS.length)]);
         }
         console.blank();
 
@@ -212,10 +186,10 @@ public final class FastPaperLoader {
             return 0;
         }
 
-        Runtime.getRuntime().addShutdownHook(new Thread(this::stopChild, "FastPaper loader shutdown"));
+        Runtime.getRuntime().addShutdownHook(new Thread(this::stopChild, Brand.NAME + " loader shutdown"));
         int restartDelay = Math.max(0, config.integer("restart-delay-seconds", 10));
         while (true) {
-            console.success("Starting FastPaper" + (build != null ? " " + build.label() : "") + "...");
+            console.success("Starting " + Brand.NAME + (build != null ? " " + build.label() : "") + "...");
             console.blank();
             state.markStarted();
             long started = System.currentTimeMillis();
@@ -225,10 +199,10 @@ public final class FastPaperLoader {
 
             console.blank();
             if (exit == 0) {
-                console.info("FastPaper stopped after " + Format.duration(uptime) + ".");
+                console.info(Brand.NAME + " stopped after " + Format.duration(uptime) + ".");
                 return 0;
             }
-            console.error("FastPaper exited with code " + exit + " after " + Format.duration(uptime) + ".");
+            console.error(Brand.NAME + " exited with code " + exit + " after " + Format.duration(uptime) + ".");
             if (stopping || !config.flag("restart-on-crash")) return exit;
             console.warn("Restarting in " + restartDelay + "s (restart-on-crash=true). Press Ctrl+C to cancel.");
             Thread.sleep(restartDelay * 1000L);
@@ -262,7 +236,7 @@ public final class FastPaperLoader {
         try {
             if (!windows) process.destroy();
             if (!process.waitFor(SHUTDOWN_GRACE_SECONDS, TimeUnit.SECONDS)) {
-                System.out.println("[FastPaper] The server did not stop within " + SHUTDOWN_GRACE_SECONDS
+                System.out.println("[" + Brand.NAME + "] The server did not stop within " + SHUTDOWN_GRACE_SECONDS
                     + "s; killing it.");
                 process.destroyForcibly();
             }
@@ -285,7 +259,7 @@ public final class FastPaperLoader {
         console.blank();
         console.warn("The loader itself is holding " + Format.bytes(committed) + " of heap"
             + (preTouch ? " (pre-touched by -XX:+AlwaysPreTouch)" : "") + ", on top of the server's.");
-        console.warn("Start it with only -Xmx (e.g. java -Xmx8G -jar fastpaperloader.jar), and move -Xms and");
+        console.warn("Start it with only -Xmx (e.g. java -Xmx8G -jar " + Brand.LOADER_JAR + "), and move -Xms and");
         console.warn("other flags to memory= / jvm-args= in " + LoaderConfig.FILE_NAME + ".");
     }
 
@@ -293,15 +267,15 @@ public final class FastPaperLoader {
 
     private void printBanner() {
         console.blank();
-        for (String line : LOGO) console.raw("  " + console.paint(Console.BOLD + Console.ORANGE, line));
+        for (String line : Brand.LOGO) console.raw("  " + console.paint(Console.BOLD + Console.ORANGE, line));
         console.blank();
-        console.raw("  " + console.paint(Console.BOLD, "FastPaper Loader " + loaderVersion)
+        console.raw("  " + console.paint(Console.BOLD, Brand.NAME + " Loader " + loaderVersion)
             + console.paint(Console.GREY, " | Minecraft " + defaultMcVersion
-            + " | a performance fork of Paper, same gameplay"));
+            + " | " + Brand.TAGLINE));
         console.blank();
-        console.row("GitHub", console.paint(Console.CYAN, GITHUB));
-        console.row("Discord", console.paint(Console.BLURPLE, DISCORD));
-        console.row("Issues", console.paint(Console.CYAN, ISSUES));
+        console.row("GitHub", console.paint(Console.CYAN, Brand.GITHUB));
+        console.row("Discord", console.paint(Console.BLURPLE, Brand.DISCORD));
+        console.row("Issues", console.paint(Console.CYAN, Brand.ISSUES));
     }
 
     private void printSystem() {
@@ -322,6 +296,10 @@ public final class FastPaperLoader {
     }
 
     private void printServerFolder(LoaderState state) {
+        if (Brand.LOADS_MODS) {
+            int mods = Stats.countJars(serverDir.resolve("mods"));
+            console.row("Mods", mods == 0 ? "none yet" : mods + (mods == 1 ? " jar" : " jars"));
+        }
         int plugins = Stats.countJars(serverDir.resolve("plugins"));
         console.row("Plugins", plugins == 0 ? "none yet" : plugins + (plugins == 1 ? " jar" : " jars"));
 
@@ -371,7 +349,7 @@ public final class FastPaperLoader {
 
     private String describeBuild(Updater.Result result) {
         BuildInfo build = result.build;
-        StringBuilder line = new StringBuilder(console.paint(Console.BOLD, "FastPaper " + build.label()));
+        StringBuilder line = new StringBuilder(console.paint(Console.BOLD, Brand.NAME + " " + build.label()));
         String commit = build.shortCommit();
         if (commit != null) line.append(console.paint(Console.GREY, " (" + commit + ")"));
         line.append("  ");

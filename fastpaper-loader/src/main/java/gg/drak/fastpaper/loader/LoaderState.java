@@ -84,7 +84,7 @@ final class LoaderState {
 
     private void save() {
         try (OutputStream out = Files.newOutputStream(file)) {
-            values.store(out, "FastPaper loader session history");
+            values.store(out, Brand.NAME + " loader session history");
         } catch (IOException ignored) {
             // Statistics are optional.
         }

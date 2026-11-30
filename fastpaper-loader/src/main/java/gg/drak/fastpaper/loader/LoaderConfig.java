@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * {@code fastpaper-loader.properties}: {@code key=value} lines and {@code #} comments.
+ * The loader's settings file ({@link Brand#CONFIG_FILE}): {@code key=value} lines and {@code #} comments.
  *
  * <p>It is read by hand rather than with {@link java.util.Properties}, which treats
  * backslashes as escapes and would mangle Windows paths such as
@@ -20,7 +20,7 @@ import java.util.Map;
  */
 final class LoaderConfig {
 
-    static final String FILE_NAME = "fastpaper-loader.properties";
+    static final String FILE_NAME = Brand.CONFIG_FILE;
 
     /** One setting: its key, default value and the comment written above it. */
     private static final class Entry {
@@ -50,10 +50,10 @@ final class LoaderConfig {
             "Or a size such as 4G or 8192M."));
         entries.add(new Entry("flags", "aikar",
             "JVM flag preset: aikar (G1 tuned for Minecraft), zgc (low-pause ZGC), or none."));
-        entries.add(new Entry("simd", "true",
+        entries.add(new Entry("simd", Brand.SIMD_DEFAULT,
             "Enable the Vector API (--add-modules=jdk.incubator.vector) for SIMD speed-ups."));
         entries.add(new Entry("jvm-args", "",
-            "Extra JVM arguments, space separated, e.g. -Dswift.asyncEntities=true",
+            "Extra JVM arguments, space separated, e.g. " + Brand.JVM_ARGS_EXAMPLE,
             "Arguments given to the loader before -jar (-D, -XX, -javaagent) are passed on as well."));
         entries.add(new Entry("server-args", "",
             "Extra server arguments, e.g. nogui --port 25566. Loader arguments after the jar are added too."));
@@ -120,8 +120,8 @@ final class LoaderConfig {
         String nl = System.lineSeparator();
         StringBuilder builder = new StringBuilder();
         if (header) {
-            builder.append("# FastPaper loader settings. Delete this file to get the defaults back.").append(nl);
-            builder.append("# Docs and source: https://github.com/DragonFixes/FastPaper").append(nl).append(nl);
+            builder.append("# " + Brand.NAME + " loader settings. Delete this file to get the defaults back.").append(nl);
+            builder.append("# Docs and source: " + Brand.GITHUB).append(nl).append(nl);
         }
         for (Entry entry : entries) {
             for (String comment : entry.comment) builder.append("# ").append(comment).append(nl);

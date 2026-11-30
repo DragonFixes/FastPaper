@@ -73,7 +73,7 @@ final class BuildInfo {
         put(properties, "download-href", downloadHref);
         put(properties, "created-at", createdAt);
         try (OutputStream out = Files.newOutputStream(file)) {
-            properties.store(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8), "FastPaper build in use");
+            properties.store(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8), Brand.NAME + " build in use");
         }
     }
 

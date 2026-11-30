@@ -30,7 +30,7 @@ import java.util.Map;
  */
 final class Updater {
 
-    static final String PROJECT = "fastpaper";
+    static final String PROJECT = Brand.PROJECT;
     private static final int CONNECT_TIMEOUT_MS = 8_000;
     private static final int READ_TIMEOUT_MS = 30_000;
     /** Jars kept besides the current one, so a bad build can be rolled back by pinning. */
@@ -77,7 +77,7 @@ final class Updater {
     Updater(Console console, String apiUrl, String loaderVersion, Path serverDir) {
         this.console = console;
         this.apiUrl = apiUrl.replaceAll("/+$", "");
-        this.userAgent = "FastPaperLoader/" + loaderVersion + " (+https://github.com/DragonFixes/FastPaper)";
+        this.userAgent = Brand.NAME + "Loader/" + loaderVersion + " (+" + Brand.GITHUB + ")";
         this.cacheDir = serverDir.resolve("cache").resolve(PROJECT);
     }
 
@@ -105,10 +105,10 @@ final class Updater {
             }
             if (e instanceof ApiRefusal) {
                 throw new ApiRefusal(apiUrl + " has no build to run: " + describe(e)
-                    + " No FastPaper jar is cached yet.", e);
+                    + " No " + Brand.NAME + " jar is cached yet.", e);
             }
             throw new IOException("Could not reach " + apiUrl + " (" + describe(e)
-                + ") and no FastPaper jar is cached yet.", e);
+                + ") and no " + Brand.NAME + " jar is cached yet.", e);
         }
 
         Path target = jarFor(wanted);
@@ -183,7 +183,7 @@ final class Updater {
 
     private void download(BuildInfo build, Path target) throws IOException {
         String url = build.downloadHref.startsWith("http") ? build.downloadHref : apiUrl + build.downloadHref;
-        console.info("Downloading FastPaper " + console.paint(Console.BOLD, build.label())
+        console.info("Downloading " + Brand.NAME + " " + console.paint(Console.BOLD, build.label())
             + (build.sizeBytes > 0 ? " (" + Format.bytes(build.sizeBytes) + ")" : "") + "...");
 
         Path part = target.resolveSibling(target.getFileName() + ".part");
