@@ -155,6 +155,11 @@ public final class FastPaperLoader {
             try {
                 result = updater.resolve(config.get("minecraft-version"), config.get("channel"), config.get("build"),
                     config.flag("auto-update"));
+            } catch (Updater.ApiRefusal e) {
+                console.error(e.getMessage());
+                console.error("Check minecraft-version, channel and build in " + LoaderConfig.FILE_NAME
+                    + ", or set local-jar= to run a jar you have.");
+                return 1;
             } catch (IOException e) {
                 console.error(e.getMessage());
                 console.error("Check your connection, or set local-jar= to run a jar you have.");

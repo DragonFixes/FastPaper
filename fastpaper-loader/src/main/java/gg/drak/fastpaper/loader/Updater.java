@@ -36,6 +36,20 @@ final class Updater {
     /** Jars kept besides the current one, so a bad build can be rolled back by pinning. */
     private static final int KEEP_PREVIOUS = 2;
 
+    /**
+     * The API answered but refused the request, e.g. no build for that version or channel.
+     * Unlike a network failure, retrying or checking the connection does not help.
+     */
+    static final class ApiRefusal extends IOException {
+        ApiRefusal(String message) {
+            super(message);
+        }
+
+        ApiRefusal(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     /** What {@link #resolve} settled on. */
     static final class Result {
         final Path jar;
@@ -88,6 +102,10 @@ final class Updater {
         } catch (IOException | RuntimeException e) {
             if (cachedUsable) {
                 return new Result(cachedJar, cached, null, false, true, describe(e));
+            }
+            if (e instanceof ApiRefusal) {
+                throw new ApiRefusal(apiUrl + " has no build to run: " + describe(e)
+                    + " No FastPaper jar is cached yet.", e);
             }
             throw new IOException("Could not reach " + apiUrl + " (" + describe(e)
                 + ") and no FastPaper jar is cached yet.", e);
@@ -145,11 +163,21 @@ final class Updater {
         connection.setRequestProperty("Accept", "application/json");
         int status = connection.getResponseCode();
         String body = readBody(status >= 400 ? connection.getErrorStream() : connection.getInputStream());
-        Map<String, Object> json = Json.object(Json.parse(body));
         if (status >= 400) {
-            String message = Json.string(json, "message");
-            throw new IOException(message != null ? message : "HTTP " + status);
+            // Error bodies from a proxy in front of the API (a 502/503 page) are not JSON.
+            String message = null;
+            try {
+                message = Json.string(Json.object(Json.parse(body)), "message");
+            } catch (RuntimeException ignored) {
+                // falls back to the status line below
+            }
+            String text = message != null ? message : "HTTP " + status + (body.trim().isEmpty() ? ""
+                : ": " + firstLine(body.trim()));
+            // A 5xx means the API is down for now; a 4xx is its answer to this request.
+            if (status >= 500) throw new IOException(text);
+            throw new ApiRefusal(text);
         }
+        Map<String, Object> json = Json.object(Json.parse(body));
         return BuildInfo.fromApi(Json.object(json == null ? null : json.get("data")));
     }
 
@@ -283,6 +311,12 @@ final class Updater {
         } catch (java.io.UnsupportedEncodingException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private static String firstLine(String text) {
+        int newline = text.indexOf('\n');
+        String line = newline >= 0 ? text.substring(0, newline).trim() : text;
+        return line.length() > 120 ? line.substring(0, 117) + "..." : line;
     }
 
     private static String describe(Throwable e) {
