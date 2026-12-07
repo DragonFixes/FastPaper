@@ -36,14 +36,14 @@ Layout (paperweight):
 
 | Name | What it is |
 |---|---|
-| `master` | Active FastPaper development (default branch). Branched from `upstream/swift-invasive`. Work and commit here. |
+| `master` | Active FastPaper development (default branch). Originally branched from Swift's old `swift-invasive` branch. Work and commit here. |
 | `dev/paper-clean` | `master` as it was before the Leaf patches were merged in. |
 | `main` | Mirror of PaperMC/Paper `main`. Do not develop on it; only fast-forward it from `paper/main`. |
 | remote `origin` | `git@github.com:DragonFixes/FastPaper.git`, the FastPaper repository |
 | remote `paper` | `https://github.com/PaperMC/Paper`, upstream Paper |
 | remote `upstream` | `git@github.com:Swift-ality/Paper.git`, the Swift fork |
-| `upstream/swift` | Swift's conservative patches only |
-| `upstream/swift-invasive` | Superset of `swift` plus the invasive patches; `master`'s base |
+| `upstream/main` | Swift's whole patch series (0036 up) on top of Paper. Its history was rewritten after `master` branched, so the merge base with `master` is only a Paper commit. |
+| `upstream/lab/*` | Swift's experiments (worldgen, allocation, goal selector, ...). Finished ones are squashed into `upstream/main`; the rest are unmeasured or dropped. |
 
 Never push to `paper` or `upstream`. Push to `origin` only when the user asks.
 
@@ -53,14 +53,20 @@ Never push to `paper` or `upstream`. Push to `origin` only when the user asks.
 git fetch --all --prune
 git switch main; git merge --ff-only paper/main     # keep the mirror current
 git switch master
-git merge upstream/swift-invasive                    # Swift work (already on top of Paper)
-# or, when Swift lags behind Paper:
-git merge main
+git merge main                                       # Paper updates come through the mirror
 .\gradlew.bat applyPatches                           # resolve patch conflicts, then rebuildPatches
 ```
 
-`scripts\sync-upstream.bat` wraps the fetch and merge (see below). After a
-merge, apply patches, build, and run the game tests before committing.
+Never `git merge upstream/main`: its rewritten history would replay the whole
+Swift series on top of the copy `master` already has. Pull Swift work by
+content instead: compare `git ls-tree upstream/main paper-server/patches/features/`
+and `git show upstream/main:changes.md` with `master`, then port the wanted
+patches one by one in `paper-server/src/minecraft` (patch numbers differ
+between the two). Many Swift patches are re-ports of Leaf patches that
+`master` already has through 0064-0068; skip those.
+
+`scripts\sync-upstream.bat` wraps the fetch and reports drift (see below). After a
+merge or port, apply patches, build, and run the game tests before committing.
 
 ## Naming
 
@@ -104,7 +110,7 @@ scripts\run-server.bat -Memory 8G -AcceptEula
 scripts\run-server.bat -ServerDir C:\Servers\test -Gui
 
 scripts\sync-upstream.bat -DryRun                        # fetch and show what would merge
-scripts\sync-upstream.bat -Merge upstream/swift-invasive
+scripts\sync-upstream.bat -Merge main                    # merge the Paper mirror into the current branch
 scripts\sync-upstream.bat -Merge paper/main -Force       # skip the confirmation prompt
 
 scripts\clean.bat -DryRun
