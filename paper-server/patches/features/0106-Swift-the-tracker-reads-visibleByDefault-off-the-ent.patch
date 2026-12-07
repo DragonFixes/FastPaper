@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 14:57:40 +0100
+Subject: [PATCH] Swift: the tracker reads visibleByDefault off the entity
+ while the player has no visibility overrides (swift.trackerVisibilityFast)
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 16394612072e46685c3eaaa582dbe4e27d1b774c..3dffc5da5c80d3e29b30357b1678631851a156f2 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1467,7 +1467,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                     && ChunkMap.this.isChunkTracked(player, this.entity.chunkPosition().x(), this.entity.chunkPosition().z());
+                 // Paper end - Configurable entity tracking range by Y
+                 // CraftBukkit start - respect vanish API
+-                if (visibleToPlayer && !player.getBukkitEntity().canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity())) { // Paper - only consider hits // SparklyPaper - optimize canSee checks
++                // Swift start - read the entity's own visibleByDefault instead of its Bukkit wrapper (patch 0258)
++                if (visibleToPlayer && !this.swift$canSeeTracker(player)) { // Paper - only consider hits // SparklyPaper - optimize canSee checks
++                // Swift end - read the entity's own visibleByDefault instead of its Bukkit wrapper (patch 0258)
+                     visibleToPlayer = false;
+                 }
+                 // CraftBukkit end
+@@ -1493,6 +1495,36 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             }
+         }
+ 
++        // Swift start - read the entity's own visibleByDefault instead of its Bukkit wrapper (patch 0258)
++        /**
++         * {@code swift.trackerVisibilityFast} - while the player has no inverted-visibility override the tracker answers
++         * {@code player.getBukkitEntity().canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity())} (SparklyPaper) from
++         * {@code this.entity.visibleByDefault}: that is the field {@code CraftEntity#isVisibleByDefault} returns, and
++         * {@code canSeeChunkMapUpdatePlayer} XORs it with an empty map, so the answer is the field itself and the entity's Bukkit
++         * wrapper is not built for it. Default on: a player without overrides gets exactly the same answer.
++         */
++        public static volatile boolean SWIFT_TRACKER_VISIBILITY_FAST = Boolean.parseBoolean(System.getProperty("swift.trackerVisibilityFast", "true")); // not final: tests compare both paths
++
++        private boolean swift$canSeeTracker(final ServerPlayer player) {
++            final org.bukkit.craftbukkit.entity.CraftPlayer bukkitPlayer = player.getBukkitEntity();
++            if (SWIFT_TRACKER_VISIBILITY_FAST && !bukkitPlayer.swift$hasVisibilityOverrides()) {
++                final boolean fast = this.entity.visibleByDefault;
++                if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                    // verify: the original call decides; the field may only ever answer what it answers
++                    final boolean original = bukkitPlayer.canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity());
++                    io.papermc.paper.swift.SwiftVerify.checked();
++                    if (original != fast) {
++                        io.papermc.paper.swift.SwiftVerify.mismatch("trackerVisibilityFast", "entity=" + this.entity
++                            + " visibleByDefault=" + this.entity.visibleByDefault + " fast=" + fast + " original=" + original);
++                        return original;
++                    }
++                }
++                return fast;
++            }
++            return bukkitPlayer.canSeeChunkMapUpdatePlayer(this.entity.getBukkitEntity()); // SparklyPaper - optimize canSee checks
++        }
++        // Swift end - read the entity's own visibleByDefault instead of its Bukkit wrapper (patch 0258)
++
+         private int scaledRange(final int range) {
+             return ChunkMap.this.level.getServer().getScaledTrackingDistance(range);
+         }

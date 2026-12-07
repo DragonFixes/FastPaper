@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:17 +0100
+Subject: [PATCH] Swift: native noise end island window (DivineMC dv0063, C2ME)
+
+
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/EndIslandFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/EndIslandFunction.java
+index 2bdc138f0e34793fec010edcbb35936ed6a50d0f..1bd5d1fe718a29c7e8ef76eeb1ee5fe57e7940cc 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/EndIslandFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/EndIslandFunction.java
+@@ -46,7 +46,10 @@ public record EndIslandFunction() implements DensityFunction {
+         RandomSource islandRandom = context.createEndIslandRandom();
+         islandRandom.consumeCount(17292);
+         SimplexNoise islandNoise = new SimplexNoise(islandRandom, true);
+-        return new EndIslandFunction.Sampler(islandNoise);
++        // Swift start - native noise maths (DivineMC dv0063, C2ME)
++        return new EndIslandFunction.Sampler(islandNoise,
++            io.papermc.paper.swift.worldgen.SwiftNativeNoise.enabled() ? islandNoise.swift$permSegment() : null);
++        // Swift end - native noise maths
+     }
+ 
+     @Override
+@@ -69,7 +72,8 @@ public record EndIslandFunction() implements DensityFunction {
+         return this;
+     }
+ 
+-    private record Sampler(SimplexNoise islandNoise) implements DensitySampler {
++    private record Sampler(SimplexNoise islandNoise,
++                           java.lang.foreign.@org.jspecify.annotations.Nullable MemorySegment swift$nativePerms) implements DensitySampler { // Swift - native noise maths
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             for (int z = 0; z < volume.sizeZ(); z++) {
+@@ -86,6 +90,12 @@ public record EndIslandFunction() implements DensityFunction {
+ 
+         @Override
+         public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
++            // Swift start - native noise maths (DivineMC dv0063, C2ME)
++            if (this.swift$nativePerms != null) {
++                return (io.papermc.paper.swift.worldgen.SwiftNativeNoise.endIslandsSample(
++                    this.swift$nativePerms, blockX / 8, blockZ / 8) - 8.0F) / 128.0F;
++            }
++            // Swift end - native noise maths
+             return (EndIslandFunction.getHeightValue(this.islandNoise, blockX / 8, blockZ / 8) - 8.0F) / 128.0F;
+         }
+     }

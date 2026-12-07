@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:16:28 +0100
+Subject: [PATCH] Swift: lazy nearest-four aquifer search
+ (swift.aquiferTop2Lazy, lab)
+
+
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index ede6aa6490e1cbc3ba329011111d1515aee5af6c..5dc9ae11e5075d2059c28438f9afa39598f92219 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -170,6 +170,7 @@ public interface Aquifer {
+         private final int[] swift$anchorLocY = new int[12];
+         private final int[] swift$anchorLocZ = new int[12];
+         private final int[] swift$keys = new int[12]; // Swift - branch-free nearest four (lab/masked-branches)
++        private int swift$m2; // Swift - lazy nearest four (lab)
+         // Swift end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+         private final int skipSamplingAboveY;
+         private final int minGridX;
+@@ -287,6 +288,7 @@ public interface Aquifer {
+             int closestIndex2 = 0;
+             int closestIndex3 = 0;
+             int closestIndex4 = 0;
++            boolean swift$lazy34 = false; // Swift - lazy nearest four (lab)
+ 
+             // Swift start - reuse the 12 decoded neighbour locations while the grid anchor stays the same (patch 0254)
+             if (SwiftAquifer.ANCHOR_CACHE) {
+@@ -335,6 +337,29 @@ public interface Aquifer {
+                 // Swift start - branch-free nearest four (lab/masked-branches): the insertion below keeps the four
+                 // smallest by (distance ascending, later slot first on a tie, since it inserts on >=). A key of
+                 // distance << 4 | (15 - slot) is unique and orders the same way, so four min passes pick the same four.
++                // Swift start - lazy nearest four (lab): nearest two in one branch-free pass (m2 = min(m2, max(m1, k))),
++                // the third and fourth computed where they are first read
++                if (SwiftAquifer.TOP2_LAZY && !SwiftVerify.ENABLED) {
++                    final int[] keys = this.swift$keys;
++                    int m1 = Integer.MAX_VALUE;
++                    int m2 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        int dx = this.swift$anchorLocX[slot] - blockX;
++                        int dy = this.swift$anchorLocY[slot] - blockY;
++                        int dz = this.swift$anchorLocZ[slot] - blockZ;
++                        int key = ((dx * dx + dy * dy + dz * dz) << 4) | (15 - slot);
++                        keys[slot] = key;
++                        m2 = Math.min(m2, Math.max(m1, key));
++                        m1 = Math.min(m1, key);
++                    }
++                    distanceSqr1 = m1 >> 4;
++                    distanceSqr2 = m2 >> 4;
++                    closestIndex1 = this.swift$anchorIndex[15 - (m1 & 15)];
++                    closestIndex2 = this.swift$anchorIndex[15 - (m2 & 15)];
++                    this.swift$m2 = m2;
++                    swift$lazy34 = true;
++                } else
++                // Swift end - lazy nearest four
+                 if (SwiftAquifer.TOP4_KEYS) {
+                     final int[] keys = this.swift$keys;
+                     for (int slot = 0; slot < 12; slot++) {
+@@ -582,6 +607,24 @@ public interface Aquifer {
+                     return null;
+                 }
+ 
++                // Swift start - lazy nearest four (lab): the third and fourth of the same key order, the first two excluded
++                if (swift$lazy34) {
++                    final int[] keys = this.swift$keys;
++                    final int m2 = this.swift$m2;
++                    int m3 = Integer.MAX_VALUE;
++                    int m4 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        int key = keys[slot];
++                        key = key <= m2 ? Integer.MAX_VALUE : key;
++                        m4 = Math.min(m4, Math.max(m3, key));
++                        m3 = Math.min(m3, key);
++                    }
++                    distanceSqr3 = m3 >> 4;
++                    distanceSqr4 = m4 >> 4;
++                    closestIndex3 = this.swift$anchorIndex[15 - (m3 & 15)];
++                    closestIndex4 = this.swift$anchorIndex[15 - (m4 & 15)];
++                }
++                // Swift end - lazy nearest four
+                 Aquifer.FluidStatus closestStatus3 = this.getAquiferStatus(closestIndex3);
+                 double similarity13 = similarity(distanceSqr1, distanceSqr3);
+                 if (similarity13 > 0.0) {

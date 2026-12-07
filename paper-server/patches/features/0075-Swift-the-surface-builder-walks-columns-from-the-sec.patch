@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 17:05:43 +0100
+Subject: [PATCH] Swift: the surface builder walks columns from the section
+ palettes (zfastsurface); expose the biome resolver
+
+
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index f54104d6e6703a9431e6ed2b4f9b12d8d10bdd77..8a87772350d87d6341a3c44ed87135f672b4fdd7 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -35,6 +35,15 @@ public class BiomeManager {
+         // Leaf end - cache getBiome
+     }
+ 
++    // Swift start - FastNoise surface biome cache (zmatcomp)
++    /**
++     * The resolver this manager's zoom samples corners from, so a caller can ask the corners directly.
++     */
++    public BiomeResolver swift$biomeResolver() {
++        return this.noiseBiomeSource;
++    }
++    // Swift end - FastNoise surface biome cache
++
+     public static long obfuscateSeed(final long seed) {
+         return Hashing.sha256().hashLong(seed).asLong();
+     }
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 45a42f68a2aff0f2dae5c7a1abca8c8c1ff81639..85861c08f5c30718214098297519d518713edace 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -72,7 +72,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     }
+     // Paper end - optimise chunk generation
+ 
+-    MaterialRuleContext(
++    // Swift - FastNoise surface column walk (zfastsurface): public so SwiftFastSurface can drive the walk
++    public MaterialRuleContext(
+         final MaterialSystem system,
+         final RandomState randomState,
+         final DensityVolume expectedVolume,
+@@ -93,7 +94,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         );
+     }
+ 
+-    void updateXZ(final int blockX, final int blockZ, final int surfaceGradientX, final int surfaceGradientZ) {
++    // Swift - FastNoise surface column walk (zfastsurface): public so SwiftFastSurface can drive the walk
++    public void updateXZ(final int blockX, final int blockZ, final int surfaceGradientX, final int surfaceGradientZ) {
+         this.lastUpdateXZ++;
+         this.lastUpdateY++;
+         this.blockX = blockX;
+@@ -103,7 +105,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         this.surfaceDepth = this.system.getSurfaceDepth(blockX, blockZ);
+     }
+ 
+-    void updateY(final int stoneDepthAbove, final int stoneDepthBelow, final int waterHeight, final int blockY) {
++    // Swift - FastNoise surface column walk (zfastsurface): public so SwiftFastSurface can drive the walk
++    public void updateY(final int stoneDepthAbove, final int stoneDepthBelow, final int waterHeight, final int blockY) {
+         this.lastUpdateY++;
+         this.biome = null;
+         this.blockY = blockY;
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+index b339467cb268a023dd160d011bcc9ee94875fe01..f51928bd32d35382d87f471b35dd46e62c0b2210 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.levelgen.material;
+ 
++import io.papermc.paper.swift.worldgen.SwiftFastSurface;
+ import java.util.Arrays;
+ import java.util.Optional;
+ import java.util.Set;
+@@ -101,6 +102,14 @@ public class MaterialSystem {
+         final MaterialRule ruleSource,
+         final @Nullable Set<Holder<Biome>> possibleBiomes
+     ) {
++        // Swift start - FastNoise surface column walk (zfastsurface)
++        if (SwiftFastSurface.SWIFT_FAST_SURFACE && SwiftFastSurface.canUseSurface(protoChunk, possibleBiomes)) {
++            final ca.spottedleaf.moonrise.patches.chunk_gen.buffer_alloc.ThreadLocalFixedDensityBufferCache allocator = BUFFERS_FOR_BUILD_SURFACE.get().acquire();
++            SwiftFastSurface.buildSurface(this, randomState, biomeManager, generationContext, protoChunk, noiseChunk, ruleSource, possibleBiomes, allocator);
++            BUFFERS_FOR_BUILD_SURFACE.get().release();
++            return;
++        }
++        // Swift end - FastNoise surface column walk
+         final BlockPos.MutableBlockPos columnPos = new BlockPos.MutableBlockPos();
+         final ChunkPos chunkPos = protoChunk.getPos();
+         int minBlockX = chunkPos.getMinBlockX();

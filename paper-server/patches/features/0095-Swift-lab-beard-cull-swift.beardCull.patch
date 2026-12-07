@@ -1,0 +1,163 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:41:54 +0100
+Subject: [PATCH] Swift lab: beard cull (swift.beardCull)
+
+
+diff --git a/net/minecraft/world/level/levelgen/Beardifier.java b/net/minecraft/world/level/levelgen/Beardifier.java
+index 8eb14cfdb0346ddb32759ef77081897f15127844..d9776dc15d133a91c2b1a65bc4a1739b6cadb64d 100644
+--- a/net/minecraft/world/level/levelgen/Beardifier.java
++++ b/net/minecraft/world/level/levelgen/Beardifier.java
+@@ -127,6 +127,23 @@ public class Beardifier implements DensitySampler {
+             int maxY = Math.min(volume.sizeY() - 1, Math.floorDiv(this.affectedBox.maxY() - volume.minBlockY(), volume.stepBlockY()));
+             int maxZ = Math.min(volume.sizeZ() - 1, Math.floorDiv(this.affectedBox.maxZ() - volume.minBlockZ(), volume.stepBlockZ()));
+ 
++            // Swift start - beard cull: only the pieces and junctions that can reach this volume (swift.beardCull)
++            Beardifier.Rigid[] swiftPieces = this.piecesArray;
++            JigsawJunction[] swiftJunctions = this.junctionsArray;
++            if (SWIFT_BEARD_CULL && minX <= maxX && minY <= maxY && minZ <= maxZ) {
++                final int bx0 = volume.blockX(minX);
++                final int by0 = volume.blockY(minY);
++                final int bz0 = volume.blockZ(minZ);
++                final int bx1 = volume.blockX(maxX);
++                final int by1 = volume.blockY(maxY);
++                final int bz1 = volume.blockZ(maxZ);
++                swiftPieces = this.swift$cullPieces(bx0, by0, bz0, bx1, by1, bz1);
++                swiftJunctions = this.swift$cullJunctions(bx0, by0, bz0, bx1, by1, bz1);
++                if (swiftPieces.length == 0 && swiftJunctions.length == 0) {
++                    return; // every contribution is +0.0F: the buffer already holds 0.0F
++                }
++            }
++            // Swift end - beard cull
+             for (int z = minZ; z <= maxZ; z++) {
+                 int blockZ = volume.blockZ(z);
+ 
+@@ -136,7 +153,7 @@ public class Beardifier implements DensitySampler {
+                     for (int y = minY; y <= maxY; y++) {
+                         int index = volume.indexUnchecked(x, y, z);
+                         int blockY = volume.blockY(y);
+-                        outputBuffer.set(index, this.sampleValueUnchecked(blockX, blockY, blockZ));
++                        outputBuffer.set(index, swift$sample(swiftPieces, swiftJunctions, blockX, blockY, blockZ)); // Swift - beard cull
+                     }
+                 }
+             }
+@@ -149,6 +166,12 @@ public class Beardifier implements DensitySampler {
+         if (this.affectedBox == null || !this.affectedBox.intersects(env.minX, env.minY, env.minZ, env.maxX, env.maxY, env.maxZ)) {
+             return new double[]{0.0, 0.0};
+         }
++        // Swift - beard cull: no piece or junction reaches the box, so every point is exactly 0
++        if (SWIFT_BEARD_CULL
++            && this.swift$cullPieces(env.minX, env.minY, env.minZ, env.maxX, env.maxY, env.maxZ).length == 0
++            && this.swift$cullJunctions(env.minX, env.minY, env.minZ, env.maxX, env.maxY, env.maxZ).length == 0) {
++            return new double[]{0.0, 0.0};
++        }
+         return null;
+     }
+     // Swift end - lazy section density
+@@ -161,9 +184,88 @@ public class Beardifier implements DensitySampler {
+     // Paper start - optimise chunk generation
+     // Avoid indirection through the list iterator and use arrays
+     private float sampleValueUnchecked(final int blockX, final int blockY, final int blockZ) {
++        return swift$sample(this.piecesArray, this.junctionsArray, blockX, blockY, blockZ); // Swift - beard cull
++    }
++
++    // Swift start - beard cull (swift.beardCull)
++    /**
++     * {@code swift.beardCull} - a volume (or a lazy-density box) only loops over the pieces and junctions whose reach
++     * intersects it. Every skipped term is exactly {@code +0.0F} (a bury/encapsulate distance of 6+, a beard kernel
++     * index outside 0..23, or {@code NONE}), and {@code x + 0.0F == x} for every sum this loop can hold (it never holds
++     * {@code -0.0F}: it starts at {@code +0.0F} and a round-to-nearest sum of non-zero terms is never {@code -0.0F}).
++     * The kept terms are added in their original order, so the floats are bit for bit the same.
++     */
++    public static volatile boolean SWIFT_BEARD_CULL = Boolean.parseBoolean(System.getProperty("swift.beardCull", "true")); // not final: tests flip it
++
++    /** Pieces whose non-zero reach intersects the block box, in their original order. */
++    public Beardifier.Rigid[] swift$cullPieces(final int x0, final int y0, final int z0, final int x1, final int y1, final int z1) {
++        final Beardifier.Rigid[] all = this.piecesArray;
++        Beardifier.Rigid[] kept = null;
++        int count = 0;
++        for (int i = 0; i < all.length; i++) {
++            final Beardifier.Rigid rigid = all[i];
++            final boolean reaches = swift$reaches(rigid, x0, y0, z0, x1, y1, z1);
++            if (kept == null) {
++                if (reaches) {
++                    count++;
++                    continue;
++                }
++                kept = new Beardifier.Rigid[all.length - 1];
++                System.arraycopy(all, 0, kept, 0, count);
++            } else if (reaches) {
++                kept[count++] = rigid;
++            }
++        }
++        return kept == null ? all : java.util.Arrays.copyOf(kept, count);
++    }
++
++    /** Junctions whose beard kernel (dx, dy, dz in -12..11) intersects the block box, in their original order. */
++    public JigsawJunction[] swift$cullJunctions(final int x0, final int y0, final int z0, final int x1, final int y1, final int z1) {
++        final JigsawJunction[] all = this.junctionsArray;
++        JigsawJunction[] kept = null;
++        int count = 0;
++        for (int i = 0; i < all.length; i++) {
++            final JigsawJunction junction = all[i];
++            final int sx = junction.getSourceX();
++            final int sy = junction.getSourceGroundY();
++            final int sz = junction.getSourceZ();
++            final boolean reaches = x1 >= sx - 12 && x0 <= sx + 12 && y1 >= sy - 12 && y0 <= sy + 12 && z1 >= sz - 12 && z0 <= sz + 12;
++            if (kept == null) {
++                if (reaches) {
++                    count++;
++                    continue;
++                }
++                kept = new JigsawJunction[all.length - 1];
++                System.arraycopy(all, 0, kept, 0, count);
++            } else if (reaches) {
++                kept[count++] = junction;
++            }
++        }
++        return kept == null ? all : java.util.Arrays.copyOf(kept, count);
++    }
++
++    /**
++     * Conservative reach of a piece: beyond 12 blocks horizontally from its box, and 12 blocks vertically beyond both
++     * its box and its ground level, every adjustment adds exactly 0 (bury/encapsulate need a scaled distance under 6,
++     * the beard kernel an offset in -12..11).
++     */
++    private static boolean swift$reaches(final Beardifier.Rigid rigid, final int x0, final int y0, final int z0, final int x1, final int y1, final int z1) {
++        if (rigid.terrainAdjustment() == TerrainAdjustment.NONE) {
++            return false;
++        }
++        final BoundingBox box = rigid.box();
++        final int groundY = box.minY() + rigid.groundLevelDelta();
++        final int lowY = Math.min(groundY, box.minY()) - 12;
++        final int highY = Math.max(groundY, box.maxY()) + 12;
++        return x1 >= box.minX() - 12 && x0 <= box.maxX() + 12
++            && z1 >= box.minZ() - 12 && z0 <= box.maxZ() + 12
++            && y1 >= lowY && y0 <= highY;
++    }
++
++    private static float swift$sample(final Beardifier.Rigid[] pieces, final JigsawJunction[] junctions, final int blockX, final int blockY, final int blockZ) {
+         float noiseValue = 0.0F;
+ 
+-        for (final Beardifier.Rigid rigid : this.piecesArray) {
++        for (final Beardifier.Rigid rigid : pieces) {
+             final BoundingBox box = rigid.box();
+             final int groundLevelDelta = rigid.groundLevelDelta();
+             final int dx = Math.max(0, Math.max(box.minX() - blockX, blockX - box.maxX()));
+@@ -200,7 +302,7 @@ public class Beardifier implements DensitySampler {
+             }
+         }
+ 
+-        for (final JigsawJunction junction : this.junctionsArray) {
++        for (final JigsawJunction junction : junctions) {
+             final int dx = blockX - junction.getSourceX();
+             final int dy = blockY - junction.getSourceGroundY();
+             final int dz = blockZ - junction.getSourceZ();
+@@ -209,6 +311,7 @@ public class Beardifier implements DensitySampler {
+ 
+         return noiseValue;
+     }
++    // Swift end - beard cull
+     // Paper end - optimise chunk generation
+ 
+     private static float getBuryContribution(final float dx, final float dy, final float dz) {

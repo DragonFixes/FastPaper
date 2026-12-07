@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:41:51 +0100
+Subject: [PATCH] Swift: skip entity data writes that do not change the value
+
+The frozen-ticks half is Leaf's 'Only update frozen ticks if changed' already; only the shared-flag half is new.
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index cb3a4f4cfda724dc598c3828c1f6d447128f1a57..1edfb88cd769192a8cc0672761e7a9c8278bd6f9 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -2405,6 +2405,11 @@ public abstract class Entity
+         return inAnyFluid;
+     }
+ 
++    /**
++     * Swift - skip a per-tick entity data write that does not change the stored value (0261).
++     */
++    public static volatile boolean SWIFT_SKIP_UNCHANGED_ENTITY_WRITES = Boolean.parseBoolean(System.getProperty("swift.skipUnchangedEntityWrites", "true"));
++
+     protected void doWaterSplashEffect() {
+         Entity entity = Objects.requireNonNullElse(this.getControllingPassenger(), this);
+         float volumeModifier = entity == this ? 0.2F : 0.9F;
+@@ -4124,12 +4129,33 @@ public abstract class Entity
+     }
+ 
+     public void setSharedFlag(final @Entity.Flags int flag, final boolean value) {
++        // Swift start - skip a shared-flag write that does not change the byte (0261)
+         byte currentValue = this.entityData.get(DATA_SHARED_FLAGS_ID);
+-        if (value) {
+-            this.entityData.set(DATA_SHARED_FLAGS_ID, (byte)(currentValue | 1 << flag));
+-        } else {
+-            this.entityData.set(DATA_SHARED_FLAGS_ID, (byte)(currentValue & ~(1 << flag)));
++        byte newValue = value ? (byte)(currentValue | 1 << flag) : (byte)(currentValue & ~(1 << flag));
++        boolean swift$write = true;
++        if (SWIFT_SKIP_UNCHANGED_ENTITY_WRITES && newValue == currentValue) {
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                io.papermc.paper.swift.SwiftVerify.checked();
++                swift$write = this.entityData.get(DATA_SHARED_FLAGS_ID) != newValue;
++                if (swift$write) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("skipUnchangedEntityWrites", "shared flags of "
++                        + this.getClass().getSimpleName() + ": stored " + this.entityData.get(DATA_SHARED_FLAGS_ID)
++                        + ", requested " + newValue + " (bit " + flag + " = " + value + ")");
++                }
++            } else {
++                swift$write = false;
++            }
++            if (!swift$write && io.papermc.paper.swift.entity.SwiftEntityWrites.counting) {
++                io.papermc.paper.swift.entity.SwiftEntityWrites.flagSkips++;
++            }
++        }
++        if (swift$write) {
++            if (io.papermc.paper.swift.entity.SwiftEntityWrites.counting) {
++                io.papermc.paper.swift.entity.SwiftEntityWrites.flagWrites++;
++            }
++            this.entityData.set(DATA_SHARED_FLAGS_ID, newValue);
+         }
++        // Swift end - skip a shared-flag write that does not change the byte (0261)
+     }
+ 
+     public int getMaxAirSupply() {

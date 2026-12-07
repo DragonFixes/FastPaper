@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:19:42 +0100
+Subject: [PATCH] Swift lab: beard cull per column + surface test once
+
+
+diff --git a/net/minecraft/world/level/levelgen/Beardifier.java b/net/minecraft/world/level/levelgen/Beardifier.java
+index d9776dc15d133a91c2b1a65bc4a1739b6cadb64d..5f1358a143882d961294df9eb394f514a82b1354 100644
+--- a/net/minecraft/world/level/levelgen/Beardifier.java
++++ b/net/minecraft/world/level/levelgen/Beardifier.java
+@@ -143,6 +143,42 @@ public class Beardifier implements DensitySampler {
+                     return; // every contribution is +0.0F: the buffer already holds 0.0F
+                 }
+             }
++            if (SWIFT_BEARD_CULL && minX <= maxX && minY <= maxY && minZ <= maxZ) {
++                // per column: only the pieces and junctions that reach this x/z over the volume's y span
++                final int by0 = volume.blockY(minY);
++                final int by1 = volume.blockY(maxY);
++                final Beardifier.Rigid[] columnPieces = new Beardifier.Rigid[swiftPieces.length];
++                final JigsawJunction[] columnJunctions = new JigsawJunction[swiftJunctions.length];
++                for (int z = minZ; z <= maxZ; z++) {
++                    final int blockZ = volume.blockZ(z);
++                    for (int x = minX; x <= maxX; x++) {
++                        final int blockX = volume.blockX(x);
++                        int pieceCount = 0;
++                        for (final Beardifier.Rigid rigid : swiftPieces) {
++                            if (swift$reaches(rigid, blockX, by0, blockZ, blockX, by1, blockZ)) {
++                                columnPieces[pieceCount++] = rigid;
++                            }
++                        }
++                        int junctionCount = 0;
++                        for (final JigsawJunction junction : swiftJunctions) {
++                            final int sx = junction.getSourceX();
++                            final int sy = junction.getSourceGroundY();
++                            final int sz = junction.getSourceZ();
++                            if (blockX >= sx - 12 && blockX <= sx + 12 && by1 >= sy - 12 && by0 <= sy + 12 && blockZ >= sz - 12 && blockZ <= sz + 12) {
++                                columnJunctions[junctionCount++] = junction;
++                            }
++                        }
++                        if (pieceCount == 0 && junctionCount == 0) {
++                            continue; // every term +0.0F: the buffer already holds 0.0F
++                        }
++                        for (int y = minY; y <= maxY; y++) {
++                            outputBuffer.set(volume.indexUnchecked(x, y, z),
++                                swift$sample(columnPieces, pieceCount, columnJunctions, junctionCount, blockX, volume.blockY(y), blockZ));
++                        }
++                    }
++                }
++                return;
++            }
+             // Swift end - beard cull
+             for (int z = minZ; z <= maxZ; z++) {
+                 int blockZ = volume.blockZ(z);
+@@ -263,9 +299,16 @@ public class Beardifier implements DensitySampler {
+     }
+ 
+     private static float swift$sample(final Beardifier.Rigid[] pieces, final JigsawJunction[] junctions, final int blockX, final int blockY, final int blockZ) {
++        return swift$sample(pieces, pieces.length, junctions, junctions.length, blockX, blockY, blockZ);
++    }
++
++    /** The original per-block sum over the first {@code pieceCount} pieces and {@code junctionCount} junctions, in order. */
++    private static float swift$sample(final Beardifier.Rigid[] pieces, final int pieceCount, final JigsawJunction[] junctions, final int junctionCount,
++                                      final int blockX, final int blockY, final int blockZ) {
+         float noiseValue = 0.0F;
+ 
+-        for (final Beardifier.Rigid rigid : pieces) {
++        for (int swiftI = 0; swiftI < pieceCount; swiftI++) {
++            final Beardifier.Rigid rigid = pieces[swiftI];
+             final BoundingBox box = rigid.box();
+             final int groundLevelDelta = rigid.groundLevelDelta();
+             final int dx = Math.max(0, Math.max(box.minX() - blockX, blockX - box.maxX()));
+@@ -302,7 +345,8 @@ public class Beardifier implements DensitySampler {
+             }
+         }
+ 
+-        for (final JigsawJunction junction : junctions) {
++        for (int swiftJ = 0; swiftJ < junctionCount; swiftJ++) {
++            final JigsawJunction junction = junctions[swiftJ];
+             final int dx = blockX - junction.getSourceX();
+             final int dy = blockY - junction.getSourceGroundY();
+             final int dz = blockZ - junction.getSourceZ();
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 1f8527201dccd2b1106e90ee0d96c60bcc7235de..b6454cba983facb4573df48c1c73dc1fa0fb7173 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -444,6 +444,18 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         protected abstract boolean compute();
+     }
+ 
++    // Swift start - test once
++    /** {@code swift.surfaceTestOnce} - compiled surface programs call {@code LazyYCondition#compute} without the memo. */
++    public static volatile boolean SWIFT_SURFACE_TEST_ONCE = Boolean.parseBoolean(System.getProperty("swift.surfaceTestOnce", "true")); // not final: tests flip it
++    private static final ClassValue<Boolean> SWIFT_PURE_LAZY_Y = new ClassValue<>() {
++        @Override
++        protected Boolean computeValue(final Class<?> type) {
++            final String name = type.getName();
++            return name.startsWith("net.minecraft.") || name.startsWith("io.papermc.paper.");
++        }
++    };
++    // Swift end - test once
++
+     public abstract static class LazyYCondition implements ConditionEvaluator {
+         protected final MaterialRuleContext context;
+         private long lastUpdate;
+@@ -452,7 +464,18 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         protected LazyYCondition(final MaterialRuleContext context) {
+             this.context = context;
+             this.lastUpdate = context.lastUpdateY - 1L;
++            this.swift$pure = SWIFT_PURE_LAZY_Y.get(this.getClass()); // Swift - test once
++        }
++
++        // Swift start - test once (swift.surfaceTestOnce): vanilla/Paper subclasses compute a pure function of the
++        // context's current block, so a once-per-block caller can skip the memo; other subclasses keep it
++        private final boolean swift$pure;
++
++        @Override
++        public boolean swift$testOnce() {
++            return this.swift$pure && SWIFT_SURFACE_TEST_ONCE ? this.compute() : this.test();
+         }
++        // Swift end - test once
+ 
+         @Override
+         public boolean test() {
+diff --git a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+index 6be8973dfd6b4f24ccb2cab45063a6f108d8e938..72c4099d9f941920cf41a4f01db641aab6a59359 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+@@ -3,4 +3,15 @@ package net.minecraft.world.level.levelgen.material.condition;
+ @FunctionalInterface
+ public interface ConditionEvaluator {
+     boolean test();
++
++    // Swift start - surface rule bytecode: a test from a call site that tests this instance at most once per block
++    /**
++     * {@link #test()} for a caller that tests this instance at most once per block (one instruction of a compiled
++     * surface program). A memoising condition may answer from {@code compute()} directly: the memo only pays off when
++     * the same instance is tested twice in one block, and a pure {@code compute()} gives the memo's value anyway.
++     */
++    default boolean swift$testOnce() {
++        return this.test();
++    }
++    // Swift end
+ }

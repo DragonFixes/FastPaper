@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:29:38 +0100
+Subject: [PATCH] Swift lab: ore sphere tables + inside-effect flag cached on
+ BlockState
+
+
+diff --git a/net/minecraft/world/level/block/state/BlockBehaviour.java b/net/minecraft/world/level/block/state/BlockBehaviour.java
+index 1c1b727a657429c576c36ff4b044178a82a23f1a..984b146a0f776ee52816915fb65026428cedb4c1 100644
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -440,6 +440,7 @@ public abstract class BlockBehaviour implements FeatureElement, net.caffeinemc.m
+ 
+     public abstract static class BlockStateBase extends StateHolder<Block, BlockState> implements TypedInstance<Block>, ca.spottedleaf.moonrise.patches.starlight.blockstate.StarlightAbstractBlockState, ca.spottedleaf.moonrise.patches.collisions.block.CollisionBlockState { // Paper - rewrite chunk system // Paper - optimise collisions
+         private static final Direction[] DIRECTIONS = Direction.values();
++        public byte swift$insideEffect; // Swift - SwiftInsideBlocks flag cached on the state: 0 unknown, 1 true, -1 false
+         private static final VoxelShape[] EMPTY_OCCLUSION_SHAPES = Util.make(new VoxelShape[DIRECTIONS.length], s -> Arrays.fill(s, Shapes.empty()));
+         private static final VoxelShape[] FULL_BLOCK_OCCLUSION_SHAPES = Util.make(new VoxelShape[DIRECTIONS.length], s -> Arrays.fill(s, Shapes.block()));
+         private final int lightEmission;
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 744ba4cf5ce2e259f7c00fbc1b01f5b39254d878..9ce1e923ea24c49a789b2cfd8c4fb401cbc051be 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -139,6 +139,8 @@ public class OreFeature extends AbstractOreFeature {
+             }
+         }
+ 
++        double[] swiftYsqBuffer = new double[16]; // Swift - sphere tables, grown on demand
++        double[] swiftZsqBuffer = new double[16]; // Swift - sphere tables
+         try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
+             for (int i = 0; i < this.size; i++) {
+                 double r = data[i * 4 + 3];
+@@ -152,17 +154,57 @@ public class OreFeature extends AbstractOreFeature {
+                     int xMax = Math.max(Mth.floor(xx + r), xMin);
+                     int yMax = Math.max(Mth.floor(yy + r), yMin);
+                     int zMax = Math.max(Mth.floor(zz + r), zMin);
++                    // Swift start - sphere tables: yd*yd and zd*zd once per row (swift.oreSphereTables)
++                    final boolean swiftTables = SwiftOreHeight.SPHERE_TABLES;
++                    final double[] swiftYsq;
++                    final double[] swiftZsq;
++                    if (swiftTables) {
++                        if (swiftYsqBuffer.length < yMax - yMin + 1) {
++                            swiftYsqBuffer = new double[yMax - yMin + 1];
++                        }
++                        if (swiftZsqBuffer.length < zMax - zMin + 1) {
++                            swiftZsqBuffer = new double[zMax - zMin + 1];
++                        }
++                        swiftYsq = swiftYsqBuffer;
++                        for (int y = yMin; y <= yMax; y++) {
++                            double yd = (y + 0.5 - yy) / r;
++                            swiftYsq[y - yMin] = yd * yd;
++                        }
++                        swiftZsq = swiftZsqBuffer;
++                        for (int z = zMin; z <= zMax; z++) {
++                            double zd = (z + 0.5 - zz) / r;
++                            swiftZsq[z - zMin] = zd * zd;
++                        }
++                    } else {
++                        swiftYsq = null;
++                        swiftZsq = null;
++                    }
++                    // Swift end - sphere tables
+ 
+                     for (int x = xMin; x <= xMax; x++) {
+                         double xd = (x + 0.5 - xx) / r;
+                         if (xd * xd < 1.0) {
+                             for (int y = yMin; y <= yMax; y++) {
+-                                double yd = (y + 0.5 - yy) / r;
+-                                if (xd * xd + yd * yd < 1.0) {
++                                // Swift start - sphere tables: the same doubles the expressions below compute
++                                final double swiftXY;
++                                if (swiftTables) {
++                                    swiftXY = xd * xd + swiftYsq[y - yMin];
++                                } else {
++                                    double yd = (y + 0.5 - yy) / r;
++                                    swiftXY = xd * xd + yd * yd;
++                                }
++                                if (swiftXY < 1.0) {
+                                     for (int z = zMin; z <= zMax; z++) {
+-                                        double zd = (z + 0.5 - zz) / r;
++                                        final double swiftZsqValue;
++                                        if (swiftTables) {
++                                            swiftZsqValue = swiftZsq[z - zMin];
++                                        } else {
++                                            double zd = (z + 0.5 - zz) / r;
++                                            swiftZsqValue = zd * zd;
++                                        }
++                                        // Swift end - sphere tables
+                                         // Swift start - read the build height once per vein (patch 0260)
+-                                        if (xd * xd + yd * yd + zd * zd < 1.0
++                                        if (swiftXY + swiftZsqValue < 1.0
+                                             && (swiftHeightHoist ? y >= swiftMinY && y <= swiftMaxY : !level.isOutsideBuildHeight(y))) {
+                                             // Swift end - read the build height once per vein (patch 0260)
+                                             int bitSetIndex = x - xStart + (y - yStart) * sizeXZ + (z - zStart) * sizeXZ * sizeY;

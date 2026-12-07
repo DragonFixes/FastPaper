@@ -1,0 +1,616 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:39:21 +0100
+Subject: [PATCH] Swift: lab lazy section density (interval-proven uniform
+ sections skip block density)
+
+
+diff --git a/net/minecraft/world/level/levelgen/Beardifier.java b/net/minecraft/world/level/levelgen/Beardifier.java
+index 7e2c64b1962fa36e006c0cd4a4f1df4616f419d8..8eb14cfdb0346ddb32759ef77081897f15127844 100644
+--- a/net/minecraft/world/level/levelgen/Beardifier.java
++++ b/net/minecraft/world/level/levelgen/Beardifier.java
+@@ -143,6 +143,16 @@ public class Beardifier implements DensitySampler {
+         }
+     }
+ 
++    // Swift start - lazy section density: exactly 0 outside the affected box, unknown inside
++    @Override
++    public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++        if (this.affectedBox == null || !this.affectedBox.intersects(env.minX, env.minY, env.minZ, env.maxX, env.maxY, env.maxZ)) {
++            return new double[]{0.0, 0.0};
++        }
++        return null;
++    }
++    // Swift end - lazy section density
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         return this.affectedBox != null && this.affectedBox.isInside(blockX, blockY, blockZ) ? this.sampleValueUnchecked(blockX, blockY, blockZ) : 0.0F;
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java b/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
+index 4c093aed0b39ead8350daf5b0c805b5851ea3a4f..ae42474d0917f6a84f2fd725e9bfc11c60161627 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
+@@ -6,6 +6,11 @@ public record CachingDensitySampler(int id, DensitySampler input) implements Den
+         context.sampleVolumeCached(this.id, this.input, outputBuffer, volume);
+     }
+ 
++    @Override
++    public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++        return this.input.swift$interval(context, env); // Swift - lazy section density
++    }
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         return context.sampleValueCached(this.id, this.input, blockX, blockY, blockZ);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java b/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
+index a375409a24a7f234169e3384356f4a0ed33289c8..0a082c603fa9ee60b6b69cc71bc1bd2e6857b6a5 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
+@@ -9,6 +9,11 @@ public record ContextBoundSampler(ContextKey<? extends DensitySampler> key, Dens
+         sampler.sampleVolume(context, outputBuffer, volume);
+     }
+ 
++    @Override
++    public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++        return context.getFieldOrDefault(this.key, this.fallbackSampler).swift$interval(context, env); // Swift - lazy section density
++    }
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         DensitySampler sampler = context.getFieldOrDefault(this.key, this.fallbackSampler);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java b/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
+index c2fabcf2f68375c4c61123741632106ac0eb6430..7ff34e644fb0f2f66e81bcb594f3e02e1c180ff6 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
+@@ -22,6 +22,13 @@ public interface DensitySampler {
+ 
+     float sampleValue(SamplerContext context, int blockX, int blockY, int blockZ);
+ 
++    // Swift start - lazy section density (lab/masked-branches): a sound interval of this sampler over env's section,
++    // or null when unknown
++    default double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++        return null;
++    }
++    // Swift end - lazy section density
++
+     default DensitySampler.Bound bind(final SamplerContext context) {
+         return new DensitySampler.Bound(this, context);
+     }
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java b/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
+index b4520b2b9942ce5e16eb7290b1aa79dfb9e46189..40988838f98eb97081a7197cbf2360777ff12cf1 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
+@@ -14,6 +14,7 @@ public class SamplerContext {
+     private final ContextMap userFields;
+     private final DensityBufferArena bufferArena;
+     private SamplerContext.CacheCell @Nullable [] cacheCells;
++    public io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env swift$lazyEnv; // Swift - lazy section density (lab/masked-branches)
+ 
+     private SamplerContext(final ContextMap userFields, final DensityBufferArena bufferArena, final boolean enableCaches) {
+         this.userFields = userFields;
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
+index b46205f228ee1e06fa80d44bc34c75b0d262ce96..d219992a58bd5df202df5327c8fe5e4cb9f3ff9a 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
+@@ -42,6 +42,11 @@ public record ConstantFunction(float value) implements DensityFunction {
+     }
+ 
+     public record Sampler(float value) implements DensitySampler {
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final net.minecraft.world.level.levelgen.densityfunction.SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            return new double[]{this.value, this.value}; // Swift - lazy section density
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             outputBuffer.fill(this.value);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
+index d556f6231a43e31a22239b27702da0f836685642..27b3d80ee792c4024460e9813aeda0425a67008b 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
+@@ -78,6 +78,21 @@ public record GradientFunction(Direction.Axis axis, TilingMode tiling, int fromC
+     private record ClampedSampler(
+         @Override Direction.Axis axis, int fromCoordinate, int minCoordinate, int maxCoordinate, float fromValue, float coordinateFactor
+     ) implements GradientFunction.GradientSampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final net.minecraft.world.level.levelgen.densityfunction.SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final int lo;
++            final int hi;
++            switch (this.axis) {
++                case X -> { lo = env.minX; hi = env.maxX; }
++                case Y -> { lo = env.minY; hi = env.maxY; }
++                default -> { lo = env.minZ; hi = env.maxZ; }
++            }
++            final double a = this.compute(lo);
++            final double b = this.compute(hi);
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             GradientFunction.GradientSampler.sampleVolume(this, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
+index 3d1453a90f743a2ed21c7f4bd10a9099db4d9c28..75992f4161dded007a2d74b4d0fdfa8dde515130 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
+@@ -83,6 +83,13 @@ public record NoiseFunction(
+     }
+ 
+     public record Sampler(Noise noise, double xzScale, double yScale) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             outputBuffer.fill(0.0F);
+@@ -97,6 +104,13 @@ public record NoiseFunction(
+ 
+     public record ShiftedXyzSampler(DensitySampler shiftX, DensitySampler shiftY, DensitySampler shiftZ, Noise noise, double xzScale, double yScale)
+         implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.shiftX.sampleVolume(context, outputBuffer, volume);
+@@ -137,6 +151,13 @@ public record NoiseFunction(
+     }
+ 
+     public record ShiftedXzSampler(DensitySampler shiftX, DensitySampler shiftZ, Noise noise, double xzScale, double yScale) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.shiftX.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
+index f54ddd8943e503f251e0db5c6dd0edb8f5ca700e..a08e93f256fb1abadcc9b9b116ad61b047460149 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
+@@ -152,6 +152,16 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record AddSampler(DensitySampler left, DensitySampler right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            final double[] r = this.right.swift$interval(context, env);
++            if (r == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(l[0] + r[0], l[1] + r[1]);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -172,6 +182,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstAddSampler(DensitySampler left, float right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(l[0] + this.right, l[1] + this.right);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -204,6 +222,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMaxSampler(DensitySampler left, float right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            return new double[]{Math.max(l[0], this.right), Math.max(l[1], this.right)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -222,6 +248,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMinSampler(DensitySampler left, float right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            return new double[]{Math.min(l[0], this.right), Math.min(l[1], this.right)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -240,6 +274,15 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMulSampler(DensitySampler left, float right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            final double a = l[0] * this.right, b = l[1] * this.right;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -293,6 +336,20 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MaxSampler(DensitySampler left, DensitySampler right, float rightMaxValue) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            if (l[0] > 0.0) {
++                // the result is > 0 whatever the right side is: bound its high end with the right side's range
++                return new double[]{l[0], Math.max(l[1], this.rightMaxValue)};
++            }
++            final double[] r = this.right.swift$interval(context, env);
++            if (r == null) return new double[]{l[0], Math.max(l[1], this.rightMaxValue)};
++            return new double[]{Math.max(l[0], r[0]), Math.max(l[1], r[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -317,6 +374,20 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MinSampler(DensitySampler left, DensitySampler right, float rightMinValue) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            if (l[1] <= 0.0) {
++                // the result is <= 0 whatever the right side is: bound its low end with the right side's range
++                return new double[]{Math.min(l[0], this.rightMinValue), l[1]};
++            }
++            final double[] r = this.right.swift$interval(context, env);
++            if (r == null) return new double[]{Math.min(l[0], this.rightMinValue), l[1]};
++            return new double[]{Math.min(l[0], r[0]), Math.min(l[1], r[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -341,6 +412,16 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MulSampler(DensitySampler left, DensitySampler right) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] l = this.left.swift$interval(context, env);
++            if (l == null) return null;
++            final double[] r = this.right.swift$interval(context, env);
++            if (r == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.mul(l, r);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
+index 8ef43ef0cdf5a31a00b4a99046d5e4490aabd457..50f68a194efb5b5dbea391b5f88ee394e0e8a977 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
+@@ -43,6 +43,13 @@ public record BlendDensityFunction(DensityFunction input) implements DensityFunc
+     }
+ 
+     private record Sampler(DensitySampler input) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final net.minecraft.world.level.levelgen.blending.Blender blender = context.getField(net.minecraft.world.level.levelgen.blending.Blender.CONTEXT_KEY);
++            return blender != null && !blender.isEmpty() ? null : this.input.swift$interval(context, env);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
+index c3cc591f4640a0a4484464dbd6b2583f2b6a394b..2cdc0108ac900a4c1a589da82f6543423e7a5292 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
+@@ -57,6 +57,14 @@ public record ClampFunction(DensityFunction input, float min, float max) impleme
+     }
+ 
+     public record Sampler(DensitySampler input, float min, float max) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null) return null;
++            return new double[]{net.minecraft.util.Mth.clamp(i[0], this.min, this.max), net.minecraft.util.Mth.clamp(i[1], this.min, this.max)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+index 69e7106a9006f8b3f48f201d2d0c996e83d8e6be..9e4e4381b8083787e2effa757e7bad1c4e13bce5 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+@@ -52,6 +52,12 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+     }
+ 
+     private record Sampler(DensitySampler input, int cellSizeXz, int cellSizeY, float cellSizeXzInv, float cellSizeYInv) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            return env.interpolated(this, context, this.input, this.cellSizeXz, this.cellSizeY);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             if ((volume.stepBlockX() == this.cellSizeXz || volume.sizeX() == 1)
+@@ -118,6 +124,8 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+             );
+ 
+             try (ScopedDensityBuffer cellBuffer = context.acquireBuffer(cellVolume)) {
++                // Swift - lazy section density: reuse the corner grid the section intervals computed (same values)
++                if (context.swift$lazyEnv == null || !io.papermc.paper.swift.worldgen.SwiftLazyDensity.gatherCorners(context, this, cellVolume, cellBuffer))
+                 this.input.sampleVolume(context, cellBuffer, cellVolume);
+ 
+                 for (int cellZ = 0; cellZ < cellCountZ; cellZ++) {
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
+index 817eb41b3ff89157bba4caf0081a553cd9e11d0a..3e8ad682446b38c8a919bee4cd7db1adb23c37d9 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
+@@ -97,6 +97,20 @@ public record IntervalSelectFunction(DensityFunction input, FloatList thresholds
+     }
+ 
+     private record Sampler(DensitySampler input, float[] thresholds, DensitySampler[] samplers) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            double lo = Double.POSITIVE_INFINITY;
++            double hi = Double.NEGATIVE_INFINITY;
++            for (final DensitySampler sampler : this.samplers) {
++                final double[] i = sampler.swift$interval(context, env);
++                if (i == null) return null;
++                lo = Math.min(lo, i[0]);
++                hi = Math.max(hi, i[1]);
++            }
++            return new double[]{lo, hi};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
+index 9eb77fed666fc692d2da205795e1486091209bdf..d81b52012c975c3265ca19f882f0c10a3df164e7 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
+@@ -61,6 +61,18 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record ConstFirstSampler(DensitySampler alpha, float first, DensitySampler second) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] a = this.alpha.swift$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return new double[]{this.first, this.first};
++            final double[] s = this.second.swift$interval(context, env);
++            if (s == null) return null;
++            if (a[0] == 1.0 && a[1] == 1.0) return s;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.lerp(a, new double[]{this.first, this.first}, s);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+@@ -96,6 +108,18 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record ConstSecondSampler(DensitySampler alpha, DensitySampler first, float second) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] a = this.alpha.swift$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 1.0 && a[1] == 1.0) return new double[]{this.second, this.second};
++            final double[] f = this.first.swift$interval(context, env);
++            if (f == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return f;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.lerp(a, f, new double[]{this.second, this.second});
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+@@ -129,6 +153,20 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record Sampler(DensitySampler alpha, DensitySampler first, DensitySampler second) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] a = this.alpha.swift$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return this.first.swift$interval(context, env);
++            if (a[0] == 1.0 && a[1] == 1.0) return this.second.swift$interval(context, env);
++            final double[] f = this.first.swift$interval(context, env);
++            if (f == null) return null;
++            final double[] s = this.second.swift$interval(context, env);
++            if (s == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.lerp(a, f, s);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
+index ea54379dbdfce512a84578a4ae290804fafee72e..bceecbe1ee10d3a5a141b4f14f2123c9d753318f 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
+@@ -64,6 +64,18 @@ public record RangeChoiceFunction(DensityFunction input, float minInclusive, flo
+ 
+     private record ConstSampler(DensitySampler input, float minInclusive, float maxExclusive, float whenInRange, float whenOutOfRange)
+         implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] in = this.input.swift$interval(context, env);
++            if (in == null) return null;
++            final boolean allIn = in[0] >= this.minInclusive && in[1] < this.maxExclusive;
++            final boolean allOut = in[1] < this.minInclusive || in[0] >= this.maxExclusive;
++            if (allIn) return new double[]{this.whenInRange, this.whenInRange};
++            if (allOut) return new double[]{this.whenOutOfRange, this.whenOutOfRange};
++            return new double[]{Math.min(this.whenInRange, this.whenOutOfRange), Math.max(this.whenInRange, this.whenOutOfRange)};
++        }
++
+         private float choose(final float input) {
+             return input >= this.minInclusive && input < this.maxExclusive ? this.whenInRange : this.whenOutOfRange;
+         }
+@@ -85,6 +97,22 @@ public record RangeChoiceFunction(DensityFunction input, float minInclusive, flo
+ 
+     private record Sampler(DensitySampler input, float minInclusive, float maxExclusive, DensitySampler whenInRange, DensitySampler whenOutOfRange)
+         implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] in = this.input.swift$interval(context, env);
++            if (in == null) return null;
++            final boolean allIn = in[0] >= this.minInclusive && in[1] < this.maxExclusive;
++            final boolean allOut = in[1] < this.minInclusive || in[0] >= this.maxExclusive;
++            if (allIn) return this.whenInRange.swift$interval(context, env);
++            if (allOut) return this.whenOutOfRange.swift$interval(context, env);
++            final double[] a = this.whenInRange.swift$interval(context, env);
++            if (a == null) return null;
++            final double[] b = this.whenOutOfRange.swift$interval(context, env);
++            if (b == null) return null;
++            return new double[]{Math.min(a[0], b[0]), Math.max(a[1], b[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.whenInRange.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
+index f949e352daf5eeb7ccb4614178cc35b9cb0027d0..7daf8494a1c1abfdfcad3e3aae7e0a181f954226 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
+@@ -147,6 +147,12 @@ public record SliceFunction(Direction.Axis axis, int coordinate, DensityFunction
+     }
+ 
+     public record YSampler(DensitySampler input, int y) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            return env.slice(this, context, this.y);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             if (volume.sizeY() == 1 && volume.minBlockY() == this.y) {
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
+index 438f8f944ba27f2b935f6773cc5a9db093de8803..c3abbe27cb260634e3c85318195407adaaefef9c 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
+@@ -67,6 +67,16 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record AbsSampler(DensitySampler input) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null) return null;
++            if (i[0] >= 0.0) return i;
++            if (i[1] <= 0.0) return new double[]{-i[1], -i[0]};
++            return new double[]{0.0, Math.max(-i[0], i[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -83,6 +93,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record CubeSampler(DensitySampler input) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(i[0] * i[0] * i[0], i[1] * i[1] * i[1]);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -99,6 +117,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record LeakyReLUSampler(DensitySampler input, float negativeFactor) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null || this.negativeFactor < 0.0F) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(i[0] > 0.0 ? i[0] : i[0] * this.negativeFactor, i[1] > 0.0 ? i[1] : i[1] * this.negativeFactor);
++        }
++
+         private static float apply(final float negativeFactor, final float input) {
+             return input > 0.0F ? input : input * negativeFactor;
+         }
+@@ -199,6 +225,16 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record SquareSampler(DensitySampler input) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null) return null;
++            final double a = i[0] * i[0];
++            final double b = i[1] * i[1];
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(i[0] <= 0.0 && i[1] >= 0.0 ? 0.0 : Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -215,6 +251,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record SqueezeSampler(DensitySampler input) implements DensitySampler {
++        // Swift - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] swift$interval(final SamplerContext context, final io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env) {
++            final double[] i = this.input.swift$interval(context, env);
++            if (i == null) return null;
++            return io.papermc.paper.swift.worldgen.SwiftLazyDensity.widen(io.papermc.paper.swift.worldgen.SwiftLazyDensity.squeeze(i[0]), io.papermc.paper.swift.worldgen.SwiftLazyDensity.squeeze(i[1]));
++        }
++
+         private static float apply(final float input) {
+             float clampedInput = Mth.clamp(input, -1.0F, 1.0F);
+             return clampedInput / 2.0F - Mth.cube(clampedInput) / 24.0F;

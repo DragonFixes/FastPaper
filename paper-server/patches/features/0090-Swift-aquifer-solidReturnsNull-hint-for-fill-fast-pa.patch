@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 15:06:49 +0100
+Subject: [PATCH] Swift: aquifer solidReturnsNull hint for fill fast path (lab)
+
+
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index ebcb18662c3b1f75cf0db981b176683df382d5a3..ede6aa6490e1cbc3ba329011111d1515aee5af6c 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -34,6 +34,11 @@ public interface Aquifer {
+             }
+ 
+             // Swift start - uniform sections (lab/masked-branches): every air block is fluidRule(y).at(y), never updated
++            @Override
++            public boolean swift$solidReturnsNull() {
++                return true;
++            }
++
+             @Override
+             public int swift$airUniformAboveY() {
+                 return Integer.MIN_VALUE;
+@@ -56,6 +61,13 @@ public interface Aquifer {
+ 
+     boolean shouldScheduleFluidUpdate();
+ 
++    // Swift start - noise fill fast path (lab/masked-branches): computeSubstance returns null for density > 0 and
++    // every one of its paths sets shouldScheduleFluidUpdate, so a caller may skip the call there
++    default boolean swift$solidReturnsNull() {
++        return false;
++    }
++    // Swift end - noise fill fast path
++
+     // Swift start - uniform sections (lab/masked-branches)
+     /**
+      * Above this y, {@link #computeSubstance} of a block with density <= 0 is {@code swift$fluidPicker().computeFluid(x, y, z).at(y)}
+@@ -111,6 +123,11 @@ public interface Aquifer {
+     }
+ 
+     class NoiseBasedAquifer implements Aquifer {
++        @Override
++        public boolean swift$solidReturnsNull() {
++            return true; // Swift - noise fill fast path (lab/masked-branches)
++        }
++
+         private static final int X_RANGE = 10;
+         private static final int Y_RANGE = 9;
+         private static final int Z_RANGE = 10;

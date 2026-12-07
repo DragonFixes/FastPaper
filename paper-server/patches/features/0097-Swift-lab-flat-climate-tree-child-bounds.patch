@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:26:50 +0100
+Subject: [PATCH] Swift lab: flat climate tree child bounds
+
+
+diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
+index 54b608c5d2e36c5dec0fc2cbb1c074da946f6d7a..7a3c061dbdf14fd88daebc43c8446b7aab0f29b2 100644
+--- a/net/minecraft/world/level/biome/Climate.java
++++ b/net/minecraft/world/level/biome/Climate.java
+@@ -170,6 +170,11 @@ public class Climate {
+         private static final boolean DEBUG_PARAM_LOOKUP = false;
+         // Paper end - optimise chunk generation
+ 
++        // Swift - lab test hook: the index findValue searches
++        public Climate.RTree<T> swift$index() {
++            return this.index;
++        }
++
+         public T findValue(final Climate.TargetPoint target) {
+             // Paper start - optimise chunk generation
+             final T moonrise = ((ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.ChunkGenRTree<T>)this.index).moonrise$findNearest(target);
+@@ -268,6 +273,34 @@ public class Climate {
+         });
+ 
+         private void findNearest0(final long[] params, final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> suggested, final Climate.RTree.SubTree<T> node) {
++            // Swift start - flat child bounds (lab): the same children in the same order, the same distances (same
++            // long arithmetic, read from one array instead of seven Parameter objects per child), the same skip rule
++            final long[] bounds = node.swift$bounds;
++            if (bounds != null && io.papermc.paper.swift.worldgen.SwiftClimateTree.FLAT_BOUNDS) {
++                final Climate.RTree.Node<T>[] children = node.children;
++                final long t0 = params[0], t1 = params[1], t2 = params[2], t3 = params[3], t4 = params[4], t5 = params[5], t6 = params[6];
++                for (int c = 0, b = 0; c < children.length; c++, b += 14) {
++                    final long childDist = io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t0, bounds[b], bounds[b + 1])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t1, bounds[b + 2], bounds[b + 3])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t2, bounds[b + 4], bounds[b + 5])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t3, bounds[b + 6], bounds[b + 7])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t4, bounds[b + 8], bounds[b + 9])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t5, bounds[b + 10], bounds[b + 11])
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(t6, bounds[b + 12], bounds[b + 13]);
++                    if (childDist >= suggested.distance) {
++                        continue;
++                    }
++                    final Climate.RTree.Node<T> child = children[c];
++                    if (child instanceof Climate.RTree.Leaf<T> leaf) {
++                        suggested.leaf = leaf;
++                        suggested.distance = childDist;
++                    } else {
++                        this.findNearest0(params, suggested, (Climate.RTree.SubTree<T>)child);
++                    }
++                }
++                return;
++            }
++            // Swift end - flat child bounds
+             for (final Climate.RTree.Node<T> child : node.children) {
+                 final long childDist = child.distance(params);
+                 if (childDist >= suggested.distance) {
+@@ -304,7 +337,20 @@ public class Climate {
+                 return ret.value;
+             }
+ 
+-            final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> ret = this.lastReturned.get();
++            return this.swift$findNearestWith(target, this.lastReturned.get()); // Swift - same search, explicit warm-start state (lab test hook)
++        }
++
++        // Swift start - the body of moonrise$findNearest with the per-thread warm-start state passed in, so a test can run
++        // two searches side by side from identical states
++        public final T swift$findNearestWith(final Climate.TargetPoint target, final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> ret) {
++            if (this.root == null) {
++                return null;
++            }
++
++            if (this.root instanceof Climate.RTree.Leaf<T> leaf) {
++                return leaf.value;
++            }
++            // Swift end
+             final long[] params = ret.parameterArray;
+             toParameterArray(target, params);
+             if (ret.leaf != null) {
+@@ -528,7 +574,28 @@ public class Climate {
+             public SubTree(final List<Climate.Parameter> parameterSpace, final List<? extends Climate.RTree.Node<T>> children) {
+                 super(parameterSpace);
+                 this.children = children.toArray(new Climate.RTree.Node[0]);
++                this.swift$bounds = swift$flatten(this.children); // Swift - flat child bounds (lab)
++            }
++
++            // Swift start - flat child bounds (lab): min/max of the 7 parameters of every child, child-major; null when a
++            // child does not have exactly 7 (the search then keeps the object path, which throws as before)
++            private final long @org.jspecify.annotations.Nullable [] swift$bounds;
++
++            private static long @org.jspecify.annotations.Nullable [] swift$flatten(final Climate.RTree.Node<?>[] children) {
++                final long[] bounds = new long[children.length * 14];
++                for (int c = 0; c < children.length; c++) {
++                    final Climate.Parameter[] space = children[c].parameterSpace;
++                    if (space.length != 7) {
++                        return null;
++                    }
++                    for (int i = 0; i < 7; i++) {
++                        bounds[c * 14 + 2 * i] = space[i].min();
++                        bounds[c * 14 + 2 * i + 1] = space[i].max();
++                    }
++                }
++                return bounds;
+             }
++            // Swift end - flat child bounds
+ 
+             @Override
+             protected Climate.RTree.Leaf<T> search(

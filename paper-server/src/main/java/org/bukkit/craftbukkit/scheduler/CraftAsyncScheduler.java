@@ -38,6 +38,34 @@ import java.util.concurrent.TimeUnit;
 
 public class CraftAsyncScheduler extends CraftScheduler {
 
+    // Swift start - async heartbeat skip: only wake the management thread when a task can be due
+    /**
+     * {@code -Dswift.asyncHeartbeatSkip} (changes.md ps01). With the switch on a heartbeat that cannot have any work -
+     * no task was added or cancelled since the last wake, and the earliest task in {@code pending} is due later than
+     * this tick - does not submit {@code runTasks}, so the management thread stays parked instead of being unparked
+     * on every tick.
+     */
+    public static volatile boolean HEARTBEAT_SKIP = Boolean.parseBoolean(System.getProperty("swift.asyncHeartbeatSkip", "true"));
+    /** Heartbeats that submitted nothing because no async task could be due. Only a counter; see changes.md ps01. */
+    public final java.util.concurrent.atomic.LongAdder skippedWakes = new java.util.concurrent.atomic.LongAdder();
+    /**
+     * {@code nextRun} of the earliest task in {@link #pending}, or {@link Long#MAX_VALUE} when it is empty. Written by
+     * the management thread at the end of {@link #runTasks(int)} - under the same lock that guards {@code pending} - and
+     * read by the main thread to decide whether a wake-up could run anything. A stale (older) value can only make the
+     * main thread wake up more often, never less: it is always written from the pending list itself, and every change
+     * that list can receive from another thread sets {@link #changed}.
+     */
+    private volatile long earliestDue = Long.MAX_VALUE;
+    /**
+     * Set by every path that adds a task to this scheduler or cancels a pending one. The heartbeat that sees it submits
+     * and clears it. It is set *after* the task is published (see {@link #addTask(CraftTask)}): if a heartbeat has just
+     * cleared the flag while a task is being published, the publish sets it again and the next heartbeat submits, so no
+     * submission is ever lost. Setting it before publishing would let a heartbeat clear it and hand a still-unpublished
+     * task to a {@code runTasks} that has already walked the publish queue - that task would then sit in {@code pending}
+     * with nothing scheduled to look at it.
+     */
+    private volatile boolean changed = true;
+    // Swift end - async heartbeat skip
     private final java.util.concurrent.ExecutorService executor = org.dreeam.leaf.async.ExecutorFactory.buildBukkitAsyncSchedulerExecutor(); // Leaf - Virtual thread support for bukkit async scheduler
     private final Executor management = Executors.newSingleThreadExecutor(new ThreadFactoryBuilder()
             .setNameFormat("Craft Async Scheduler Management Thread").build());
@@ -53,6 +81,9 @@ public class CraftAsyncScheduler extends CraftScheduler {
     }
 
     private synchronized void removeTask(int taskId) {
+        // Swift start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
+        this.changed = true;
+        // Swift end - async heartbeat skip
         parsePending();
         this.pending.removeIf((task) -> {
             if (task.getTaskId() == taskId) {
@@ -66,11 +97,98 @@ public class CraftAsyncScheduler extends CraftScheduler {
     @Override
     public void mainThreadHeartbeat() {
         this.currentTick++;
-        this.management.execute(() -> this.runTasks(currentTick));
+        // Swift start - async heartbeat skip
+        if (HEARTBEAT_SKIP) {
+            // No add/cancel since the last submission, and the earliest pending task is due after this tick: the
+            // submission we are about to make would parse nothing new and run nothing, so it is dropped.
+            final long due = this.earliestDue;
+            if (!this.changed && this.currentTick < due) {
+                this.verifySkippedSubmission = this.submissions; // runs submitted up to now are older than this skip
+                if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+                    this.verifyPublications = this.publications.get();
+                    this.verifySkippedTick = this.currentTick;
+                    io.papermc.paper.swift.SwiftVerify.checked();
+                }
+                this.skippedWakes.increment();
+                return;
+            }
+            this.changed = false;
+        }
+        // Swift end - async heartbeat skip
+        // Swift start - async heartbeat skip: number each submission so verify mode knows which runs follow a skip
+        final long submission = ++this.submissions;
+        this.management.execute(() -> {
+            this.swift$runSubmission = submission;
+            this.runTasks(currentTick);
+        });
+        // Swift end - async heartbeat skip
     }
+
+    // Swift start - async heartbeat skip: verify mode remembers the last dropped heartbeat
+    /** Last tick whose heartbeat submitted nothing, or {@link Long#MIN_VALUE}; only written with {@code swift.verify}. */
+    private volatile long verifySkippedTick = Long.MIN_VALUE;
+    /** {@link #publications} when that heartbeat was dropped; only written with {@code swift.verify}. */
+    private volatile long verifyPublications = -1L;
+    /** Count of tasks published into this scheduler; only incremented with {@code swift.verify}. */
+    private final java.util.concurrent.atomic.AtomicLong publications = new java.util.concurrent.atomic.AtomicLong();
+    /** runTasks submissions made by heartbeats so far (main thread only). */
+    private long submissions;
+    /** {@link #submissions} when the last heartbeat was dropped (written on every drop; read by verify mode). */
+    private volatile long verifySkippedSubmission;
+    /** The submission number of the runTasks the management thread is running now (management thread only). */
+    private long swift$runSubmission;
+
+    /**
+     * Verify mode: a dropped heartbeat is legal only if nothing in {@code pending} was due at it. Checked here,
+     * under the lock, before this {@code runTasks} runs anything, so a delayed task shows up as a mismatch.
+     * <p>
+     * Only checked when no task was published since the dropped heartbeat (the publication counter is the one taken at
+     * that heartbeat). A task added in between is allowed to have a {@code nextRun} behind the dropped tick - that is
+     * the one window in which the original code is racy too - and it must not be reported.
+     */
+    private void verifySkippedTicks() {
+        final long skipped = this.verifySkippedTick;
+        if (skipped == Long.MIN_VALUE) {
+            return;
+        }
+        if (this.swift$runSubmission <= this.verifySkippedSubmission) {
+            // This run was submitted before the dropped heartbeat and has only now reached the management thread. It
+            // reads the current tick when it runs, so it runs everything due up to now itself - exactly what the
+            // submission the dropped heartbeat would have queued behind it would have done. The next run checks.
+            return;
+        }
+        this.verifySkippedTick = Long.MIN_VALUE;
+        if (this.publications.get() != this.verifyPublications) {
+            return; // the queue is not the one the dropped heartbeat decided on
+        }
+        final CraftTask next = this.pending.peek();
+        if (swift$lateAfterSkip(skipped, next == null ? Long.MAX_VALUE : next.getNextRun())) {
+            io.papermc.paper.swift.SwiftVerify.mismatch("swift.asyncHeartbeatSkip",
+                "no heartbeat for tick " + skipped + " but task " + next.getTaskId() + " was due at " + next.getNextRun());
+        }
+    }
+
+    /**
+     * Verify rule, checked by the first runTasks submitted after a dropped heartbeat: the drop was wrong if a task in
+     * {@code pending} was due at or before the dropped tick (the original would have run it then).
+     */
+    static boolean swift$lateAfterSkip(final long skippedTick, final long earliestPendingNextRun) {
+        return earliestPendingNextRun <= skippedTick;
+    }
+
+    /** Test hook: whether a run with this submission number may make the check for the last dropped heartbeat. */
+    boolean swift$checksSkip(final long runSubmission) {
+        return runSubmission > this.verifySkippedSubmission;
+    }
+    // Swift end - async heartbeat skip
 
     private synchronized void runTasks(int currentTick) {
         parsePending();
+        // Swift start - async heartbeat skip
+        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+            this.verifySkippedTicks();
+        }
+        // Swift end - async heartbeat skip
         while (!this.pending.isEmpty() && this.pending.peek().getNextRun() <= currentTick) {
             CraftTask task = this.pending.remove();
             if (executeTask(task)) {
@@ -84,6 +202,11 @@ public class CraftAsyncScheduler extends CraftScheduler {
         }
         this.pending.addAll(temp);
         temp.clear();
+        // Swift start - async heartbeat skip: publish the earliest tick that can have work
+        // (written under this method's lock, i.e. the same lock that guards pending; a head task that is not parsed yet
+        // is not a problem - its publication set `changed`, so the next heartbeat submits and parses it)
+        this.earliestDue = this.pending.isEmpty() ? Long.MAX_VALUE : this.pending.peek().getNextRun();
+        // Swift end - async heartbeat skip
     }
 
     private boolean executeTask(CraftTask task) {
@@ -97,6 +220,9 @@ public class CraftAsyncScheduler extends CraftScheduler {
 
     @Override
     public synchronized void cancelTasks(Plugin plugin) {
+        // Swift start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
+        this.changed = true;
+        // Swift end - async heartbeat skip
         parsePending();
         for (Iterator<CraftTask> iterator = this.pending.iterator(); iterator.hasNext(); ) {
             CraftTask task = iterator.next();
@@ -106,6 +232,24 @@ public class CraftAsyncScheduler extends CraftScheduler {
             }
         }
     }
+
+    // Swift start - async heartbeat skip
+    /**
+     * Every task this scheduler receives - from {@code CraftScheduler#handle} for an async task, and from anything else
+     * that publishes into the head-to-tail queue - passes through here, so this is the one place that has to tell the
+     * next heartbeat that there is something new. The flag is set *after* {@code super.addTask} has published the task
+     * (see {@link #changed}): a heartbeat that has already walked the queue re-publishes the flag, a heartbeat that has
+     * not walked it yet sees the task.
+     */
+    @Override
+    protected void addTask(final CraftTask task) {
+        super.addTask(task);
+        this.changed = true;
+        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+            this.publications.incrementAndGet();
+        }
+    }
+    // Swift end - async heartbeat skip
 
     /**
      * Task is not cancelled

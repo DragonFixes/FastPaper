@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:18 +0100
+Subject: [PATCH] Swift: native noise flatten nested noise stacks (DivineMC
+ dv0063, C2ME)
+
+
+diff --git a/net/minecraft/world/level/levelgen/synth/NoiseStack.java b/net/minecraft/world/level/levelgen/synth/NoiseStack.java
+index 3cb7094148b00eba7c46c3ec56653c02d179c6bb..b79a742692c2b5a5abaf8db29f7121906adb6bcd 100644
+--- a/net/minecraft/world/level/levelgen/synth/NoiseStack.java
++++ b/net/minecraft/world/level/levelgen/synth/NoiseStack.java
+@@ -76,11 +76,25 @@ public class NoiseStack implements Noise {
+         }
+ 
+         public NoiseStack.Builder add(final Noise noise, final double frequency, final float amplitude) {
++            // Swift start - native noise maths (DivineMC dv0063, C2ME) - flatten nested stacks, same layers in
++            // the same order with the same products, so the kernels get one layer list
++            if (noise instanceof NoiseStack nested && io.papermc.paper.swift.worldgen.SwiftNativeNoise.enabled()) {
++                return this.addStack(nested, frequency, amplitude);
++            }
++            // Swift end - native noise maths
+             this.layers.add(new NoiseStack.Layer(noise, frequency, amplitude));
+             return this;
+         }
+ 
+         public NoiseStack.Builder addStack(final NoiseStack stack, final double frequency, final float amplitude) {
++            // Swift start - native noise maths (DivineMC dv0063, C2ME)
++            if (io.papermc.paper.swift.worldgen.SwiftNativeNoise.enabled()) {
++                for (NoiseStack.Layer layer : stack.layers) {
++                    this.add(layer.noise, layer.frequency * frequency, layer.amplitude * amplitude);
++                }
++                return this;
++            }
++            // Swift end - native noise maths
+             for (NoiseStack.Layer layer : stack.layers) {
+                 this.layers.add(new NoiseStack.Layer(layer.noise, layer.frequency * frequency, layer.amplitude * amplitude));
+             }

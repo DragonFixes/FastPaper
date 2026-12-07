@@ -1,0 +1,265 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:39:56 +0100
+Subject: [PATCH] Swift: class presence counts for class-filtered box searches
+ (patch 0256)
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index df03781acefd907ec98d7af7a8c5b492f5891f11..cfa2a8782037f36d6fda761772d7631aca18dbd6 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -35,6 +35,11 @@ import java.util.function.Consumer;
+ import java.util.function.Predicate;
+ 
+ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
++    // Swift start - class presence counts (patch 0256): a class-filtered box search answers at once when the level holds no entity of that class
++    public static volatile boolean SWIFT_ENTITY_CLASS_PRESENCE = Boolean.parseBoolean(System.getProperty("swift.entityClassPresence", "true")); // not final: tests compare both paths
++    /** Calls that returned at once because the class was counted absent (tests read it). */
++    public static final java.util.concurrent.atomic.AtomicLong SWIFT_CLASS_ABSENT_HITS = new java.util.concurrent.atomic.AtomicLong();
++    // Swift end - class presence counts
+ 
+     private static final Logger LOGGER = LoggerFactory.getLogger(EntityLookup.class);
+ 
+@@ -53,9 +58,22 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+     protected final EntityList accessibleEntities = new EntityList();
+     public final it.unimi.dsi.fastutil.objects.ReferenceArrayList<Entity> weakEntityList = org.dreeam.leaf.config.modules.opt.DespawnTime.proactiveWeakLoading ? new it.unimi.dsi.fastutil.objects.ReferenceArrayList<>() : null; // Leaf - Rewrite entity despawn time
+ 
++    // Swift start - class presence counts (patch 0256)
++    /** The watched classes, in registration order; the entry at index i counts the entities of {@code swift$watchIndex} i. */
++    private volatile Class<?>[] swift$watchedClasses = new Class<?>[0];
++    private volatile int[] swift$watchedCounts = new int[0];
++    /** Class -> index in the two arrays above. Only touched by the thread that owns this level's entity mutations. */
++    private final it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<Class<?>> swift$watchIndex = new it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap<>();
++    /** The thread that has added or removed entities of this lookup; no other thread may take the shortcut. */
++    private volatile Thread swift$classOwner;
++    /** False once an entity was added or removed on a thread other than the owner: the counts stop being exact for good. */
++    private volatile boolean swift$classCountsExact = true;
++    // Swift end - class presence counts
++
+     public EntityLookup(final Level world, final LevelCallback<Entity> worldCallback) {
+         this.world = world;
+         this.worldCallback = worldCallback;
++        this.swift$watchIndex.defaultReturnValue(-1); // Swift - class presence counts (patch 0256)
+     }
+ 
+     protected abstract Boolean blockTicketUpdates();
+@@ -487,6 +505,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+         final int sectionZ = pos.getZ() >> 4;
+         this.checkThread(sectionX, sectionZ, "Cannot add entity off-main thread");
++        this.swift$classPresenceMutation(); // Swift - class presence counts (patch 0256)
+ 
+         if (entity.isRemoved()) {
+             LOGGER.warn("Refusing to add removed entity: " + entity);
+@@ -524,6 +543,8 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final ChunkEntitySlices slices = this.getOrCreateChunk(sectionX, sectionZ);
+         if (!slices.addEntity(entity, sectionY)) {
+             LOGGER.warn("Entity " + entity + " added to world '" + WorldUtil.getWorldName(this.world) + "', but was already contained in entity chunk (" + sectionX + "," + sectionZ + ")");
++        } else {
++            this.swift$classPresenceAdd(entity); // Swift - class presence counts (patch 0256)
+         }
+ 
+         entity.setLevelCallback(new EntityCallback(entity));
+@@ -553,6 +574,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         final int sectionY = ((ChunkSystemEntity)entity).moonrise$getSectionY();
+         final int sectionZ = ((ChunkSystemEntity)entity).moonrise$getSectionZ();
+         this.checkThread(sectionX, sectionZ, "Cannot remove entity off-main");
++        this.swift$classPresenceMutation(); // Swift - class presence counts (patch 0256)
+         if (!entity.isRemoved()) {
+             throw new IllegalStateException("Only call Entity#setRemoved to remove an entity");
+         }
+@@ -566,6 +588,8 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+             }
+             if (!slices.removeEntity(entity, sectionY)) {
+                 LOGGER.warn("Failed to remove entity " + entity + " from entity slices (" + sectionX + "," + sectionZ + ")");
++            } else {
++                this.swift$classPresenceRemove(entity); // Swift - class presence counts (patch 0256)
+             }
+         }
+         if (this.weakEntityList != null) entity.leaf$isWeakLoaded = false; // Leaf - Rewrite entity despawn time
+@@ -871,8 +895,157 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         }
+     }
+ 
++
++    // Swift start - class presence counts (patch 0256)
++
++    /**
++     * Records that an entity was added or removed of this lookup, on the current thread. The counts are plain ints
++     * written by one thread, so they may only be read on that thread; the first mutation names it, and any later
++     * mutation from another thread (an async chunk load's worldgen entities, parallel entity ticking) retires the
++     * shortcut for the rest of the run instead of letting it answer from a value two threads wrote.
++     */
++    private void swift$classPresenceMutation() {
++        if (this.swift$classOwner != Thread.currentThread()) {
++            if (this.swift$classOwner == null) {
++                this.swift$classOwner = Thread.currentThread();
++            } else {
++                this.swift$classCountsExact = false;
++            }
++        }
++    }
++
++    private void swift$classPresenceAdd(final Entity entity) {
++        if (!this.swift$classCountsExact || this.swift$watchIndex.isEmpty()) {
++            return;
++        }
++        final Class<?>[] watched = this.swift$watchedClasses;
++        final int[] counts = this.swift$watchedCounts;
++        for (int i = 0, len = watched.length; i < len; ++i) {
++            if (watched[i].isInstance(entity)) {
++                ++counts[i];
++            }
++        }
++    }
++
++    private void swift$classPresenceRemove(final Entity entity) {
++        if (!this.swift$classCountsExact || this.swift$watchIndex.isEmpty()) {
++            return;
++        }
++        final Class<?>[] watched = this.swift$watchedClasses;
++        final int[] counts = this.swift$watchedCounts;
++        for (int i = 0, len = watched.length; i < len; ++i) {
++            if (watched[i].isInstance(entity)) {
++                --counts[i];
++            }
++        }
++    }
++
++    /** The index of {@code clazz} in the watched arrays, counting it over the lookup's entities the first time. */
++    private int swift$watchClass(final Class<?> clazz) {
++        int idx = this.swift$watchIndex.getInt(clazz);
++        if (idx >= 0) {
++            return idx;
++        }
++        final Class<?>[] watched = this.swift$watchedClasses;
++        final int[] counts = this.swift$watchedCounts;
++        final int len = watched.length;
++
++        int count = 0;
++        for (final Iterator<Entity> iterator = this.entityById.valueIterator(); iterator.hasNext();) {
++            if (clazz.isInstance(iterator.next())) {
++                ++count;
++            }
++        }
++
++        final Class<?>[] newWatched = Arrays.copyOf(watched, len + 1);
++        final int[] newCounts = Arrays.copyOf(counts, len + 1);
++        newWatched[len] = clazz;
++        newCounts[len] = count;
++        this.swift$watchedCounts = newCounts;
++        this.swift$watchedClasses = newWatched;
++        this.swift$watchIndex.put(clazz, len);
++        return len;
++    }
++
++    /**
++     * Whether a class-filtered search for {@code clazz} can answer at once. Only the owner thread in the original
++     * (non-parallel) mode may ask: with parallel entity ticking entities are added, removed and searched on several
++     * threads, and those counts would be read while another thread wrote them.
++     */
++    private boolean swift$classCountAbsent(final Class<?> clazz) {
++        if (!SWIFT_ENTITY_CLASS_PRESENCE || !this.swift$classCountsExact || io.papermc.paper.swift.async.SwiftAsync.enabled) {
++            return false;
++        }
++        if (this.swift$classOwner != Thread.currentThread()) {
++            return false; // not the thread that writes the counts (never true before the first mutation either)
++        }
++        final int idx = this.swift$watchClass(clazz); // may grow the arrays, so the index is read after it
++        return this.swift$watchedCounts[idx] == 0;
++    }
++
++    /** Test hook: the counted entities of {@code clazz} in this lookup, or -1 when the class is not watched yet. */
++    public static int swift$testClassCount(final EntityLookup lookup, final Class<?> clazz) {
++        final int idx = lookup.swift$watchIndex.getInt(clazz);
++        return idx < 0 ? -1 : lookup.swift$watchedCounts[idx];
++    }
++
++    /** Test hook: makes {@code clazz} watched, as the first class-filtered query of it would. */
++    public static void swift$testWatchClass(final EntityLookup lookup, final Class<?> clazz) {
++        lookup.swift$watchClass(clazz);
++    }
++
++    /** Test hook: whether the counts are still maintained exactly (no mutation happened off the owner thread). */
++    public static boolean swift$testCountsExact(final EntityLookup lookup) {
++        return lookup.swift$classCountsExact;
++    }
++
++    /** Test hook: whether the thread that writes these counts is the current thread (otherwise no shortcut here). */
++    public static boolean swift$testOwnerIsCurrent(final EntityLookup lookup) {
++        return lookup.swift$classOwner == Thread.currentThread();
++    }
++
++    /**
++     * Test hook: forget every watched class, empty the counts and make the current thread the owner again. A GameTest
++     * shares its world - and so this lookup - with every earlier test in the same run, and one of those may have
++     * added entities from a worker thread; the test starts from a clean slate instead of from that history.
++     */
++    public static void swift$testResetClassPresence(final EntityLookup lookup) {
++        lookup.swift$watchIndex.clear();
++        lookup.swift$watchedCounts = new int[0];
++        lookup.swift$watchedClasses = new Class<?>[0];
++        lookup.swift$classOwner = Thread.currentThread();
++        lookup.swift$classCountsExact = true;
++    }
++
++    /** Test hook: the name of the thread that owns these counts, or null before the first mutation. */
++    public static String swift$testOwnerName(final EntityLookup lookup) {
++        final Thread owner = lookup.swift$classOwner;
++        return owner == null ? null : owner.getName();
++    }
++    // Swift end - class presence counts
++
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
++        // Swift start - class presence counts (patch 0256)
++        if (this.swift$classCountAbsent(clazz)) {
++            SWIFT_CLASS_ABSENT_HITS.incrementAndGet();
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                final List<T> found = new ArrayList<>();
++                this.swift$getEntitiesByClass(clazz, except, box, found, predicate);
++                io.papermc.paper.swift.SwiftVerify.checked();
++                if (!found.isEmpty()) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("entityClassPresence", clazz.getName() + " " + box + " -> " + found.size());
++                    into.addAll(found);
++                }
++            }
++            return;
++        }
++        // Swift end - class presence counts
++        this.swift$getEntitiesByClass(clazz, except, box, into, predicate);
++    }
++
++    private <T extends Entity> void swift$getEntitiesByClass(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
++                                                             final Predicate<? super T> predicate) {
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;
+@@ -999,6 +1172,26 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+ 
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate, final int maxCount) {
++        // Swift start - class presence counts (patch 0256)
++        if (this.swift$classCountAbsent(clazz)) {
++            SWIFT_CLASS_ABSENT_HITS.incrementAndGet();
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                final List<T> found = new ArrayList<>();
++                this.swift$getEntitiesByClass(clazz, except, box, found, predicate, maxCount);
++                io.papermc.paper.swift.SwiftVerify.checked();
++                if (!found.isEmpty()) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("entityClassPresence", clazz.getName() + " " + box + " -> " + found.size());
++                    into.addAll(found);
++                }
++            }
++            return;
++        }
++        // Swift end - class presence counts
++        this.swift$getEntitiesByClass(clazz, except, box, into, predicate, maxCount);
++    }
++
++    private <T extends Entity> void swift$getEntitiesByClass(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
++                                                             final Predicate<? super T> predicate, final int maxCount) {
+         final int minChunkX = (Mth.floor(box.minX) - 2) >> 4;
+         final int minChunkZ = (Mth.floor(box.minZ) - 2) >> 4;
+         final int maxChunkX = (Mth.floor(box.maxX) + 2) >> 4;

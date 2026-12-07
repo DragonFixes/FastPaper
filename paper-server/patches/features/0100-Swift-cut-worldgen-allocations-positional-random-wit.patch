@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 21:42:50 +0100
+Subject: [PATCH] Swift: cut worldgen allocations (positional random without
+ allocation, hoisted ore/placer method references, BulkSectionAccess get/put)
+
+
+diff --git a/net/minecraft/world/level/chunk/BulkSectionAccess.java b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+index 055502944624f1b447d25a5d49963f587e144f6f..d1687c14ffd195ef4705a849c0674ec003ef32ee 100644
+--- a/net/minecraft/world/level/chunk/BulkSectionAccess.java
++++ b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+@@ -59,12 +59,16 @@ public class BulkSectionAccess implements AutoCloseable {
+             // Swift end - read the level height once per access (patch 0260)
+             long sectionKey = SectionPos.asLong(pos);
+             if (this.lastSection == null || this.lastSectionKey != sectionKey) {
+-                this.lastSection = this.acquiredSections.computeIfAbsent(sectionKey, key -> {
++                // Swift start - get/put instead of a capturing computeIfAbsent lambda per section miss (allocation)
++                LevelChunkSection section = this.acquiredSections.get(sectionKey);
++                if (section == null) {
+                     ChunkAccess chunk = this.level.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+-                    LevelChunkSection result = chunk.getSection(sectionIndex);
+-                    result.acquire();
+-                    return result;
+-                });
++                    section = chunk.getSection(sectionIndex);
++                    section.acquire();
++                    this.acquiredSections.put(sectionKey, section);
++                }
++                this.lastSection = section;
++                // Swift end
+                 this.lastSectionKey = sectionKey;
+             }
+ 
+diff --git a/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java b/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
+index fe3f1777546504cab9c9d1fcf7d5c2efe59d100a..8f533a64ba60340dcd6b583cb0b1c63ae929d5ef 100644
+--- a/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
++++ b/net/minecraft/world/level/levelgen/XoroshiroRandomSource.java
+@@ -125,6 +125,20 @@ public class XoroshiroRandomSource implements RandomSource {
+             return new XoroshiroRandomSource(randomSeed, this.seedHi);
+         }
+ 
++        // Swift start - positional random without allocation (swift.positionalNoAlloc)
++        /** The first {@code nextLong()} of {@code at(x, y, z)}: the same seed words, the same zero-seed substitute and the
++         * same Xoroshiro128++ output step as {@code new XoroshiroRandomSource(seedLo ^ getSeed, seedHi).nextLong()}. */
++        public long swift$firstLong(final int x, final int y, final int z) {
++            long lo = Mth.getSeed(x, y, z) ^ this.seedLo;
++            long hi = this.seedHi;
++            if ((lo | hi) == 0L) {
++                lo = -7046029254386353131L;
++                hi = 7640891576956012809L;
++            }
++            return Long.rotateLeft(lo + hi, 17) + lo;
++        }
++        // Swift end - positional random without allocation
++
+         @Override
+         public RandomSource fromHashOf(final String name) {
+             RandomSupport.Seed128bit seed = RandomSupport.seedFromHashOf(name);
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 9ce1e923ea24c49a789b2cfd8c4fb401cbc051be..6b4862594915a94cfa7178e3a920ecb154459b7e 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -142,6 +142,9 @@ public class OreFeature extends AbstractOreFeature {
+         double[] swiftYsqBuffer = new double[16]; // Swift - sphere tables, grown on demand
+         double[] swiftZsqBuffer = new double[16]; // Swift - sphere tables
+         try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
++            // Swift start - one method reference per vein instead of one per candidate block (allocation)
++            final java.util.function.Function<BlockPos, BlockState> swiftGetter = sectionGetter::getBlockState;
++            // Swift end
+             for (int i = 0; i < this.size; i++) {
+                 double r = data[i * 4 + 3];
+                 if (!(r < 0.0)) {
+@@ -220,7 +223,7 @@ public class OreFeature extends AbstractOreFeature {
+                                                         BlockState blockState = section.getBlockState(sectionRelativeX, sectionRelativeY, sectionRelativeZ);
+ 
+                                                         for (BlockReplacement targetState : this.targetStates) {
+-                                                            if (this.canPlaceOre(blockState, sectionGetter::getBlockState, random, targetState, orePos)) {
++                                                            if (this.canPlaceOre(blockState, swiftGetter, random, targetState, orePos)) { // Swift - hoisted method reference
+                                                                 section.setBlockState(
+                                                                     sectionRelativeX, sectionRelativeY, sectionRelativeZ, targetState.state(), false
+                                                                 );
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+index 732c117a73cdcaef8f0b6d15826b2966d4aa800d..a5e47b473894afdd69340f02b837bf6142992b3e 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -233,7 +233,7 @@ public class MaterialSystem {
+ 
+     protected int getSurfaceDepth(final int blockX, final int blockZ) {
+         double noiseValue = this.surfaceNoise.get(blockX, 0.0, blockZ);
+-        return (int)(noiseValue * 2.75 + 3.0 + this.noiseRandom.at(blockX, 0, blockZ).nextDouble() * 0.25);
++        return (int)(noiseValue * 2.75 + 3.0 + io.papermc.paper.swift.worldgen.SwiftPositionalRandom.nextDoubleAt(this.noiseRandom, blockX, 0, blockZ) * 0.25); // Swift - positional random without allocation
+     }
+ 
+     protected double getSurfaceSecondary(final int blockX, final int blockZ) {
+diff --git a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+index fe68d13f80bf9358e30939ea257a0bbe84dc42df..bc5c7b08a97d747e5b2f0f06ba3a5aa1adc2f510 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+@@ -42,8 +42,7 @@ public record VerticalGradientCondition(Identifier randomName, VerticalAnchor tr
+                 }
+ 
+                 double probability = Mth.map(blockY, trueAtAndBelow, falseAtAndAbove, 1.0, 0.0);
+-                RandomSource random = randomFactory.at(this.context.blockX(), blockY, this.context.blockZ());
+-                return random.nextFloat() < probability;
++                return io.papermc.paper.swift.worldgen.SwiftPositionalRandom.nextFloatAt(randomFactory, this.context.blockX(), blockY, this.context.blockZ()) < probability; // Swift - positional random without allocation
+             }
+         };
+     }
+diff --git a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+index 3cf1bef05f295c19a25abd2da318f081ce9bb51f..fcb9c9b04dc73bde3f8f006f6e0046285e7bb150 100644
+--- a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
++++ b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+@@ -19,6 +19,7 @@ public class FeaturePlacer {
+     private final List<BlockPos> positions = new ArrayList<>();
+     private final IntList modifierIndices = new IntArrayList();
+     private final List<BlockPos> modifiedPositions = new ArrayList<>();
++    private final java.util.function.Consumer<BlockPos> swift$addModified = this.modifiedPositions::add; // Swift - one method reference per placer, not one per modifier call (allocation)
+ 
+     public FeaturePlacer(final WorldGenLevel level, final ChunkGenerator generator) {
+         this.level = level;
+@@ -53,7 +54,7 @@ public class FeaturePlacer {
+                 BlockPos pos = this.positions.removeLast();
+                 int modifierIndex = this.modifierIndices.removeInt(this.modifierIndices.size() - 1);
+                 PlacementModifier modifier = placement.get(modifierIndex);
+-                modifier.modify(context, random, pos, this.modifiedPositions::add);
++                modifier.modify(context, random, pos, this.swift$addModified); // Swift - reused method reference
+                 int nextModifierIndex = modifierIndex + 1;
+                 if (nextModifierIndex < placement.size()) {
+                     for (int i = this.modifiedPositions.size() - 1; i >= 0; i--) {

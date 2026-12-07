@@ -113,6 +113,40 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("dropper_drops_into_water"), DropperTests::dropsIntoWater);
         register.accept(key("dropper_drops_down_into_up_column"), DropperTests::dropsDownIntoUpColumn);
         register.accept(key("dropper_drops_down_into_down_column"), DropperTests::dropsDownIntoDownColumn);
+        register.accept(key("path_type_cache_block_change"), SwiftPathTypeCacheTests::blockChangeDuringSearch);
+        register.accept(key("path_type_cache_air_gap_wall"), SwiftPathTypeCacheTests::airGapBecomesAWall);
+        register.accept(key("aquifer_anchor_cache_parity"), AquiferAnchorCacheTests::parity);
+        register.accept(key("beard_cull_parity"), BeardCullTests::parity); // swift lab: beard cull
+        register.accept(key("climate_tree_parity"), ClimateTreeTests::parity); // swift lab: flat climate tree bounds
+        register.accept(key("climate_resolver_parity"), ClimateTreeTests::resolverParity); // swift lab: climate resolver state
+        register.accept(key("flat_surface_rules_parity"), FlatSurfaceRulesTests::parity);
+        register.accept(key("flat_surface_rule_condition_order"), FlatSurfaceRulesTests::conditionOrder);
+        register.accept(key("ore_height_hoist_parity"), OreHeightHoistTests::parity);
+        register.accept(key("ore_sphere_tables_parity"), OreSphereTablesTests::parity); // swift lab: ore sphere tables
+        register.accept(key("positional_random_parity"), PositionalRandomTests::parity); // swift: positional random without allocation
+        register.accept(key("shared_density_index_parity"), SwiftDensityIndexTests::parity);
+        register.accept(key("masked_parity_chunks"), SwiftMaskedTests::parityChunks);
+        register.accept(key("masked_bench_fill"), SwiftMaskedTests::benchFill);
+        register.accept(key("masked_bench_density_split"), SwiftMaskedTests::benchDensitySplit);
+        register.accept(key("masked_dump_tree"), SwiftMaskedTests::dumpTree);
+        register.accept(key("portk_bench_noise"), SwiftPortTestsK::benchNoise);
+        register.accept(key("portk_parity_chunks"), SwiftPortTestsK::parityChunks);
+        register.accept(key("portk_parity_antixray"), SwiftPortTestsK::parityAntiXray);
+        register.accept(key("portk_parity_end_guard"), SwiftPortTestsK::parityEndGuard);
+        register.accept(key("portl_bench_surface"), SwiftPortTestsL::benchSurface);
+        register.accept(key("portl_parity_surface"), SwiftPortTestsL::paritySurface);
+        register.accept(key("portm_bench_noise"), SwiftPortTestsM::benchNoise);
+        register.accept(key("portm_parity_noise"), SwiftPortTestsM::parityNoise);
+        register.accept(key("portm_parity_chunks"), SwiftPortTestsM::parityChunks);
+        register.accept(key("level_array_follows_map"), SwiftLevelArrayTests::snapshotFollowsTheLevelMap);
+        register.accept(key("ticket_update_blocked_guard"), SwiftTicketUpdateTests::blockedTicketUpdatesStillThrow);
+        register.accept(key("in_wall_section_boundary"), SwiftInWallTests::eyeOnSectionBoundary);
+        register.accept(key("in_wall_damage"), SwiftInWallTests::suffocationTakesDamage);
+        register.accept(key("tracker_visibility_parity"), SwiftTrackerVisibilityTests::parity);
+        register.accept(key("entity_write_skip_parity"), SwiftEntityWriteTests::entityWriteSkipParity);
+        register.accept(key("class_presence_parity"), SwiftClassPresenceTests::parity);
+        register.accept(key("lab2_spread_base_block"), SwiftLabBatch2Tests::spreadBaseBlock);
+        register.accept(key("lab2_random_tick_light"), SwiftLabBatch2Tests::randomTickLight);
     }
 
     // Hopper above a chest pulls a dropped item and pushes it down. Guards hopper / item-entity optimisations.

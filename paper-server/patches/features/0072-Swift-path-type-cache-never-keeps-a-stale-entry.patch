@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Sun, 6 Dec 2026 22:38:00 -0500
+Subject: [PATCH] Swift: path type cache never keeps a stale entry
+
+
+diff --git a/net/minecraft/world/level/pathfinder/PathTypeCache.java b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+index f6994d07c2e7921b468072eab96a754e7c176dd9..5cf1eb904099b9c7337eea812a0271a18ed57555 100644
+--- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
++++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+@@ -8,40 +8,38 @@ import org.jspecify.annotations.Nullable;
+ public class PathTypeCache {
+     private static final int SIZE = 4096;
+     private static final int MASK = 4095;
+-    // Swift start - thread-safe: one immutable entry per slot, so a reader never pairs a key with another key's type
+-    // (parallel entity ticking and async pathfinding share this cache between threads; the two parallel arrays
+-    // could be read half-updated). Same hits and misses as the two arrays when used from one thread.
+-    private record Entry(long key, PathType type) {
++    // Swift start - thread-safe (parallel entity ticking and async pathfinding share this cache between threads):
++    // - one immutable entry per slot, so a reader never pairs a key with another key's type;
++    // - a compute writes its entry only if the slot is still what it saw before reading the block, and invalidate
++    //   always replaces the slot. So a search that read a block before it changed cannot write the old type back
++    //   after the change's invalidation (that entry would be a hit forever).
++    // A path type is a pure function of the blocks, so the cache's hits and misses never change a result: on one
++    // thread it answers exactly as before (an invalidate can also drop another position's entry in the same
++    // slot, which only costs a recompute).
++    private record Entry(long key, @Nullable PathType type) { // type null: the slot was invalidated
+     }
+ 
+-    private final Entry[] entries = new Entry[4096];
++    private final java.util.concurrent.atomic.AtomicReferenceArray<Entry> entries = new java.util.concurrent.atomic.AtomicReferenceArray<>(4096);
+     // Swift end
+ 
+     public PathType getOrCompute(final BlockGetter level, final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        PathType cachedPathType = this.get(index, key);
+-        return cachedPathType != null ? cachedPathType : this.compute(level, pos, index, key);
+-    }
+-
+-    private @Nullable PathType get(final int index, final long key) {
+-        final Entry entry = this.entries[index]; // Swift
+-        return entry != null && entry.key == key ? entry.type : null; // Swift
+-    }
+-
+-    private PathType compute(final BlockGetter level, final BlockPos pos, final int index, final long key) {
+-        PathType pathType = WalkNodeEvaluator.leaf$pathType(level, pos); // Leaf - Cache block state tags
+-        this.entries[index] = new Entry(key, pathType); // Swift
++        // Swift start - read the slot before the block, write back only if it did not change meanwhile
++        final Entry seen = this.entries.get(index);
++        if (seen != null && seen.key == key && seen.type != null) {
++            return seen.type;
++        }
++        final PathType pathType = WalkNodeEvaluator.leaf$pathType(level, pos); // Leaf - Cache block state tags
++        this.entries.compareAndSet(index, seen, new Entry(key, pathType));
+         return pathType;
++        // Swift end
+     }
+ 
+     public void invalidate(final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        final Entry entry = this.entries[index]; // Swift
+-        if (entry != null && entry.key == key) { // Swift
+-            this.entries[index] = null; // Swift
+-        }
++        this.entries.set(index, new Entry(key, null)); // Swift - always replace, so a compute that started earlier cannot write back
+     }
+ 
+     private static int index(final long pos) {

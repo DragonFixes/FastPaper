@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:35:31 +0100
+Subject: [PATCH] Swift: random-tick light reads reuse the chunk being ticked
+ (swift.randomTickLightChunk)
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+index 11f4f97b8b3a41d9cc84e7d9a01dbd465687fe81..b2cbe602d153da27f8af3262a5a3eb836b8cbf39 100644
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightInterface.java
+@@ -351,6 +351,30 @@ public final class StarLightInterface {
+             // empty world
+             return null;
+         }
++        // Swift start - random-tick light reads reuse the chunk being ticked (B2.2)
++        // ServerLevel#optimiseRandomTick holds the chunk it is random-ticking; a light read for that chunk from a
++        // random tick on the server thread would get the very same object back from the chunk map, so answer from
++        // the remembered chunk instead. Every other caller (another thread, another chunk, another level) takes
++        // the map lookup exactly as before, and with the switch off this block is not entered at all.
++        if (net.minecraft.server.level.ServerLevel.SWIFT_RANDOM_TICK_LIGHT_CHUNK
++            && this.world instanceof net.minecraft.server.level.ServerLevel swiftLevel
++            && swiftLevel.getServer().isSameThread()) {
++            final net.minecraft.world.level.chunk.LevelChunk swiftTicking = swiftLevel.swift$randomTickChunk;
++            if (swiftTicking != null && swiftTicking.locX == chunkX && swiftTicking.locZ == chunkZ) {
++                if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                    final ChunkAccess swiftOriginal = ((ChunkSystemLevel)this.world).moonrise$getAnyChunkIfLoaded(chunkX, chunkZ);
++                    io.papermc.paper.swift.SwiftVerify.checked();
++                    if (swiftOriginal != swiftTicking) {
++                        io.papermc.paper.swift.SwiftVerify.mismatch("swift.randomTickLightChunk",
++                            "chunk " + chunkX + "," + chunkZ + ": remembered " + swiftTicking + ", chunk map " + swiftOriginal);
++                        return swiftOriginal;
++                    }
++                }
++                net.minecraft.server.level.ServerLevel.swiftRandomTickLightChunkHits++;
++                return swiftTicking;
++            }
++        }
++        // Swift end - random-tick light reads reuse the chunk being ticked (B2.2)
+         return ((ChunkSystemLevel)this.world).moonrise$getAnyChunkIfLoaded(chunkX, chunkZ);
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 1adcc0576308aab07b7ed73c214066f5ebd710c1..ab2c1e3b3d703b4cb82acf83dc3de5b6fd377d7a 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -239,6 +239,13 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+     public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
+     private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler(this); // Paper - optimize redstone (Alternate Current)
++    // Swift start - random-tick light reads reuse the chunk being ticked (B2.2)
++    public static volatile boolean SWIFT_RANDOM_TICK_LIGHT_CHUNK = Boolean.parseBoolean(System.getProperty("swift.randomTickLightChunk", "true")); // not final: tests compare both paths
++    public static long swiftRandomTickLightChunkHits; // test/verify counter: light reads answered without the chunk-map lookup
++    // The chunk whose random ticks are running on this level's thread, or null when none is; set and cleared by
++    // optimiseRandomTick, read by StarLightInterface#getAnyChunkNow for the light reads a random tick makes.
++    public LevelChunk swift$randomTickChunk;
++    // Swift end - random-tick light reads reuse the chunk being ticked (B2.2)
+     public boolean hasRidableMoveEvent = false; // Purpur - Ridables
+     private @Nullable WorldBorder worldBorder; // Leaf - Cache world border
+ 
+@@ -1057,6 +1064,13 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     // Paper start - optimise random ticking
+     private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
++        // Swift start - remember the chunk whose random ticks are running (B2.2)
++        final LevelChunk swiftPreviousRandomTickChunk = this.swift$randomTickChunk;
++        if (SWIFT_RANDOM_TICK_LIGHT_CHUNK) {
++            this.swift$randomTickChunk = chunk;
++        }
++        try {
++        // Swift end - remember the chunk whose random ticks are running (B2.2)
+         final LevelChunkSection[] sections = chunk.getSections();
+         final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
+         final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.simpleRandom; // Leaf - Faster random generator - upcasting
+@@ -1104,6 +1118,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         }
+ 
+         return;
++        // Swift start - remember the chunk whose random ticks are running (B2.2)
++        } finally {
++            this.swift$randomTickChunk = swiftPreviousRandomTickChunk;
++        }
++        // Swift end - remember the chunk whose random ticks are running (B2.2)
+     }
+     // Paper end - optimise random ticking
+ 

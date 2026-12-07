@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:path_type_cache_air_gap_wall",
+  "environment": "swift:default",
+  "structure": "swift:arena",
+  "max_ticks": 40,
+  "setup_ticks": 0,
+  "required": true
+}

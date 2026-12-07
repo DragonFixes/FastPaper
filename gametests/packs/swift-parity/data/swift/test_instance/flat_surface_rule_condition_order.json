@@ -1,0 +1,1 @@
+{ "type": "minecraft:function", "function": "swift:flat_surface_rule_condition_order", "environment": "swift:default", "structure": "swift:platform", "max_ticks": 2000, "setup_ticks": 0, "required": true }

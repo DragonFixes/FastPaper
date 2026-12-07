@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 14:30:25 +0100
+Subject: [PATCH] Swift: FastNoise biome fill shortcuts (fixed-biome + End)
+
+
+diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
+index d8340af6c2b9d69a99b2d1ecdccaceea12ac2e48..9a566185e571e40563019bd686ec96e16eb970cf 100644
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -127,6 +127,11 @@ public abstract class ChunkGenerator {
+     public CompletableFuture<ChunkAccess> createBiomes(
+         final RandomState randomState, final Blender blender, final StructureManager structureManager, final ChunkAccess protoChunk
+     ) {
++        // Swift start - FastNoise fixed-biome / End biome fill (zfastnoise-biome)
++        if (io.papermc.paper.swift.worldgen.SwiftFastBiome.tryFill(this, randomState, blender, protoChunk)) {
++            return CompletableFuture.completedFuture(protoChunk);
++        }
++        // Swift end - FastNoise biome fill
+         return CompletableFuture.supplyAsync(() -> {
+             this.doCreateBiomes(blender, randomState, protoChunk);
+             return protoChunk;

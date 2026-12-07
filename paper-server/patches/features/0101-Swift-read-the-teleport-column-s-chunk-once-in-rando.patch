@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 23:22:33 +0100
+Subject: [PATCH] Swift: read the teleport column's chunk once in
+ randomTeleport (DivineMC dv0024)
+
+
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 523ad4fb8caab5f1ff506172b8420ba9ce56b175..eb9c927e6a4c36a063093dbc18f4200e27c82b51 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -111,6 +111,7 @@ import net.minecraft.world.item.enchantment.effects.EnchantmentLocationBasedEffe
+ import net.minecraft.world.item.equipment.Equippable;
+ import net.minecraft.world.level.ClipContext;
+ import net.minecraft.world.level.Level;
++import net.minecraft.world.level.chunk.LevelChunk;
+ import net.minecraft.world.level.block.AbstractBedBlock;
+ import net.minecraft.world.level.block.BedBlock;
+ import net.minecraft.world.level.block.Block;
+@@ -155,6 +156,9 @@ import org.bukkit.event.entity.EntityResurrectEvent;
+ // CraftBukkit end
+ 
+ public abstract class LivingEntity extends Entity implements Attackable, WaypointTransmitter, net.caffeinemc.mods.lithium.common.world.in_world_tracking.MaybeInLevelObject { // Leaf - Lithium - equipment tracking
++    // Swift start - read the column's chunk once in randomTeleport (dv0024)
++    public static boolean SWIFT_TELEPORT_CHUNK_LOOKUP = Boolean.parseBoolean(System.getProperty("swift.teleportChunkLookup", "true")); // not final: tests compare both paths
++    // Swift end
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final String TAG_ACTIVE_EFFECTS = "active_effects";
+     public static final String TAG_ATTRIBUTES = "attributes";
+@@ -4749,10 +4753,17 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+         WorldBorder worldBorder = level.getWorldBorder();
+         Vec3 clamped = worldBorder.clampVec3ToBound(xx, y, zz);
+         BlockPos.MutableBlockPos pos = BlockPos.containing(clamped).mutable();
+-        if (level.hasChunkAt(pos)) {
++        // Swift start - read the column's chunk once (dv0024)
++        // the scan only moves DOWN at fixed x/z, so every position it reads is in the chunk resolved here; when that
++        // chunk is not loaded the original hasChunkAt/getBlockState path runs unchanged.
++        final LevelChunk swiftChunk = SWIFT_TELEPORT_CHUNK_LOOKUP
++            ? level.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4)
++            : null;
++        if (swiftChunk != null || level.hasChunkAt(pos)) {
+             while (pos.getY() > level.getMinY()) {
+                 pos.move(Direction.DOWN);
+-                BlockState state = level.getBlockState(pos);
++                BlockState state = swiftChunk != null ? swiftChunk.getBlockState(pos) : level.getBlockState(pos);
++                // Swift end - read the column's chunk once (dv0024)
+                 if (state.is(BlockTags.ENTITIES_CAN_TELEPORT_TO)) {
+                     return this.checkPositionAndTeleport(clamped.x, y, clamped.z, showParticles, isInvalidPosition, state, level, cause); // Paper - teleport cause API
+                 }
