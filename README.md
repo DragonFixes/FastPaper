@@ -210,6 +210,7 @@ FastPaper builds on the work of these projects:
 | [Swift](https://github.com/Swift-ality/SwiftPaper) | Swift-ality | The performance patches |
 | [Leaf](https://github.com/Winds-Studio/Leaf) | Winds Studio | Leaf's 26.3 patches, including the Gale patches they carry |
 | [Purpur](https://github.com/PurpurMC/Purpur) | the PurpurMC team | Purpur's server changes and the `/tpsbar` and `/rambar` commands |
+| [Leaves](https://github.com/LeavesMC/Leaves) | LeavesMC | The mod protocol framework and its Jade, AppleSkin, AsteorBar and Xaero map protocols (GPL-3.0), powered by [Jade](https://github.com/Snownee/Jade) and Xaero's maps |
 | [Modify Player Data](https://github.com/eclipseisoffline/modifyplayerdata) | eclipseisoffline | The idea and behavior behind letting data commands modify players |
 
 Each ported patch's commit message lists its original authors.
