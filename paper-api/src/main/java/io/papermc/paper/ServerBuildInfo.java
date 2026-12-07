@@ -24,6 +24,7 @@ public interface ServerBuildInfo {
      */
     Key BRAND_PURPUR_ID = Key.key("purpurmc", "purpur");
     // Purpur end
+
     /**
      * Gets the {@code ServerBuildInfo}.
      *

@@ -857,7 +857,7 @@ index d33c32118a661a29786125f34f8c396e859192f1..6749eaa605565b8ea31c6c2c15725b35
              }
          }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 64e14ac4f4e7731faf35be506e810be140c9971f..ea2d18c5f0a941e8af52e301855231968ae10b9f 100644
+index 01f76744101fdb9efbfb6b6fb3e8ace280385882..deeca9cf5d64020e427d5df7d116ed9a12c627db 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -222,6 +222,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -1486,7 +1486,7 @@ index e83bddd0ad8a64b0accdd7c7ffed33a3d91f5900..f3c19a8d7078e50d89f3d1fc3d1ffb84
                      if (!itemStack.isEmpty()) {
                          to.setItemSlot(slot, itemStack.copyAndClear());
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index b1163513254724c1ef2dc29c220550f44c1b79f1..6cb0e125c1cff9099e286bf7f223322fe8a2d141 100644
+index 675786e0e8bbb38bdb1e6857497bd78429ade5f3..3150fbfc95497ac7573d4df80859499e94955258 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -285,6 +285,7 @@ public abstract class Entity
@@ -1696,7 +1696,7 @@ index 4b018c64d3123bb7a0687491d2ac3a535302890c..0e4d6c9a35d29c240a0cf30694211ea3
  
      private static Map<EquipmentSlot, Float> createForAllSlots(final List<EquipmentSlot> slots, final float dropChance) {
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index f80244f85caf3f4796256a14893d9dad270f292d..21f9dcd977fc0c4bf468e53afbb5b9ee92d5e5f9 100644
+index 07d832b3518efe6c511043a92d78fde753de5e8c..6b14bf1d8e2e3f697d4b705c00aaab4c75447b35 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -461,7 +461,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -2063,7 +2063,7 @@ index 680a82a8bace4d264b94b713b7d8e7b883821dd5..dc5332d5daba2533a3acdccaacb64a27
              ItemStack itemStack = this.equipment.get(slot); // Paper
              if (!itemStack.isEmpty() && !EnchantmentHelper.has(itemStack, EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) {
 diff --git a/net/minecraft/world/entity/player/Player.java b/net/minecraft/world/entity/player/Player.java
-index 18847eb37d53ce01397b03cbcf8a22d2cd7df771..2b4914ff356655a6b5b3d17f4f545b32ebebea24 100644
+index 084e44a7b2f88f666180ef41f65fdef8b2d58dd7..e2aa51970607b160bbf22af2f06d1d937116d5f7 100644
 --- a/net/minecraft/world/entity/player/Player.java
 +++ b/net/minecraft/world/entity/player/Player.java
 @@ -208,9 +208,12 @@ public abstract class Player extends Avatar implements ContainerUser {
@@ -2411,14 +2411,15 @@ index b2ca30b84a6f498a2b18145eb1efaea7c4c5c943..f60e6188d25c13fc433931b0e8760869
  
          String[] result = new String[pattern.size() - bottom - top];
 diff --git a/net/minecraft/world/item/crafting/ShapelessRecipe.java b/net/minecraft/world/item/crafting/ShapelessRecipe.java
-index 45b8bc986a05a661ab6d1a8a7ac94efb42074374..431316a2d2f1e14cdf2edc7bf414b00416de645e 100644
+index 45b8bc986a05a661ab6d1a8a7ac94efb42074374..e7063b29856e0482528f71fcacf930fe3c2d558f 100644
 --- a/net/minecraft/world/item/crafting/ShapelessRecipe.java
 +++ b/net/minecraft/world/item/crafting/ShapelessRecipe.java
-@@ -38,10 +38,17 @@ public class ShapelessRecipe extends NormalCraftingRecipe {
+@@ -38,10 +38,18 @@ public class ShapelessRecipe extends NormalCraftingRecipe {
      public static final RecipeSerializer<ShapelessRecipe> SERIALIZER = new RecipeSerializer<>(MAP_CODEC, STREAM_CODEC);
      private final ItemStackTemplate result;
      private final List<Ingredient> ingredients;
 +    private final boolean isBukkit; // Gale - Airplane - simpler ShapelessRecipe comparison for vanilla
++    private java.lang.@org.jspecify.annotations.Nullable Boolean plainIngredients; // Gale - Airplane - simpler ShapelessRecipe comparison for vanilla
  
      public ShapelessRecipe(
          final Recipe.CommonInfo commonInfo, final CraftingRecipe.CraftingBookInfo bookInfo, final ItemStackTemplate result, final List<Ingredient> ingredients
@@ -2432,13 +2433,40 @@ index 45b8bc986a05a661ab6d1a8a7ac94efb42074374..431316a2d2f1e14cdf2edc7bf414b004
          super(commonInfo, bookInfo);
          this.result = result;
          this.ingredients = ingredients;
-@@ -74,6 +81,29 @@ public class ShapelessRecipe extends NormalCraftingRecipe {
+@@ -72,8 +80,59 @@ public class ShapelessRecipe extends NormalCraftingRecipe {
+         return PlacementInfo.create(this.ingredients);
+     }
  
++    // Gale start - Airplane - simpler ShapelessRecipe comparison for vanilla
++    // Paper's exact and predicate ingredients follow matching rules that only the full matcher applies.
++    private boolean plainIngredients() {
++        Boolean plain = this.plainIngredients;
++        if (plain == null) {
++            plain = true;
++            for (Ingredient ingredient : this.ingredients) {
++                if (ingredient.isExact() || ingredient.stackPredicate != null) {
++                    plain = false;
++                    break;
++                }
++            }
++            this.plainIngredients = plain;
++        }
++        return plain;
++    }
++    // Gale end - Airplane - simpler ShapelessRecipe comparison for vanilla
++
      @Override
      public boolean matches(final CraftingInput input, final Level level) {
 +        // Gale start - Airplane - simpler ShapelessRecipe comparison for vanilla
-+        if (!this.isBukkit) {
++        if (!this.isBukkit && this.plainIngredients()) {
++            if (input.ingredientCount() != this.ingredients.size()) {
++                return false;
++            }
++            // A greedy assignment that uses every item and every ingredient is a valid match, so success
++            // is final. Greedy can miss a match when ingredients overlap, so a failure falls through to
++            // the full matcher below rather than rejecting the recipe.
 +            List<Ingredient> ingredients = com.google.common.collect.Lists.newArrayList(this.ingredients.toArray(new Ingredient[0]));
++            boolean greedyMatched = true;
 +
 +            inventory:
 +            for (int index = 0; index < input.size(); index++) {
@@ -2452,11 +2480,14 @@ index 45b8bc986a05a661ab6d1a8a7ac94efb42074374..431316a2d2f1e14cdf2edc7bf414b004
 +                        }
 +                    }
 +
-+                    return false;
++                    greedyMatched = false;
++                    break;
 +                }
 +            }
 +
-+            return ingredients.isEmpty();
++            if (greedyMatched && ingredients.isEmpty()) {
++                return true;
++            }
 +        }
 +        // Gale end - Airplane - simpler ShapelessRecipe comparison for vanilla
          // Paper start - Improve exact choice recipe ingredients & unwrap ternary

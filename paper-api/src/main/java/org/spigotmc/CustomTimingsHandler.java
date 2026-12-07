@@ -34,8 +34,9 @@ import org.bukkit.plugin.AuthorNagException;
 
 // Leaf start - Remove Timings
 /**
+ * Legacy timings handler, kept so plugins that still use it load and can be detected.
+ *
  * @deprecated Timings has been removed
- * Keep this class for plugin compatibility (detect usage)
  */
 @Deprecated(forRemoval = true)
 public final class CustomTimingsHandler {

@@ -2,5 +2,26 @@
     "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
     "https://checkstyle.org/dtds/suppressions_1_2.dtd">
 <suppressions>
-    <suppress checks="MissingJavadoc.*" files="src[\\/]test[\\/]java[^\\/]*[\\/].*"/>
+    <suppress checks="MissingJavadoc.*" files="src[\/]test[\/]java[^\/]*[\/].*"/>
+    <!--
+        Paper's style rules cover Paper-origin code only. Code carried over from other
+        projects (Pufferfish, Purpur, Leaf, Gale, Luminol, Lithium, Matter, the Imanity
+        anti-xray SDK) and the Swift/FastPaper packages keep their own style, which keeps
+        merges from those upstreams clean.
+    -->
+    <suppress checks=".*" files="[\/]gg[\/]pufferfish[\/]"/>
+    <suppress checks=".*" files="[\/]org[\/]purpurmc[\/]"/>
+    <suppress checks=".*" files="[\/]org[\/]dreeam[\/]"/>
+    <suppress checks=".*" files="[\/]org[\/]galemc[\/]"/>
+    <suppress checks=".*" files="[\/]me[\/]earthme[\/]"/>
+    <suppress checks=".*" files="[\/]me[\/]titaniumtown[\/]"/>
+    <suppress checks=".*" files="[\/]net[\/]caffeinemc[\/]"/>
+    <suppress checks=".*" files="[\/]su[\/]plo[\/]"/>
+    <suppress checks=".*" files="[\/]dev[\/]imanity[\/]"/>
+    <suppress checks=".*" files="[\/]org[\/]yaml[\/]snakeyaml[\/]"/>
+    <suppress checks=".*" files="[\/]io[\/]papermc[\/]paper[\/]swift[\/]"/>
+    <suppress checks=".*" files="[\/]io[\/]papermc[\/]paper[\/]fastpaper[\/]"/>
+    <!-- tests that came with the Leaf patches -->
+    <suppress checks=".*" files="[\\/]BlockEntityTickersListTest\.java$"/>
+    <suppress checks=".*" files="[\\/]VarIntLongTest\.java$"/>
 </suppressions>

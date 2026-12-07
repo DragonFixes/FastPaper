@@ -316,9 +316,9 @@ final class SwiftAsyncTests {
         final List<Animal> adults = new ArrayList<>();
         for (int i = 0; i < 16; i++) {
             final Animal cow = mob(helper, EntityTypes.COW, new BlockPos(1 + i % 7, 1, 1 + (i / 7)));
-            cow.setInLove(null);
+            cow.setInLove(null, null);
             final Animal goat = mob(helper, EntityTypes.GOAT, new BlockPos(1 + i % 7, 1, 5 + (i / 7) % 3));
-            goat.setInLove(null);
+            goat.setInLove(null, null);
             adults.add(cow);
             adults.add(goat);
         }

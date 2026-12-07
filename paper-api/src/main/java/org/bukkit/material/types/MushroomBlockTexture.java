@@ -1,6 +1,8 @@
 package org.bukkit.material.types;
 
-import com.google.common.collect.Maps;
+import it.unimi.dsi.fastutil.bytes.Byte2ReferenceMap;
+import it.unimi.dsi.fastutil.bytes.Byte2ReferenceOpenHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import org.bukkit.block.BlockFace;
 import org.jspecify.annotations.Nullable;
@@ -67,8 +69,8 @@ public enum MushroomBlockTexture {
      */
     ALL_STEM(15, null);
     // Leaf start - Replace data maps with optimized collection
-    private static final it.unimi.dsi.fastutil.bytes.Byte2ReferenceMap<MushroomBlockTexture> BY_DATA = new it.unimi.dsi.fastutil.bytes.Byte2ReferenceOpenHashMap<>();
-    private static final Map<@Nullable BlockFace, MushroomBlockTexture> BY_BLOCKFACE = new java.util.EnumMap<>(BlockFace.class);
+    private static final Byte2ReferenceMap<MushroomBlockTexture> BY_DATA = new Byte2ReferenceOpenHashMap<>();
+    private static final Map<@Nullable BlockFace, MushroomBlockTexture> BY_BLOCKFACE = new HashMap<>(); // HashMap, not EnumMap: ALL_STEM has a null cap face
     // Leaf end - Replace data maps with optimized collection
     private final Byte data;
     private final @Nullable BlockFace capFace;

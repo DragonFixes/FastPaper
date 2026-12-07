@@ -25,6 +25,7 @@ import org.eclipse.aether.spi.connector.transport.TransporterFactory;
 import org.eclipse.aether.transfer.AbstractTransferListener;
 import org.eclipse.aether.transfer.TransferEvent;
 import org.eclipse.aether.transport.http.HttpTransporterFactory;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -57,15 +58,18 @@ public class MavenLibraryResolver implements ClassPathLibrary {
      */
     public static final String MAVEN_CENTRAL_DEFAULT_MIRROR = getDefaultMavenCentralMirror();
     // Leaf start - Configurable LibraryLoader maven repos
-    public static final @org.jspecify.annotations.Nullable RemoteRepository CUSTOM_MAVEN_CENTRAL_MIRROR_REPO = getCustomCentralMirrorRepo();
-    private static final String[] MAVEN_CENTRAL_URLS = new String[]{
+    /**
+     * Repository set by the {@code Leaf.library-download-repo} system property, used in place of Maven Central, or {@code null} when unset.
+     */
+    public static final @Nullable RemoteRepository CUSTOM_MAVEN_CENTRAL_MIRROR_REPO = getCustomCentralMirrorRepo();
+    private static final String[] MAVEN_CENTRAL_URLS = new String[] {
         "https://repo1.maven.org/maven2",
         "http://repo1.maven.org/maven2",
         "https://repo.maven.apache.org/maven2",
         "http://repo.maven.apache.org/maven2"
     };
     // From https://storage-download.googleapis.com/maven-central/index.html
-    private static final String[] MAVEN_CENTRAL_GOOGLE_MIRROR_URLS = new String[]{
+    private static final String[] MAVEN_CENTRAL_GOOGLE_MIRROR_URLS = new String[] {
         "https://maven-central.storage-download.googleapis.com/maven2",
         "http://maven-central.storage-download.googleapis.com/maven2",
         "https://maven-central-eu.storage-download.googleapis.com/maven2",
@@ -137,12 +141,12 @@ public class MavenLibraryResolver implements ClassPathLibrary {
                     this.repositories.add(mirrorRepo);
                     return;
                 }
-                // Leaf end - Configurable LibraryLoader maven repos
+            // Leaf end - Configurable LibraryLoader maven repos
             LOGGER.warn(
                 "Use of Maven Central as a CDN is against the Maven Central Terms of Service. Use MavenLibraryResolver.MAVEN_CENTRAL_DEFAULT_MIRROR instead. DO NOT report this to FastPaper or Paper! Please contact plugin's support to adapt this change.", // Leaf - Better warning message for discouraging Maven Central as CDN
                 new RuntimeException("Plugin used Maven Central for library resolution (%s)".formatted(remoteRepository.toString()))
             );
-                // Leaf start - Configurable LibraryLoader maven repos
+            // Leaf start - Configurable LibraryLoader maven repos
             }
         }
         // Match google api maven central mirror urls
@@ -194,7 +198,7 @@ public class MavenLibraryResolver implements ClassPathLibrary {
     }
 
     // Leaf start - Configurable LibraryLoader maven repos
-    private static @org.jspecify.annotations.Nullable RemoteRepository getCustomCentralMirrorRepo() {
+    private static @Nullable RemoteRepository getCustomCentralMirrorRepo() {
         String mirrorAddr = System.getProperty("Leaf.library-download-repo");
         if (mirrorAddr != null) {
             return new RemoteRepository.Builder("central", "default", mirrorAddr).build();

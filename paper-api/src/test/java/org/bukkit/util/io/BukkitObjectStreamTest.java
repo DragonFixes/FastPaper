@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.Base64;
 import java.util.List;
 import java.util.stream.Stream;
 import org.bukkit.Color;
@@ -80,7 +81,7 @@ public class BukkitObjectStreamTest {
             oos.writeObject(object);
         }
 
-        final byte[] preEncodedArray = java.util.Base64.getMimeDecoder().decode(preEncoded); // Leaf - Fix paper tests
+        final byte[] preEncodedArray = Base64.getMimeDecoder().decode(preEncoded); // Leaf - Fix paper tests
 
         final Object readBack;
         final Object encoded;
@@ -115,7 +116,7 @@ public class BukkitObjectStreamTest {
             oos.flush();
         }
 
-        final String string = java.util.Base64.getEncoder().encodeToString(out.toByteArray()); // Leaf - Fix paper tests
+        final String string = Base64.getEncoder().encodeToString(out.toByteArray()); // Leaf - Fix paper tests
         try {
             assertThat(preEncoded, is(string));
         } catch (final Throwable t) {
