@@ -14,7 +14,11 @@ const OFF = [
   '-Dswift.poiSearchBitset=false', '-Dswift.poiRetain=false', '-Dswift.poiEmptySearchCache=false', '-Dswift.spawnCostSkip=false', '-Dswift.allyFastPath=false', '-Dswift.nearestFirstLineOfSight=false', '-Dswift.sensorSort=false', '-Dswift.spawnLazyBiome=false', '-Dswift.packedBoxes=false'
 ]
 
-for (const [mode, flags] of [['on', []], ['off', OFF]]) {
+// Parallel ticking, async pathfinding and async locate are on by default and change tick order or timing, so both
+// runs turn them off: the transcripts compare only the gameplay-identical switches.
+const TIMING = ['-Dswift.asyncEntities=false', '-Dswift.asyncPathfinding=false', '-Dfastpaper.asyncLocate=false']
+
+for (const [mode, flags] of [['on', TIMING], ['off', [...TIMING, ...OFF]]]) {
   const r = spawnSync(process.execPath, [path.join(HERE, 'selector-bots.mjs'), mode, ...flags], { stdio: 'inherit' })
   if (r.status !== 0) {
     console.error(`run '${mode}' failed`)
