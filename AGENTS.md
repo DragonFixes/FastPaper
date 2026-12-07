@@ -153,9 +153,12 @@ The essentials (on Windows use `.\gradlew.bat`):
 5. Always commit the regenerated patch files; `src/minecraft` itself is not
    tracked.
 
-Every performance change must keep gameplay identical, have a `-Dswift.*`
-(or FastPaper) switch to turn it off, and be documented in `CHANGES.md`.
-Changes that alter observable behavior must be off by default.
+Every performance change should keep gameplay identical where it can, must
+have a `-Dswift.*` (or FastPaper/Leaf/Gale config) switch to turn it off, and
+must be documented in `CHANGES.md`. Every optimization is on by default; each
+keeps its switch to turn it off, and those that alter observable behavior
+(tick order, timing, gameplay, plugin compatibility) are flagged as such in
+`CHANGES.md` and in their config comment.
 
 ## Testing
 
@@ -163,11 +166,18 @@ Gameplay-parity tests boot a real server and run vanilla GameTests; see
 `gametests/README.md` for details and gotchas.
 
 ```powershell
-.\gradlew.bat :paper-server:runGameTests                              # whole suite
+.\gradlew.bat :paper-server:runGameTests                              # whole suite (vanilla-parity mode)
 .\gradlew.bat :paper-server:runGameTests -PgameTests=swift:hopper*    # one selector
 .\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true   # shadow verify
 .\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"
+.\gradlew.bat :paper-server:runGameTests -PgameTestShippedDefaults=true   # every optimization at its shipped default
 ```
+
+By default the suite pins the optimizations that change gameplay or timing
+to vanilla (parallel ticking, async pathfinding, async locate, and the Leaf
+options listed in the `runGameTests` task), since it compares against
+vanilla; `-PgameTestJvmArgs` overrides the Swift ones, and
+`-PgameTestShippedDefaults=true` runs with what servers ship with.
 
 Results go to `paper-server/build/gametest/report.xml` and `result.txt`. Run
 the whole suite (and a shadow-verify run) before calling a performance change

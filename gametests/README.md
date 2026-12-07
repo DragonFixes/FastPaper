@@ -10,7 +10,17 @@ vanilla behaviour down so an optimisation that changes it fails the build.
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.nbtKeyFilter=false"   # suite with a change switched off
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true          # shadow verify (see below)
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"   # parallel entity ticking (patch 0045)
+./gradlew :paper-server:runGameTests -PgameTestShippedDefaults=true                  # every optimisation at its shipped default
 ```
+
+The server ships with every optimisation on, including the ones that change tick order, timing or gameplay.
+The suite compares against vanilla, so by default the task pins those to vanilla: `swift.asyncEntities`,
+`swift.asyncPathfinding` and `fastpaper.asyncLocate` are passed as `false` (unless `-PgameTestJvmArgs` names
+them), and `config/leaf-global.yml` is written with Leaf's gameplay-changing options off (DAB, faster RNG,
+throttled and async mob spawning, skip-inactive `execute`, hand-only item ticking, and the other keys listed in
+the task). The parallel tracker and the gameplay-identical Leaf options stay on. The settings files
+(`fastpaper-global.yml`, `leaf-global.yml`, `gale-*.yml`) are deleted before each run, so every run starts from
+the defaults. `-PgameTestShippedDefaults=true` skips the pinning.
 
 The task boots a real Paper server (full CraftBukkit) from the dev classpath in
 `paper-server/build/gametest/run`, on a fresh flat world, with every datapack in
@@ -137,7 +147,7 @@ Gotchas found while building this:
 
 ## Parallel entity ticking (patch 0045)
 
-`-Dswift.asyncEntities=true` ticks mobs on worker threads. That changes the order in which mobs act inside a
+`-Dswift.asyncEntities=true` (the shipped default; the suite pins it off unless asked) ticks mobs on worker threads. That changes the order in which mobs act inside a
 tick, so its tests (`SwiftAsyncTests`, `swift:async_*`) check what must hold in any order: no entity tick
 throws, the entity storage stays consistent, nothing is duplicated (items, births, workstation claims), and
 workers can load chunks without deadlock. Run the whole suite in this mode with `minParallel=1` (so even
@@ -147,6 +157,6 @@ parallel on 300 villagers.
 
 ## Parallel entity tracker (patch 0046)
 
-`-Dswift.asyncTracker=true -Dswift.asyncTracker.minParallel=1` runs the tracker on the worker threads for every
-world. `swift:tracker_*` check pairing, unpairing and movement packets through fake players; run them (and the
+The tracker is on by default (also in the suite, from 64 tracked entities per world).
+`-Dswift.asyncTracker.minParallel=1` runs it on the worker threads for every world. `swift:tracker_*` check pairing, unpairing and movement packets through fake players; run them (and the
 whole suite) in that mode several times. `swift:bench_async_tracker` (optional) times one tracker pass.
