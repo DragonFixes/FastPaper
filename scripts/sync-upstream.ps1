@@ -6,10 +6,14 @@
 
 .DESCRIPTION
     Fetches the "paper" (PaperMC/Paper) and "upstream" (Swift-ality/Paper)
-    remotes, then prints ahead/behind counts for master against
-    upstream/swift-invasive and main against paper/main. With -Merge, merges
-    the given ref into the current branch after a confirmation prompt.
-    Nothing is ever pushed.
+    remotes, then prints ahead/behind counts for main against paper/main and
+    master against upstream/main, and lists the Swift feature patches on
+    upstream/main whose titles master does not have (patch numbers differ
+    between the two, so titles are compared). With -Merge, merges the given
+    ref into the current branch after a confirmation prompt. upstream/main
+    cannot be merged: its history was rewritten, so a merge would replay the
+    whole Swift series; port its patches by content instead. Nothing is ever
+    pushed.
 
 .PARAMETER Merge
     A ref to merge into the current branch after fetching, e.g. paper/main.
@@ -29,8 +33,8 @@
     Fetches both remotes and prints the drift report.
 
 .EXAMPLE
-    PS> .\scripts\sync-upstream.ps1 -Merge upstream/swift-invasive
-    Fetches, reports, then merges the Swift branch into the current branch after confirming.
+    PS> .\scripts\sync-upstream.ps1 -Merge main
+    Fetches, reports, then merges the Paper mirror into the current branch after confirming.
 
 .EXAMPLE
     PS> .\scripts\sync-upstream.ps1 -Merge paper/main -DryRun
@@ -73,12 +77,24 @@ try {
     }
 
     Write-Host ''
-    Write-Drift 'master' 'upstream/swift-invasive'
     Write-Drift 'main' 'paper/main'
+    Write-Drift 'master' 'upstream/main'
     Write-Host ''
+
+    if ((Test-Ref 'master') -and (Test-Ref 'upstream/main')) {
+        $patchDir = 'paper-server/patches/features/'
+        $titles = { param($ref) & git -C $root ls-tree --name-only $ref $patchDir | ForEach-Object { ($_ -replace '^.*/\d{4}-', '') } }
+        $have = @(& $titles 'master')
+        $missing = @(& git -C $root ls-tree --name-only 'upstream/main' $patchDir | Where-Object { $have -notcontains ($_ -replace '^.*/\d{4}-', '') } | ForEach-Object { Split-Path $_ -Leaf })
+        Write-Host ("Swift feature patches on upstream/main with no same-titled patch on master: {0}" -f $missing.Count)
+        $missing | ForEach-Object { Write-Host "  $_" }
+        Write-Host '(Many are re-ports of Leaf patches master already has in 0064-0068; check before porting.)'
+        Write-Host ''
+    }
 
     if ($Merge) {
         if (-not (Test-Ref $Merge)) { throw "Ref '$Merge' does not exist." }
+        if ($Merge -match '^(refs/remotes/)?upstream/') { throw "Refusing to merge '$Merge': Swift's rewritten history would replay its whole patch series. Port its patches by content (see AGENTS.md)." }
         $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
         $dirty = & git -C $root status --porcelain --untracked-files=no
         if ($dirty -and -not $DryRun) { throw 'The working tree has uncommitted changes; commit or stash them before merging.' }
