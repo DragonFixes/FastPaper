@@ -21,7 +21,8 @@ public final class SwiftConfig {
     }
 
     private static final List<Option> OPTIONS = List.of(
-        // gameplay-identical optimisations (on by default)
+        // Every optimisation is on by default; set its key to false to turn it off.
+        // gameplay-identical optimisations
         new Option("optimizations.nbt-key-filter", "swift.nbtKeyFilter", true,
             List.of("nbt= selectors and nbt predicates only build the NBT keys they compare (patch 0036).")),
         new Option("optimizations.selector-type-index", "swift.selectorIndex", true,
@@ -65,7 +66,7 @@ public final class SwiftConfig {
         new Option("optimizations.native-region-deflate-level", "swift.nativeDeflate.level", 6,
             List.of("libdeflate level 0-12. 6 = same size as java.util.zip; 1 = about 1.8x faster saves, ~8% bigger files.")),
         // parallel entity ticking
-        new Option("parallel-entity-ticking.enabled", "swift.asyncEntities", false,
+        new Option("parallel-entity-ticking.enabled", "swift.asyncEntities", true,
             List.of("Tick mobs on several threads at once, like the Async mod (patch 0045).",
                 "CHANGES GAMEPLAY ORDER: which mob acts first within a tick is no longer fixed, and plugins",
                 "receive mob events from worker threads (one at a time).")),
@@ -76,20 +77,21 @@ public final class SwiftConfig {
         new Option("parallel-entity-ticking.sync-entity-types", "swift.asyncEntities.sync", List.of(),
             List.of("Extra entity types that always tick on the main thread, e.g. [minecraft:bee, minecraft:allay].")),
         // parallel entity tracker
-        new Option("parallel-entity-tracker.enabled", "swift.asyncTracker", false,
+        new Option("parallel-entity-tracker.enabled", "swift.asyncTracker", true,
             List.of("Run the entity tracker (who sees which entity, movement/data packets) on the worker threads",
                 "(patch 0046). Packets only: gameplay is unchanged. Uses the same threads as parallel-entity-ticking.")),
         new Option("parallel-entity-tracker.min-parallel", "swift.asyncTracker.minParallel", 64,
             List.of("A world tracking fewer entities than this runs the tracker serially.")),
         // async pathfinding
-        new Option("async-pathfinding.enabled", "swift.asyncPathfinding", false,
+        new Option("async-pathfinding.enabled", "swift.asyncPathfinding", true,
             List.of("Ground mobs search their paths on pathfinding threads instead of the main thread (patch 0051).",
                 "CHANGES TIMING: a mob starts following a new path one tick later, and the search may or may not",
-                "see a block changed during the rest of that tick.")),
+                "see a block changed during the rest of that tick. While parallel-entity-ticking runs a mob on a",
+                "worker thread, that mob's search stays on the worker, so the two never stack.")),
         new Option("async-pathfinding.threads", "swift.asyncPathfinding.threads", 2,
             List.of("Pathfinding threads. If they fall behind, the main thread runs the waiting searches itself.")),
         // async locate
-        new Option("async-locate.enabled", "fastpaper.asyncLocate", false,
+        new Option("async-locate.enabled", "fastpaper.asyncLocate", true,
             List.of("Structure and biome searches (/locate, eyes of ender, dolphin treasure) run on locate threads",
                 "instead of freezing the main thread (FastPaper, like the Async Locator mod).",
                 "CHANGES TIMING: the answer arrives a few ticks later. /locate typed by a player or the console",

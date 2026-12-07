@@ -38,8 +38,8 @@ import org.slf4j.Logger;
  * Swift - parallel entity ticking, modelled on the Async mod (github.com/AxalotLDev/Async).
  * <p>
  * <b>This changes gameplay ordering</b>: with it on, mobs tick at the same time on several threads, so
- * which of two mobs acts first in a tick is no longer fixed. It is off unless
- * {@code -Dswift.asyncEntities=true}; with it off the original serial loop runs unchanged.
+ * which of two mobs acts first in a tick is no longer fixed. It is on by default;
+ * {@code -Dswift.asyncEntities=false} turns it off, and then the original serial loop runs unchanged.
  * <p>
  * Model (as in Async):
  * <ul>
@@ -55,7 +55,7 @@ import org.slf4j.Logger;
  *     handed to the main thread with {@link #callOnMain}; the main thread services such requests while it
  *     waits for the workers.</li>
  * </ul>
- * Switches: {@code swift.asyncEntities} (default false), {@code swift.asyncEntities.threads} (worker
+ * Switches: {@code swift.asyncEntities} (default true), {@code swift.asyncEntities.threads} (worker
  * threads, default min(8, cores - 1)), {@code swift.asyncEntities.minParallel} (fewer parallel-capable
  * entities than this in a world tick serially, default 32), {@code swift.asyncEntities.sync} (comma list
  * of extra entity type ids that always tick on the main thread).
@@ -64,10 +64,10 @@ public final class SwiftAsync {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     /** Not final so tests can switch it inside one server. */
-    public static volatile boolean enabled = Boolean.getBoolean("swift.asyncEntities");
+    public static volatile boolean enabled = Boolean.parseBoolean(System.getProperty("swift.asyncEntities", "true"));
     public static volatile int minParallel = Integer.getInteger("swift.asyncEntities.minParallel", 32);
-    /** Parallel entity tracker (patch 0046): packets only, gameplay unchanged. {@code -Dswift.asyncTracker=true}. */
-    public static volatile boolean trackerEnabled = Boolean.getBoolean("swift.asyncTracker");
+    /** Parallel entity tracker (patch 0046): packets only, gameplay unchanged. On unless {@code -Dswift.asyncTracker=false}. */
+    public static volatile boolean trackerEnabled = Boolean.parseBoolean(System.getProperty("swift.asyncTracker", "true"));
     public static volatile int trackerMinParallel = Integer.getInteger("swift.asyncTracker.minParallel", 64);
     public static final AtomicLong PARALLEL_TRACKER_TICKS = new AtomicLong();
     public static final int THREADS = Math.max(1, Integer.getInteger("swift.asyncEntities.threads",
