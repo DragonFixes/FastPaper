@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:33:32 +0100
+Subject: [PATCH] Swift lab: climate resolver warm-start state per thread
+
+
+diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
+index 7a3c061dbdf14fd88daebc43c8446b7aab0f29b2..42d06b349208e339dcef01e19877b9244cbb3fc5 100644
+--- a/net/minecraft/world/level/biome/Climate.java
++++ b/net/minecraft/world/level/biome/Climate.java
+@@ -340,6 +340,11 @@ public class Climate {
+             return this.swift$findNearestWith(target, this.lastReturned.get()); // Swift - same search, explicit warm-start state (lab test hook)
+         }
+ 
++        // Swift - the calling thread's warm-start state, the object moonrise$findNearest uses on this thread
++        public final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> swift$threadState() {
++            return this.lastReturned.get();
++        }
++
+         // Swift start - the body of moonrise$findNearest with the per-thread warm-start state passed in, so a test can run
+         // two searches side by side from identical states
+         public final T swift$findNearestWith(final Climate.TargetPoint target, final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> ret) {
+diff --git a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+index 7cbc170c4184ec7289bc1a52ceb9152c9fac267a..9b713a637bf801af2fab25078fc3ab4228f91ba2 100644
+--- a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
++++ b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+@@ -87,6 +87,20 @@ public class MultiNoiseBiomeSource extends BiomeSource {
+         sampler.erosion().sampleVolume(erosion, volume);
+         sampler.depth().sampleVolume(depth, volume);
+         sampler.weirdness().sampleVolume(ridges, volume);
++        // Swift start - climate resolver state (lab): the per-thread warm-start state is looked up once per thread for
++        // this resolver instead of once per quart; it is the same object the ThreadLocal returns on the calling thread
++        if (io.papermc.paper.swift.worldgen.SwiftClimateTree.HOIST_STATE) {
++            final Climate.RTree<Holder<Biome>> tree = this.parameters().swift$index();
++            final io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<Holder<Biome>> state = new io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<>(tree);
++            return (quartX, quartY, quartZ) -> {
++                int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
++                return tree.swift$findNearestWith(
++                    Climate.target(temperature.get(index), vegetation.get(index), continents.get(index), erosion.get(index), depth.get(index), ridges.get(index)),
++                    state.get()
++                );
++            };
++        }
++        // Swift end - climate resolver state
+         return (quartX, quartY, quartZ) -> {
+             int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
+             return this.getNoiseBiome(

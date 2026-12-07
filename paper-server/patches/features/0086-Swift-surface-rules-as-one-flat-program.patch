@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 14:03:23 +0100
+Subject: [PATCH] Swift: surface rules as one flat program
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+index f51928bd32d35382d87f471b35dd46e62c0b2210..732c117a73cdcaef8f0b6d15826b2966d4aa800d 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -1,6 +1,7 @@
+ package net.minecraft.world.level.levelgen.material;
+ 
+ import io.papermc.paper.swift.worldgen.SwiftFastSurface;
++import io.papermc.paper.swift.worldgen.SwiftFlatSurfaceRules; // Swift - surface rules as one flat program (0262)
+ import java.util.Arrays;
+ import java.util.Optional;
+ import java.util.Set;
+@@ -153,7 +154,9 @@ public class MaterialSystem {
+             this, randomState, narrowedVolume, noiseChunk.cachingSamplers(), biomeManager::getBiome, generationContext, possibleBiomes
+         );
+         context.moonrise$setDensityBufferAllocator(BUFFERS_FOR_BUILD_SURFACE.get().acquire()); // Paper - optimise chunk generation - provide a buffer allocator to significantly reduce memory allocations
+-        RuleEvaluator rule = ruleSource.compile(context);
++        // Swift start - surface rules as one flat program (0262)
++        RuleEvaluator rule = SwiftFlatSurfaceRules.compile(ruleSource, context);
++        // Swift end - surface rules as one flat program
+         BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
+ 
+         for (int x = 0; x < 16; x++) {
+@@ -263,7 +266,9 @@ public class MaterialSystem {
+         context.moonrise$setDensityBufferAllocator(topMaterialAllocator == null ? null : topMaterialAllocator.acquire());
+         BUFFERS_FOR_TOP_MATERIAL.set(null);
+         // Paper end - optimise chunk generation
+-        RuleEvaluator rule = ruleSource.compile(context);
++        // Swift start - surface rules as one flat program (0262)
++        RuleEvaluator rule = SwiftFlatSurfaceRules.compile(ruleSource, context);
++        // Swift end - surface rules as one flat program
+         int blockX = pos.getX();
+         int blockY = pos.getY();
+         int blockZ = pos.getZ();

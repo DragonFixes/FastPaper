@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:10:47 +0100
+Subject: [PATCH] Swift: ore vein rule skips sections proven density <= 0
+ (swift.oreVeinSections, lab)
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index ec10bb468bc928c59048f0505658cb5433dc641a..f7ece9c35f1b4c65ff0c111e1ec0a4ee1d6afad9 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -227,6 +227,81 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         return this.randomState.getOrCreateRandomFactory(name);
+     }
+ 
++    // Swift start - ore vein sections (lab): a vein's density is y-gated, so most 16-block sections of the chunk are proven
++    // <= 0 (interval arithmetic, no sampling) and the rule answers there without the density/richness prefill
++    public static volatile boolean SWIFT_ORE_VEIN_SECTIONS = Boolean.parseBoolean(System.getProperty("swift.oreVeinSections", "false"));
++
++    public int swift$volumeMinY() {
++        return this.expectedVolume.minBlockY();
++    }
++
++    /** Per 16-block section of the expected volume, whether {@code function} is proven <= 0 there; null if none is. */
++    public boolean @Nullable [] swift$nonPositiveSections(final DensityFunction function) {
++        final DensityVolume volume = this.expectedVolume;
++        if (volume.stepBlockX() != 1 || volume.stepBlockY() != 1 || volume.stepBlockZ() != 1
++            || (volume.minBlockY() & 15) != 0 || (volume.sizeY() & 15) != 0) {
++            return null;
++        }
++        final DensitySampler.Bound bound = this.densitySamplers.get(function);
++        final boolean[] dead = new boolean[volume.sizeY() >> 4];
++        boolean any = false;
++        try (io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env env = new io.papermc.paper.swift.worldgen.SwiftLazyDensity.Env(volume)) {
++            env.setSymbolic(true);
++            for (int s = 0; s < dead.length; s++) {
++                final int y0 = volume.minBlockY() + (s << 4);
++                env.section(volume.minBlockX(), y0, volume.minBlockZ(), volume.maxBlockX(), y0 + 15, volume.maxBlockZ());
++                final double[] interval = bound.sampler().swift$interval(bound.context(), env);
++                if (interval != null && interval[1] <= 0.0) {
++                    dead[s] = true;
++                    any = true;
++                }
++            }
++        }
++        if (SWIFT_ORE_VEIN_LOGGED.compareAndSet(false, true)) {
++            final StringBuilder pattern = new StringBuilder();
++            for (final boolean d : dead) pattern.append(d ? '.' : 'L');
++            com.mojang.logging.LogUtils.getLogger().info("[Swift] ore vein sections from y {}: {} (L = sampled)", volume.minBlockY(), pattern);
++        }
++        return any ? dead : null;
++    }
++    private static final java.util.concurrent.atomic.AtomicBoolean SWIFT_ORE_VEIN_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
++
++    /** The prefill getter, sampled only over the sections not marked in {@code skip} (16-aligned sub-volumes). */
++    public MaterialRules.DensityGetter swift$getDensitiesInSections(final DensityFunction function, final boolean[] skip) {
++        final DensitySampler.Bound sampler = this.densitySamplers.get(function);
++        final DensityVolume volume = this.expectedVolume;
++        final DensityBuffer buffer = this.allocator == null ? DensityBuffer.createUnpooled(volume.size()) : this.allocator.allocate(volume.size());
++        final int sizeY = volume.sizeY();
++        final int columns = volume.sizeX() * volume.sizeZ();
++        int s = 0;
++        while (s < skip.length) {
++            if (skip[s]) {
++                s++;
++                continue;
++            }
++            int end = s + 1;
++            while (end < skip.length && !skip[end]) {
++                end++;
++            }
++            final int y0 = s << 4;
++            final int rows = (end - s) << 4;
++            final DensityVolume sub = new DensityVolume(volume.sizeX(), rows, volume.sizeZ(), volume.minBlockX(), volume.minBlockY() + y0, volume.minBlockZ());
++            try (net.minecraft.world.level.levelgen.densityfunction.ScopedDensityBuffer part = sampler.sampleVolume(sub)) {
++                for (int column = 0; column < columns; column++) {
++                    System.arraycopy(part.values, column * rows, buffer.values, column * sizeY + y0, rows);
++                }
++            }
++            s = end;
++        }
++        return () -> {
++            int index = SWIFT_SHARED_DENSITY_INDEX
++                ? this.swift$indexOfCurrentBlock()
++                : this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++            return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
++        };
++    }
++    // Swift end - ore vein sections
++
+     public MaterialRules.DensityGetter getDensitiesInChunk(final DensityFunction function, final boolean prefill) {
+         DensitySampler.Bound sampler = this.densitySamplers.get(function);
+         if (prefill) {
+diff --git a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+index 4a6efa630f8ee289e905debda9f4d48a71447d57..49272962216896a607358b076b2463f1bf16f7ff 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+@@ -51,12 +51,23 @@ public record OreVeinRule(
+         }
+ 
+         BlockState defaultState = SharedConstants.DEBUG_ORE_VEINS ? Blocks.AIR.defaultBlockState() : null;
+-        MaterialRules.DensityGetter densitySampler = context.getDensitiesInChunk(this.density, true);
+-        MaterialRules.DensityGetter richnessSampler = context.getDensitiesInChunk(this.richness, true);
++        // Swift start - ore vein sections (lab): sections where the density is proven <= 0 answer like "density <= 0" below
++        // without reading it, and the two prefills skip them (richness is only read where density > 0)
++        final boolean[] swift$dead = MaterialRuleContext.SWIFT_ORE_VEIN_SECTIONS ? context.swift$nonPositiveSections(this.density) : null;
++        final int swift$minY = context.swift$volumeMinY();
++        MaterialRules.DensityGetter densitySampler = swift$dead != null ? context.swift$getDensitiesInSections(this.density, swift$dead) : context.getDensitiesInChunk(this.density, true);
++        MaterialRules.DensityGetter richnessSampler = swift$dead != null ? context.swift$getDensitiesInSections(this.richness, swift$dead) : context.getDensitiesInChunk(this.richness, true);
++        // Swift end - ore vein sections
+         MaterialRules.DensityGetter fillerGapSampler = context.getDensitiesInChunk(this.fillerGap, false);
+         PositionalRandomFactory randomFactory = context.getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore"));
+         BlockState fillerBlock = SharedConstants.DEBUG_ORE_VEINS ? Blocks.OAK_BUTTON.defaultBlockState() : this.fillerBlock;
+         return (blockX, blockY, blockZ) -> {
++            if (swift$dead != null) { // Swift - ore vein sections
++                final int section = (blockY - swift$minY) >> 4;
++                if (section >= 0 && section < swift$dead.length && swift$dead[section]) {
++                    return defaultState;
++                }
++            }
+             float density = densitySampler.get();
+             if (density <= 0.0F) {
+                 return defaultState;

@@ -1,0 +1,19 @@
+swift-noise.dll / swift-noise.so are built from native/noise in this repository.
+
+The kernels are ported from c2me-opts-natives-math, part of C2ME
+(https://github.com/RelativityMC/C2ME-fabric) by ishland <ishlandmc@yeah.net>, as ported by
+DivineMC (https://github.com/BX-Team/DivineMC), licensed under the MIT license:
+
+Copyright (c) 2021 ishland
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+memset, floor, floorf, sqrtf, fmodf and roundf come from musl, MIT licensed,
+Copyright (c) 2005-2020 Rich Felker, et al.

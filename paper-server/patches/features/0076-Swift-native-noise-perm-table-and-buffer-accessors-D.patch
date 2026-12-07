@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:17 +0100
+Subject: [PATCH] Swift: native noise perm table and buffer accessors (DivineMC
+ dv0063, C2ME)
+
+
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/DensityBuffer.java b/net/minecraft/world/level/levelgen/densityfunction/DensityBuffer.java
+index 464fb72348084adcfd5cd40d9e926bb826f1a010..789259c1e3707f39b1a474abf7a0a83a3e5e2ac7 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/DensityBuffer.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/DensityBuffer.java
+@@ -43,6 +43,19 @@ public class DensityBuffer {
+         System.arraycopy(other.values, 0, this.values, 0, this.size());
+     }
+ 
++    // Swift start - native noise maths (DivineMC dv0063, C2ME) - the cells as one native-readable region, so a
++    // volume can be filled in place without a copy. Per buffer, so per thread: no scratch is shared.
++    private java.lang.foreign.@org.jspecify.annotations.Nullable MemorySegment swift$heapSegment;
++
++    public java.lang.foreign.MemorySegment swift$heapSegment() {
++        java.lang.foreign.MemorySegment segment = this.swift$heapSegment;
++        if (segment == null) {
++            this.swift$heapSegment = segment = java.lang.foreign.MemorySegment.ofArray(this.values);
++        }
++        return segment;
++    }
++    // Swift end - native noise maths
++
+     public int capacity() {
+         return this.values.length;
+     }
+diff --git a/net/minecraft/world/level/levelgen/synth/GradientNoise.java b/net/minecraft/world/level/levelgen/synth/GradientNoise.java
+index 6da4d95f6a5f6043aaea6d62c550cd9f991da9ec..d4b6a5a020bcf59ebb85068ea68458e7025723d4 100644
+--- a/net/minecraft/world/level/levelgen/synth/GradientNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/GradientNoise.java
+@@ -62,6 +62,19 @@ public abstract class GradientNoise implements Noise {
+         return GRADIENT[hash & 15].dot(x, y, z);
+     }
+ 
++    // Swift start - native noise maths (DivineMC dv0063, C2ME) - the permutation table as bytes, so the
++    // kernels read the same p(x) = perms[x & 0xFF] & 0xFF the Java path reads. Built once per noise object.
++    private java.lang.foreign.@org.jspecify.annotations.Nullable MemorySegment swift$permSegment;
++
++    public final java.lang.foreign.MemorySegment swift$permSegment() {
++        java.lang.foreign.MemorySegment segment = this.swift$permSegment;
++        if (segment == null) {
++            this.swift$permSegment = segment = java.lang.foreign.MemorySegment.ofArray(this.perms);
++        }
++        return segment;
++    }
++    // Swift end - native noise maths
++
+     protected static double wrap(final double x) {
+         if (SharedConstants.DEBUG_ENABLE_FARLANDS) {
+             return x;

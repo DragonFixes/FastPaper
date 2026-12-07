@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:masked_bench_density_split",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 2400,
+  "setup_ticks": 0,
+  "required": true
+}

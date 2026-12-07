@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:13:24 +0100
+Subject: [PATCH] Swift: lab uniform noise-fill sections, density interval
+ hooks, aquifer top-4 keys
+
+
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index d68318a34c50631e4fb15b65c9228d4b95194c15..ebcb18662c3b1f75cf0db981b176683df382d5a3 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -33,6 +33,18 @@ public interface Aquifer {
+                 return density > 0.0 ? null : fluidRule.computeFluid(blockX, blockY, blockZ).at(blockY);
+             }
+ 
++            // Swift start - uniform sections (lab/masked-branches): every air block is fluidRule(y).at(y), never updated
++            @Override
++            public int swift$airUniformAboveY() {
++                return Integer.MIN_VALUE;
++            }
++
++            @Override
++            public Aquifer.FluidPicker swift$fluidPicker() {
++                return fluidRule;
++            }
++            // Swift end - uniform sections
++
+             @Override
+             public boolean shouldScheduleFluidUpdate() {
+                 return false;
+@@ -44,6 +56,20 @@ public interface Aquifer {
+ 
+     boolean shouldScheduleFluidUpdate();
+ 
++    // Swift start - uniform sections (lab/masked-branches)
++    /**
++     * Above this y, {@link #computeSubstance} of a block with density <= 0 is {@code swift$fluidPicker().computeFluid(x, y, z).at(y)}
++     * with no other effect than {@code shouldScheduleFluidUpdate() == false}. {@link Integer#MAX_VALUE}: unknown.
++     */
++    default int swift$airUniformAboveY() {
++        return Integer.MAX_VALUE;
++    }
++
++    default Aquifer.@Nullable FluidPicker swift$fluidPicker() {
++        return null;
++    }
++    // Swift end - uniform sections
++
+     record Config(
+         DensityFunction barrierNoise,
+         DensityFunction fluidLevelFloodednessNoise,
+@@ -126,6 +152,7 @@ public interface Aquifer {
+         private final int[] swift$anchorLocX = new int[12];
+         private final int[] swift$anchorLocY = new int[12];
+         private final int[] swift$anchorLocZ = new int[12];
++        private final int[] swift$keys = new int[12]; // Swift - branch-free nearest four (lab/masked-branches)
+         // Swift end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+         private final int skipSamplingAboveY;
+         private final int minGridX;
+@@ -288,6 +315,46 @@ public interface Aquifer {
+                     this.swift$anchorValid = true;
+                 }
+ 
++                // Swift start - branch-free nearest four (lab/masked-branches): the insertion below keeps the four
++                // smallest by (distance ascending, later slot first on a tie, since it inserts on >=). A key of
++                // distance << 4 | (15 - slot) is unique and orders the same way, so four min passes pick the same four.
++                if (SwiftAquifer.TOP4_KEYS) {
++                    final int[] keys = this.swift$keys;
++                    for (int slot = 0; slot < 12; slot++) {
++                        int dx = this.swift$anchorLocX[slot] - blockX;
++                        int dy = this.swift$anchorLocY[slot] - blockY;
++                        int dz = this.swift$anchorLocZ[slot] - blockZ;
++                        keys[slot] = ((dx * dx + dy * dy + dz * dz) << 4) | (15 - slot);
++                    }
++                    int k1 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k1 = Math.min(k1, keys[slot]);
++                    }
++                    keys[15 - (k1 & 15)] = Integer.MAX_VALUE;
++                    int k2 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k2 = Math.min(k2, keys[slot]);
++                    }
++                    keys[15 - (k2 & 15)] = Integer.MAX_VALUE;
++                    int k3 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k3 = Math.min(k3, keys[slot]);
++                    }
++                    keys[15 - (k3 & 15)] = Integer.MAX_VALUE;
++                    int k4 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k4 = Math.min(k4, keys[slot]);
++                    }
++                    distanceSqr1 = k1 >> 4;
++                    distanceSqr2 = k2 >> 4;
++                    distanceSqr3 = k3 >> 4;
++                    distanceSqr4 = k4 >> 4;
++                    closestIndex1 = this.swift$anchorIndex[15 - (k1 & 15)];
++                    closestIndex2 = this.swift$anchorIndex[15 - (k2 & 15)];
++                    closestIndex3 = this.swift$anchorIndex[15 - (k3 & 15)];
++                    closestIndex4 = this.swift$anchorIndex[15 - (k4 & 15)];
++                } else
++                // Swift end - branch-free nearest four
+                 for (int slot = 0; slot < 12; slot++) {
+                     int index = this.swift$anchorIndex[slot];
+                     int dx = this.swift$anchorLocX[slot] - blockX;
+@@ -541,6 +608,19 @@ public interface Aquifer {
+             return this.shouldScheduleFluidUpdate;
+         }
+ 
++        // Swift start - uniform sections (lab/masked-branches): above skipSamplingAboveY an air block is
++        // globalFluid.at(blockY) and the fluid update flag is cleared, nothing else
++        @Override
++        public int swift$airUniformAboveY() {
++            return this.skipSamplingAboveY;
++        }
++
++        @Override
++        public Aquifer.FluidPicker swift$fluidPicker() {
++            return this.globalFluidPicker;
++        }
++        // Swift end - uniform sections
++
+         private static double similarity(final int distanceSqr1, final int distanceSqr2) {
+             double threshold = 25.0;
+             return 1.0 - (distanceSqr2 - distanceSqr1) / 25.0;
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index c6054bb4463bc94cc45c68c09b5f485a7abe7ffa..6701ae992729da269c21505bb923118e5f3e02c8 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -83,7 +83,8 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+         int seaLevel = settings.seaLevel();
+         Aquifer.FluidStatus seaStatus = new Aquifer.FluidStatus(seaLevel, settings.defaultFluid());
+         Aquifer.FluidStatus emptyStatus = new Aquifer.FluidStatus(DimensionType.MIN_Y * 2, Blocks.AIR.defaultBlockState());
+-        return (x, y, z) -> {
++        // Swift - a named y-only picker, so the uniform-section fill can rely on it (lab/masked-branches)
++        return (io.papermc.paper.swift.worldgen.SwiftFastNoise.YOnlyFluidPicker) (x, y, z) -> {
+             if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION) {
+                 return emptyStatus;
+             } else {

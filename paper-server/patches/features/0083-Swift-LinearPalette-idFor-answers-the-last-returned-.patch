@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 10:32:28 +0100
+Subject: [PATCH] Swift: LinearPalette#idFor answers the last returned index
+ first (swift.paletteLastHit)
+
+
+diff --git a/net/minecraft/world/level/chunk/LinearPalette.java b/net/minecraft/world/level/chunk/LinearPalette.java
+index 51761bba718b5bc58524454137d7e526c74ce5d3..7cc7bb83185859f489b4e0207b76a90343b778da 100644
+--- a/net/minecraft/world/level/chunk/LinearPalette.java
++++ b/net/minecraft/world/level/chunk/LinearPalette.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.chunk;
+ 
++import io.papermc.paper.swift.SwiftVerify; // Swift - shadow verification
+ import java.util.List;
+ import java.util.function.Predicate;
+ import net.minecraft.core.IdMap;
+@@ -11,6 +12,12 @@ public class LinearPalette<T> implements Palette<T> {
+     private final T[] values;
+     private final int bits;
+     private int size;
++    // Swift start - last-hit hint for idFor (patch 0255)
++    /** {@code swift.paletteLastHit} - test the last returned index before scanning the palette again. Default on: the hint
++     * always holds the first index of its value, so it can only answer what the scan would have answered. */
++    public static volatile boolean SWIFT_PALETTE_LAST_HIT = Boolean.parseBoolean(System.getProperty("swift.paletteLastHit", "true")); // not final: tests compare both paths
++    private int swift$lastHit;
++    // Swift end - last-hit hint for idFor
+ 
+     private LinearPalette(final int bits, final List<T> paletteEntries) {
+         this.values = (T[])(new Object[1 << bits]);
+@@ -38,8 +45,31 @@ public class LinearPalette<T> implements Palette<T> {
+ 
+     @Override
+     public int idFor(final T value, final PaletteResize<T> resizeHandler) {
++        // Swift start - last-hit hint for idFor (patch 0255)
++        if (SWIFT_PALETTE_LAST_HIT) {
++            final int hint = this.swift$lastHit;
++            if (hint < this.size && this.values[hint] == value) {
++                if (SwiftVerify.ENABLED) {
++                    // verify: the original scan decides; the hint may only ever answer the index it finds
++                    final int scan = this.swift$firstMatch(value);
++                    SwiftVerify.checked();
++                    if (scan >= 0) {
++                        if (scan != hint) {
++                            SwiftVerify.mismatch("paletteLastHit", "hint=" + hint + " scan=" + scan + " size=" + this.size);
++                            this.swift$lastHit = scan;
++                        }
++                        return scan;
++                    }
++                } else {
++                    return hint;
++                }
++            }
++        }
++        // Swift end - last-hit hint for idFor
++
+         for (int i = 0; i < this.size; i++) {
+             if (this.values[i] == value) {
++                this.swift$lastHit = i; // Swift - last-hit hint for idFor (patch 0255)
+                 return i;
+             }
+         }
+@@ -48,12 +78,26 @@ public class LinearPalette<T> implements Palette<T> {
+         if (index < this.values.length) {
+             this.values[index] = value;
+             this.size++;
++            this.swift$lastHit = index; // Swift - last-hit hint for idFor (patch 0255)
+             return index;
+         } else {
++            // Swift - the hint is left as it is here: the palette did not take the value
+             return resizeHandler.onResize(this.bits + 1, value);
+         }
+     }
+ 
++    // Swift start - last-hit hint for idFor (patch 0255)
++    /** The original first-match scan, only run under {@code swift.verify}. */
++    private int swift$firstMatch(final T value) {
++        for (int i = 0; i < this.size; i++) {
++            if (this.values[i] == value) {
++                return i;
++            }
++        }
++        return -1;
++    }
++    // Swift end - last-hit hint for idFor
++
+     @Override
+     public boolean maybeHas(final Predicate<T> predicate) {
+         for (int i = 0; i < this.size; i++) {
+@@ -77,6 +121,7 @@ public class LinearPalette<T> implements Palette<T> {
+     @Override
+     public void read(final FriendlyByteBuf buffer, final IdMap<T> globalMap) {
+         this.size = buffer.readVarInt();
++        this.swift$lastHit = 0; // Swift - last-hit hint for idFor (patch 0255): the entries were replaced
+ 
+         for (int i = 0; i < this.size; i++) {
+             this.values[i] = globalMap.byIdOrThrow(buffer.readVarInt());

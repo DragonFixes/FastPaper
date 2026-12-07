@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:01:11 +0100
+Subject: [PATCH] Swift: read build height once per ore vein and per
+ BulkSectionAccess
+
+
+diff --git a/net/minecraft/world/level/chunk/BulkSectionAccess.java b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+index 84733ae2f3543089a675d82542e77123044de477..055502944624f1b447d25a5d49963f587e144f6f 100644
+--- a/net/minecraft/world/level/chunk/BulkSectionAccess.java
++++ b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+@@ -1,5 +1,7 @@
+ package net.minecraft.world.level.chunk;
+ 
++import io.papermc.paper.swift.SwiftVerify; // Swift - shadow verification
++import io.papermc.paper.swift.worldgen.SwiftOreHeight; // Swift - build height hoist switch (patch 0260)
+ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+ import net.minecraft.core.BlockPos;
+@@ -14,14 +16,47 @@ public class BulkSectionAccess implements AutoCloseable {
+     private final Long2ObjectMap<LevelChunkSection> acquiredSections = new Long2ObjectOpenHashMap<>();
+     private @Nullable LevelChunkSection lastSection;
+     private long lastSectionKey;
++    // Swift start - read the level height once per access (patch 0260)
++    /** {@code true} when the section bounds below were read once in the constructor instead of per lookup. */
++    private boolean swiftHeightHoist;
++    private int swiftMinSectionY;
++    private int swiftSectionsCount;
++    // Swift end - read the level height once per access (patch 0260)
+ 
+     public BulkSectionAccess(final LevelAccessor level) {
+         this.level = level;
++        // Swift start - read the level height once per access (patch 0260)
++        // getSectionIndex(y) is blockToSectionCoord(y) - getMinSectionY() and getSectionsCount() walks
++        // getMaxSectionY() -> getMaxY() -> getMinY() + getHeight() - 1, all through the level, on every lookup; the
++        // level's height does not change for the lifetime of the access.
++        if (SwiftOreHeight.HEIGHT_HOIST) {
++            this.swiftMinSectionY = level.getMinSectionY();
++            this.swiftSectionsCount = level.getSectionsCount();
++            this.swiftHeightHoist = true;
++            if (SwiftVerify.ENABLED) {
++                // verify: compare the stored bounds with what the level answers now, once per access
++                final int freshMinSectionY = level.getMinSectionY();
++                final int freshSectionsCount = level.getSectionsCount();
++                SwiftVerify.checked();
++                if (this.swiftMinSectionY != freshMinSectionY || this.swiftSectionsCount != freshSectionsCount) {
++                    SwiftVerify.mismatch("oreHeightHoist",
++                        "hoisted minSectionY=" + this.swiftMinSectionY + " sectionsCount=" + this.swiftSectionsCount
++                            + ", level reads minSectionY=" + freshMinSectionY + " sectionsCount=" + freshSectionsCount);
++                    this.swiftHeightHoist = false;
++                }
++            }
++        }
++        // Swift end - read the level height once per access (patch 0260)
+     }
+ 
+     public @Nullable LevelChunkSection getSection(final BlockPos pos) {
+-        int sectionIndex = this.level.getSectionIndex(pos.getY());
+-        if (sectionIndex >= 0 && sectionIndex < this.level.getSectionsCount()) {
++        // Swift start - read the level height once per access (patch 0260)
++        final int sectionIndex = this.swiftHeightHoist
++            ? SectionPos.blockToSectionCoord(pos.getY()) - this.swiftMinSectionY
++            : this.level.getSectionIndex(pos.getY());
++        final int sectionsCount = this.swiftHeightHoist ? this.swiftSectionsCount : this.level.getSectionsCount();
++        if (sectionIndex >= 0 && sectionIndex < sectionsCount) {
++            // Swift end - read the level height once per access (patch 0260)
+             long sectionKey = SectionPos.asLong(pos);
+             if (this.lastSection == null || this.lastSectionKey != sectionKey) {
+                 this.lastSection = this.acquiredSections.computeIfAbsent(sectionKey, key -> {
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 7e902e3d4d25f808e4907d051942cb8d2aa1e515..744ba4cf5ce2e259f7c00fbc1b01f5b39254d878 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -1,6 +1,8 @@
+ package net.minecraft.world.level.levelgen.feature;
+ 
+ import com.mojang.serialization.MapCodec;
++import io.papermc.paper.swift.SwiftVerify; // Swift - shadow verification
++import io.papermc.paper.swift.worldgen.SwiftOreHeight; // Swift - build height hoist switch (patch 0260)
+ import java.util.BitSet;
+ import java.util.List;
+ import net.minecraft.core.BlockPos;
+@@ -83,6 +85,26 @@ public class OreFeature extends AbstractOreFeature {
+         BitSet tested = org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
+         BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
+         double[] data = new double[this.size * 4];
++        // Swift start - read the build height once per vein (patch 0260)
++        // getMaxY() is a default method that recomputes getMinY() + getHeight() - 1 through the level on every
++        // call; isOutsideBuildHeight(y) is asked once per candidate block of every vein.
++        boolean swiftHeightHoist = SwiftOreHeight.HEIGHT_HOIST;
++        final int swiftMinY = swiftHeightHoist ? level.getMinY() : 0;
++        final int swiftMaxY = swiftHeightHoist ? level.getMaxY() : 0;
++        if (swiftHeightHoist && SwiftVerify.ENABLED) {
++            // verify: the bounds the per-block calls would recompute, compared once per vein; on a difference the
++            // original calls are used instead
++            final int freshMinY = level.getMinY();
++            final int freshMaxY = level.getMaxY();
++            SwiftVerify.checked();
++            if (swiftMinY != freshMinY || swiftMaxY != freshMaxY) {
++                SwiftVerify.mismatch("oreHeightHoist",
++                    "hoisted minY=" + swiftMinY + " maxY=" + swiftMaxY
++                        + ", level reads minY=" + freshMinY + " maxY=" + freshMaxY);
++                swiftHeightHoist = false;
++            }
++        }
++        // Swift end - read the build height once per vein (patch 0260)
+ 
+         for (int i = 0; i < this.size; i++) {
+             float step = (float)i / this.size;
+@@ -139,7 +161,10 @@ public class OreFeature extends AbstractOreFeature {
+                                 if (xd * xd + yd * yd < 1.0) {
+                                     for (int z = zMin; z <= zMax; z++) {
+                                         double zd = (z + 0.5 - zz) / r;
+-                                        if (xd * xd + yd * yd + zd * zd < 1.0 && !level.isOutsideBuildHeight(y)) {
++                                        // Swift start - read the build height once per vein (patch 0260)
++                                        if (xd * xd + yd * yd + zd * zd < 1.0
++                                            && (swiftHeightHoist ? y >= swiftMinY && y <= swiftMaxY : !level.isOutsideBuildHeight(y))) {
++                                            // Swift end - read the build height once per vein (patch 0260)
+                                             int bitSetIndex = x - xStart + (y - yStart) * sizeXZ + (z - zStart) * sizeXZ * sizeY;
+                                             if (!tested.get(bitSetIndex)) {
+                                                 tested.set(bitSetIndex);

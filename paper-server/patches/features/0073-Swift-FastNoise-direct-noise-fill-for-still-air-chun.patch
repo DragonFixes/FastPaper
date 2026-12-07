@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 14:30:23 +0100
+Subject: [PATCH] Swift: FastNoise direct noise fill for still-air chunks (fill
+ + heightmaps)
+
+
+diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
+index ca997efff60e33e44779766730c88ab731654fe9..8ef873a8c0e7f4c5490948f96c354b2c83214202 100644
+--- a/net/minecraft/world/level/chunk/PalettedContainer.java
++++ b/net/minecraft/world/level/chunk/PalettedContainer.java
+@@ -27,6 +27,11 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+     public volatile PalettedContainer.Data<T> data; // Paper - optimise collisions - public
+     public final Strategy<T> strategy; // Paper - optimise chunk generation - public
+     private final T @Nullable [] presetValues; // Paper - Anti-Xray - Add preset values
++    // Swift start - FastNoise direct fill must not drop anti-xray preset values (zfastnoise-fill)
++    public boolean swift$hasPresetValues() {
++        return this.presetValues != null;
++    }
++    // Swift end - FastNoise direct fill
+     //private final ThreadingDetector threadingDetector = new ThreadingDetector("PalettedContainer"); // Paper - unused
+ 
+     // Leaf start - optimize PalettedContainer#get
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index 9c82e9552c4c23ea080332c4c6f948b18810a12a..c6054bb4463bc94cc45c68c09b5f485a7abe7ffa 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -4,6 +4,7 @@ import com.google.common.base.Suppliers;
+ import com.google.common.collect.Sets;
+ import com.mojang.serialization.MapCodec;
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
++import io.papermc.paper.swift.worldgen.SwiftFastNoise;
+ import java.text.DecimalFormat;
+ import java.text.DecimalFormatSymbols;
+ import java.util.List;
+@@ -438,6 +439,17 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+     }
+ 
+     private void doFill(final NoiseChunk noiseChunk, final ChunkAccess chunk) {
++        // Swift start - FastNoise direct fill for chunks that are still all air (zfastnoise-fill)
++        if (SwiftFastNoise.SWIFT_FAST_NOISE_FILL
++            && this.settings.value().defaultBlock() != AIR
++            && !SharedConstants.DEBUG_AQUIFERS
++            && !chunk.isUpgrading()
++            && SwiftFastNoise.isAllAir(chunk)
++            && !SwiftFastNoise.hasPresetValues(chunk)
++            && SwiftFastNoise.fill(noiseChunk, chunk, this.settings.value().defaultBlock(), this.settings.value().noiseRouter().finalDensity())) {
++            return;
++        }
++        // Swift end - FastNoise direct fill
+         Heightmap oceanFloor = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
+         Heightmap worldSurface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+         Aquifer aquifer = noiseChunk.aquifer();
+@@ -494,6 +506,16 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+         return state;
+     }
+ 
++    // Swift start - runs the fill-from-noise step (doFill) alone, so a game test can compare it (port-k)
++    /** Runs {@link #doFill} for {@code chunk} with a NoiseChunk built for {@code randomState}. Game tests only. */
++    public void swift$fillNoiseForTest(final ChunkAccess chunk, final RandomState randomState, final StructureManager structureManager) {
++        NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
++        try (NoiseChunk noiseChunk = this.createNoiseChunk(chunk, structureManager, Blender.empty(), randomState, noiseSettings)) {
++            this.doFill(noiseChunk, chunk);
++        }
++    }
++    // Swift end - game test hook
++
+     @Override
+     public int getGenDepth() {
+         return this.settings.value().noiseSettings().height();

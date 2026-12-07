@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:39:55 +0100
+Subject: [PATCH] Swift: one density-volume index per block for every prefill
+ density getter (swift.sharedDensityIndex)
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 85861c08f5c30718214098297519d518713edace..ec10bb468bc928c59048f0505658cb5433dc641a 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -39,6 +39,19 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     private @Nullable DensityBuffer preliminarySurfaceBuffer;
+     private final Map<ResourceKey<NormalNoise>, DoubleSupplier> noiseSamplers2d = new IdentityHashMap<>();
+     private final Map<ResourceKey<NormalNoise>, DoubleSupplier> noiseSamplers3d = new IdentityHashMap<>();
++    // Swift start - one density index per block (patch 0259)
++    /** {@code swift.sharedDensityIndex} - every prefill density getter of this context shares one cached
++     * {@code expectedVolume.indexOfBlock} answer for the block being evaluated. Default on: the index is a pure function
++     * of the volume (fixed for the lifetime of the context) and the three block coordinates, so the answer cannot differ. */
++    public static volatile boolean SWIFT_SHARED_DENSITY_INDEX = Boolean.parseBoolean(System.getProperty("swift.sharedDensityIndex", "true")); // not final: tests compare both paths
++    public static long swiftDensityIndexHits; // test counter: prefill getter calls that reused the cached index
++    public static volatile boolean swiftCountDensityIndexHits; // tests only: off in production, so chunk workers never share a counter
++    private int swift$indexX;
++    private int swift$indexY;
++    private int swift$indexZ;
++    private int swift$index;
++    private boolean swift$indexValid;
++    // Swift end - one density index per block (0259)
+     private long lastUpdateXZ = -9223372036854775807L;
+     private int blockX;
+     private int blockZ;
+@@ -223,7 +236,11 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+             // Paper end - optimise chunk generation
+             sampler.sampleVolume(buffer, this.expectedVolume);
+             return () -> {
+-                int index = this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++                // Swift start - one density index per block (patch 0259)
++                int index = SWIFT_SHARED_DENSITY_INDEX
++                    ? this.swift$indexOfCurrentBlock()
++                    : this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++                // Swift end - one density index per block (0259)
+                 return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
+             };
+         } else {
+@@ -231,6 +248,46 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         }
+     }
+ 
++    // Swift start - one density index per block (patch 0259)
++    /**
++     * The prefill getters'
++     * {@code expectedVolume.indexOfBlock(blockX, blockY, blockZ)}, computed once per block for every getter that asks
++     * about it in one material pass. The volume is a final field of this context and the coordinates are the three
++     * ints a context is driven by, so the cached answer is the same index the volume would compute. The cache is
++     * per context (one chunk, one thread): no synchronisation.
++     */
++    private int swift$indexOfCurrentBlock() {
++        final int blockX = this.blockX;
++        final int blockY = this.blockY;
++        final int blockZ = this.blockZ;
++        if (this.swift$indexValid && blockX == this.swift$indexX && blockY == this.swift$indexY && blockZ == this.swift$indexZ) {
++            if (swiftCountDensityIndexHits) {
++                swiftDensityIndexHits++;
++            }
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                // verify: the volume decides; the cache may only ever answer what it computes
++                final int fresh = this.expectedVolume.indexOfBlock(blockX, blockY, blockZ);
++                io.papermc.paper.swift.SwiftVerify.checked();
++                if (fresh != this.swift$index) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("sharedDensityIndex",
++                        "at " + blockX + "," + blockY + "," + blockZ + ": cached " + this.swift$index + ", volume " + fresh);
++                    this.swift$index = fresh;
++                }
++                return fresh;
++            }
++            return this.swift$index;
++        }
++
++        final int index = this.expectedVolume.indexOfBlock(blockX, blockY, blockZ);
++        this.swift$indexX = blockX;
++        this.swift$indexY = blockY;
++        this.swift$indexZ = blockZ;
++        this.swift$index = index;
++        this.swift$indexValid = true;
++        return index;
++    }
++    // Swift end - one density index per block (0259)
++
+     public @Nullable Set<Holder<Biome>> possibleBiomes() {
+         return this.possibleBiomes;
+     }

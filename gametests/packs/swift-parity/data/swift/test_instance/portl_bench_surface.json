@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:portl_bench_surface",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 600,
+  "setup_ticks": 0,
+  "required": false
+}

@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:17 +0100
+Subject: [PATCH] Swift: native noise perlin volume fill (DivineMC dv0063,
+ C2ME)
+
+
+diff --git a/net/minecraft/world/level/levelgen/synth/PerlinNoise.java b/net/minecraft/world/level/levelgen/synth/PerlinNoise.java
+index 12be06b795343d0f61cd908dd3f62fab70592a81..d95cc81ffd4554e8cd9b739023eccc29e3e48163 100644
+--- a/net/minecraft/world/level/levelgen/synth/PerlinNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/PerlinNoise.java
+@@ -155,6 +155,18 @@ public class PerlinNoise extends GradientNoise implements ca.spottedleaf.moonris
+     @Override
+     public void addToVolume(final DensityBuffer buffer, final DensityVolume volume,
+                             final double xzScale, final double yScale, final float amplitude) {
++        // Swift start - native noise maths (DivineMC dv0063, C2ME) - the same arithmetic in C, per element
++        if (io.papermc.paper.swift.worldgen.SwiftNativeNoise.enabled()
++            && io.papermc.paper.swift.worldgen.SwiftNativeNoise.fits(volume.sizeX(), volume.sizeY(), volume.sizeZ())
++            && io.papermc.paper.swift.worldgen.SwiftNativeNoise.noisePerlinBaseArea(
++                this.swift$permSegment(), this.offsetX, this.offsetY, this.offsetZ, buffer.swift$heapSegment(),
++                volume.sizeX(), volume.sizeY(), volume.sizeZ(),
++                volume.minBlockX(), volume.minBlockY(), volume.minBlockZ(),
++                volume.stepBlockX(), volume.stepBlockY(), volume.stepBlockZ(),
++                xzScale, yScale, amplitude, USE_FMA)) {
++            return;
++        }
++        // Swift end - native noise maths
+         final float[] vanillaNoise;
+         if (DEBUG_NOISE) {
+             final float[] cpy = buffer.values.clone();

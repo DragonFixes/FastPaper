@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:18 +0100
+Subject: [PATCH] Swift: native noise biome corner choice (DivineMC dv0063,
+ C2ME)
+
+
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index 8a87772350d87d6341a3c44ed87135f672b4fdd7..a52365dd59a8f45c43e6c81b922cefef8324988b 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -86,6 +86,18 @@ public class BiomeManager {
+         return biome;
+     }
+     private Holder<Biome> getBiome(final net.minecraft.world.level.chunk.@org.jspecify.annotations.Nullable LevelChunk chunk, final int xMinus2, final int yMinus2, final int zMinus2) {
++        // Swift start - native noise maths (DivineMC dv0063, C2ME) - the same eight-corner choice in C
++        if (io.papermc.paper.swift.worldgen.SwiftNativeNoise.enabled()) {
++            final int swift$mask = io.papermc.paper.swift.worldgen.SwiftNativeNoise.biomeAccessSample(this.biomeZoomSeed, xMinus2 + 2, yMinus2 + 2, zMinus2 + 2);
++            final int swift$x = (xMinus2 >> 2) + ((swift$mask & 4) != 0 ? 1 : 0);
++            final int swift$y = (yMinus2 >> 2) + ((swift$mask & 2) != 0 ? 1 : 0);
++            final int swift$z = (zMinus2 >> 2) + ((swift$mask & 1) != 0 ? 1 : 0);
++            if (chunk != null && chunk.locX == swift$x >> 2 && chunk.locZ == swift$z >> 2) {
++                return chunk.getNoiseBiome(swift$x, swift$y, swift$z);
++            }
++            return this.noiseBiomeSource.getNoiseBiome(swift$x, swift$y, swift$z);
++        }
++        // Swift end - native noise maths
+         // Leaf start - Carpet-Fixes - Optimized getBiome method
+         int x = xMinus2 >> 2; // BlockPos to BiomePos
+         int y = yMinus2 >> 2;

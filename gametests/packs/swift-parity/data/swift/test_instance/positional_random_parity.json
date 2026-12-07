@@ -1,0 +1,1 @@
+{ "type": "minecraft:function", "function": "swift:positional_random_parity", "environment": "swift:default", "structure": "swift:platform", "max_ticks": 2000, "setup_ticks": 0, "required": true }
