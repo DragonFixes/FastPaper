@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:level_array_follows_map",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 20,
+  "setup_ticks": 0,
+  "required": true
+}

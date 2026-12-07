@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:tracker_visibility_parity",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 160,
+  "setup_ticks": 0,
+  "required": true
+}

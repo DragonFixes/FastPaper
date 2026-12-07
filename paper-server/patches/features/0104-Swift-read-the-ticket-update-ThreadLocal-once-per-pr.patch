@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 02:36:32 +0100
+Subject: [PATCH] Swift: read the ticket update ThreadLocal once per
+ processTicketUpdates call
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 53d592179f4e48f68dd1d6798b393fd101382c5a..03ce537fecb7a387c7b268722458849bb7630b48 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1220,7 +1220,10 @@ public final class ChunkHolderManager {
+     public void processUnloads() {
+         TickThread.ensureTickThread("Cannot unload chunks off-main");
+ 
+-        if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
++        // Swift start - ticket update thread local: one read for this whole call
++        final Boolean blockedBefore = BLOCK_TICKET_UPDATES.get();
++        // Swift end - ticket update thread local
++        if (blockedBefore == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot unload chunks recursively");
+         }
+         final int sectionShift = this.unloadQueue.coordinateShift; // sectionShift <= lock shift
+@@ -1329,7 +1332,15 @@ public final class ChunkHolderManager {
+             // stage 2: invoke expensive unload logic, designed to run without locks thanks to stage 1
+             final List<NewChunkHolder> stage3 = new ArrayList<>(stage2.size());
+ 
+-            final Boolean before = this.blockTicketUpdates();
++            // Swift start - ticket update thread local: the guard above proved this thread is not blocked,
++            // so blockTicketUpdates() would return FALSE - reuse that instead of reading the ThreadLocal again
++            final Boolean before = Boolean.FALSE;
++            if (TICKET_UPDATE_THREAD_LOCAL) {
++                this.blockTicketUpdatesKnownUnblocked();
++            } else {
++                this.blockTicketUpdates();
++            }
++            // Swift end - ticket update thread local
+             try {
+                 for (int i = 0, len = stage2.size(); i < len; ++i) {
+                     final NewChunkHolder.UnloadState state = stage2.get(i);
+@@ -1498,6 +1509,21 @@ public final class ChunkHolderManager {
+         return Boolean.FALSE;
+     });
+ 
++    // Swift start - ticket update thread local ({@code swift.ticketUpdateThreadLocal}, patch 0200)
++    /** Switch for reading {@link #BLOCK_TICKET_UPDATES} once per call instead of twice; see changes.md 0200. */
++    public static volatile boolean TICKET_UPDATE_THREAD_LOCAL = Boolean.parseBoolean(System.getProperty("swift.ticketUpdateThreadLocal", "true"));
++
++    /**
++     * {@code blockTicketUpdates()} without the read: sets the flag and returns nothing. Only for a caller that has
++     * already read {@code BLOCK_TICKET_UPDATES} on this thread in the same call and rejected {@code TRUE} - the value
++     * {@code blockTicketUpdates()} would hand back is then known to be {@code FALSE}, and the ThreadLocal cannot have
++     * changed in between (only this thread writes it, and nothing in between writes it).
++     */
++    private void blockTicketUpdatesKnownUnblocked() {
++        BLOCK_TICKET_UPDATES.set(Boolean.TRUE);
++    }
++    // Swift end - ticket update thread local
++
+     public Boolean blockTicketUpdates() {
+         final Boolean ret = BLOCK_TICKET_UPDATES.get();
+         BLOCK_TICKET_UPDATES.set(Boolean.TRUE);
+@@ -1509,9 +1535,21 @@ public final class ChunkHolderManager {
+     }
+ 
+     public boolean processTicketUpdates() {
+-        if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
++        // Swift start - ticket update thread local: one read for this whole call, reused for the block/unblock pair below
++        final Boolean blockedBefore = BLOCK_TICKET_UPDATES.get();
++        if (blockedBefore == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
++        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++            // verify mode: the value read above is still this thread's value at the point the second read would happen
++            if (BLOCK_TICKET_UPDATES.get() == blockedBefore) {
++                io.papermc.paper.swift.SwiftVerify.checked();
++            } else {
++                io.papermc.paper.swift.SwiftVerify.mismatch("swift.ticketUpdateThreadLocal",
++                    "block-ticket-updates flag changed inside processTicketUpdates: " + blockedBefore);
++            }
++        }
++        // Swift end - ticket update thread local
+         final boolean isTickThread = TickThread.isTickThread();
+ 
+         if (!PlatformHooks.get().allowAsyncTicketUpdates() && !isTickThread) {
+@@ -1524,7 +1562,13 @@ public final class ChunkHolderManager {
+             final List<ChunkProgressionTask> scheduledTasks = new ArrayList<>();
+             final List<NewChunkHolder> changedFullStatus = new ArrayList<>();
+ 
+-            this.blockTicketUpdates();
++            // Swift start - ticket update thread local
++            if (TICKET_UPDATE_THREAD_LOCAL) {
++                this.blockTicketUpdatesKnownUnblocked();
++            } else {
++                this.blockTicketUpdates();
++            }
++            // Swift end - ticket update thread local
+             try {
+                 ret |= this.ticketLevelPropagator.performUpdates(
+                     this.ticketLockArea, this.taskScheduler.schedulingLockArea,

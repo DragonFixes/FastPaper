@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 02:36:32 +0100
+Subject: [PATCH] Swift: per-tick level loops walk an array snapshot of the
+ level map
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index d1e48e99c8e8047f4da7c5f08a3c03ea33663e05..58bd6814e8b2d88d67326cc40943a762e5d06193 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -234,6 +234,17 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+     private int port = -1;
+     private final LayeredRegistryAccess<RegistryLayer> registries;
+     private Map<ResourceKey<Level>, ServerLevel> levels = Maps.newLinkedHashMap();
++    // Swift start - level array iteration ({@code swift.levelArrayIteration}, patch 0199)
++    /** Switch for {@link #swiftLevels()}; see changes.md 0199. */
++    public static volatile boolean LEVEL_ARRAY_ITERATION = Boolean.parseBoolean(System.getProperty("swift.levelArrayIteration", "true"));
++    /**
++     * {@link #levels} in the map's iteration order, rebuilt whenever the map is replaced by {@code addLevel} /
++     * {@code removeLevel} (the only two places that write {@code levels}). The per-tick loops walk this array instead of
++     * the unmodifiable view's iterator, which allocates an iterator object for every level on every call (the view
++     * iterator was 0.16 ms per tick). Same levels, same order - the array is built from the same map.
++     */
++    private volatile ServerLevel[] levelArray = new ServerLevel[0];
++    // Swift end
+     private PlayerList playerList;
+     private volatile boolean running = true;
+     public volatile boolean hasStarted = false; // Paper
+@@ -487,7 +498,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         // give all worlds a fair chance at by targeting them all.
+         // if we execute too many tasks, that's fine - we have logic to correctly handle overuse of allocated time.
+         boolean executed = false;
+-        for (final ServerLevel world : this.getAllLevels()) {
++        // Swift start - level array iteration
++        final ServerLevel[] swiftLevels = this.swiftLevels();
++        for (int swiftIndex = 0; swiftIndex < swiftLevels.length; swiftIndex++) {
++            final ServerLevel world = swiftLevels[swiftIndex];
++            // Swift end - level array iteration
+             long currTime = System.nanoTime();
+             if (currTime - ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)world).moonrise$getLastMidTickFailure() <= TASK_EXECUTION_FAILURE_BACKOFF) {
+                 continue;
+@@ -1240,7 +1255,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         }
+         profiler.popPush("moonrise:run_all_chunk");
+         // Paper start - rewrite chunk system
+-        for (final ServerLevel world : this.getAllLevels()) {
++        // Swift start - level array iteration
++        final ServerLevel[] swiftLevels = this.swiftLevels();
++        for (int swiftIndex = 0; swiftIndex < swiftLevels.length; swiftIndex++) {
++            final ServerLevel world = swiftLevels[swiftIndex];
++            // Swift end - level array iteration
+             profiler.push(world.toString() + " " + world.dimension().identifier()); // keep same formatting from regular tick, see tickChildren
+ 
+             // note: legacy tasks may expect a distance manager update
+@@ -1879,7 +1898,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         this.updateEffectiveRespawnData();
+ 
+         this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
+-        for (ServerLevel level : this.getAllLevels()) {
++        // Swift start - level array iteration
++        final ServerLevel[] swiftLevels = this.swiftLevels();
++        for (int swiftIndex = 0; swiftIndex < swiftLevels.length; swiftIndex++) {
++            final ServerLevel level = swiftLevels[swiftIndex];
++            // Swift end - level array iteration
+             level.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
+             level.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
+             level.hasRidableMoveEvent = org.purpurmc.purpur.event.entity.RidableMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Purpur - Ridables
+@@ -1993,6 +2016,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.put(level.dimension(), level);
+         this.levels = Collections.unmodifiableMap(newLevels);
++        this.levelArray = this.levels.values().toArray(new ServerLevel[0]); // Swift - level array iteration
+     }
+ 
+     public void removeLevel(ServerLevel level) {
+@@ -2000,9 +2024,48 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         Map<ResourceKey<Level>, ServerLevel> newLevels = Maps.newLinkedHashMap(oldLevels);
+         newLevels.remove(level.dimension());
+         this.levels = Collections.unmodifiableMap(newLevels);
++        this.levelArray = this.levels.values().toArray(new ServerLevel[0]); // Swift - level array iteration
+     }
+     // CraftBukkit end
+ 
++    // Swift start - level array iteration
++    /**
++     * The levels in map order for the per-tick loops ({@code runAllTasksAtTickStart}, {@code tickChildren},
++     * {@code tickMidTickTasks}). With the switch on this is the snapshot maintained by {@code addLevel} /
++     * {@code removeLevel}; with it off the same sequence is materialised from {@code getAllLevels()} so the loop bodies
++     * stay one path. Same elements, same order either way.
++     */
++    private ServerLevel[] swiftLevels() {
++        if (!LEVEL_ARRAY_ITERATION) {
++            return this.levels.values().toArray(new ServerLevel[this.levels.size()]);
++        }
++        final ServerLevel[] ret = this.levelArray;
++        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++            // verify mode: the snapshot must be exactly getAllLevels(), in order
++            final java.util.Iterator<ServerLevel> iterator = this.getAllLevels().iterator();
++            int index = 0;
++            boolean same = ret.length == this.levels.size();
++            while (same && iterator.hasNext()) {
++                same = index < ret.length && ret[index] == iterator.next();
++                index++;
++            }
++            if (same && index == ret.length) {
++                io.papermc.paper.swift.SwiftVerify.checked();
++            } else {
++                io.papermc.paper.swift.SwiftVerify.mismatch("swift.levelArrayIteration",
++                    "snapshot " + java.util.Arrays.toString(ret) + " != levels " + java.util.Arrays.toString(
++                        this.levels.values().toArray(new ServerLevel[0])));
++            }
++        }
++        return ret;
++    }
++
++    /** The array the per-tick loops walk (empty until the first world is added); for tests. */
++    public ServerLevel[] swiftLevelArray() {
++        return this.levelArray;
++    }
++    // Swift end - level array iteration
++
+     public Set<ResourceKey<Level>> levelKeys() {
+         return this.levels.keySet();
+     }

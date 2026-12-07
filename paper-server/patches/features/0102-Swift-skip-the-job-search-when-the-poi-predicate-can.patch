@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 23:28:02 +0100
+Subject: [PATCH] Swift: skip the job search when the poi predicate can never
+ match (DivineMC dv0073)
+
+
+diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+index 94dd96eb0139b7687ee8dee90bda61bd8a9b900a..132f3753b80432168ff4617777c834868ab7e4e9 100644
+--- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
++++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
+@@ -26,6 +26,9 @@ import org.jspecify.annotations.Nullable;
+ 
+ public class AcquirePoi {
+     public static final int SCAN_RANGE = 48;
++    // Swift start - skip the job search for a profession whose poi predicate never matches (dv0073)
++    public static boolean SWIFT_NITWIT_JOB_SEARCH = Boolean.parseBoolean(System.getProperty("swift.nitwitJobSearch", "true"));
++    // Swift end - skip the job search for a profession whose poi predicate never matches (dv0073)
+ 
+     public static BehaviorControl<PathfinderMob> create(
+         final Predicate<Holder<PoiType>> poiType,
+@@ -80,6 +83,16 @@ public class AcquirePoi {
+ 
+                         nextScheduledStart.setValue(timestamp + 20L + random.nextInt(20));
+                         if (level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.enabled() && body.getNavigation().isStuck()) nextScheduledStart.add(level.paperConfig().entities.behavior.stuckEntityPoiRetryDelay.intValue()); // Paper - Next stuck check delay config
++                        // Swift start - skip the job search for a profession whose poi predicate never matches (dv0073)
++                        // PoiType.NONE is the constant predicate `poiType -> false`, and VillagerProfession hands that exact
++                        // instance to a nitwit as its acquirable job site. Nothing can match, so poiPositions stays empty,
++                        // findPathToPois returns null and the method falls through to the same `return true`; only the POI
++                        // section loading and the (empty, per-brain) cache prune are skipped. The schedule above and its
++                        // draw from the level random already happened.
++                        if (SWIFT_NITWIT_JOB_SEARCH && poiType == PoiType.NONE) {
++                            return true;
++                        }
++                        // Swift end - skip the job search for a profession whose poi predicate never matches (dv0073)
+                         PoiManager poiManager = level.getPoiManager();
+                         batchCache.long2ObjectEntrySet().removeIf(entry -> !entry.getValue().isStillValid(timestamp));
+                         Predicate<BlockPos> cacheTest = pos -> {

@@ -138,6 +138,12 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("portm_bench_noise"), SwiftPortTestsM::benchNoise);
         register.accept(key("portm_parity_noise"), SwiftPortTestsM::parityNoise);
         register.accept(key("portm_parity_chunks"), SwiftPortTestsM::parityChunks);
+        register.accept(key("level_array_follows_map"), SwiftLevelArrayTests::snapshotFollowsTheLevelMap);
+        register.accept(key("ticket_update_blocked_guard"), SwiftTicketUpdateTests::blockedTicketUpdatesStillThrow);
+        register.accept(key("in_wall_section_boundary"), SwiftInWallTests::eyeOnSectionBoundary);
+        register.accept(key("in_wall_damage"), SwiftInWallTests::suffocationTakesDamage);
+        register.accept(key("tracker_visibility_parity"), SwiftTrackerVisibilityTests::parity);
+        register.accept(key("entity_write_skip_parity"), SwiftEntityWriteTests::entityWriteSkipParity);
     }
 
     // Hopper above a chest pulls a dropped item and pushes it down. Guards hopper / item-entity optimisations.

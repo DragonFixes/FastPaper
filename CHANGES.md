@@ -920,6 +920,33 @@ post-processing offset), `aquifer_anchor_cache_parity`, `beard_cull_parity`, `cl
 `ore_sphere_tables_parity`, `positional_random_parity`, `shared_density_index_parity`, plus the `portk/portl/portm`
 and `masked` benchmarks; unit tests `LinearPaletteTestSuite` and `FlatSurfaceRulesTestSuite`.
 
+### 0101-0107 and the async heartbeat: smaller exact main-thread changes
+
+Each one answers exactly what the code it replaces answers; Swift has no server measurement for them yet
+(the figures are the spark-profile cost of the work removed, on a ~900-mob server).
+
+| FastPaper | Swift | What | Switch (`-D`) |
+|---|---|---|---|
+| 0101 | 0148 | `randomTeleport` (chorus fruit, endermen) reads the target column's chunk once instead of per block (DivineMC dv0024) | `swift.teleportChunkLookup` |
+| 0102 | 0152 | The job-site POI search is skipped when its predicate can never match (DivineMC dv0073) | `swift.nitwitJobSearch` |
+| 0103 | 0248 | The three per-tick level loops walk a `ServerLevel[]` rebuilt in `addLevel`/`removeLevel` instead of a new iterator (0.16 ms/tick profiled) | `swift.levelArrayIteration` |
+| 0104 | 0249 | `processTicketUpdates` reads its ThreadLocal once per call (0.04 ms/tick profiled) | `swift.ticketUpdateThreadLocal` |
+| 0105 | 0250 | `isInWall` answers false at once when every section its eye box touches is loaded and all air; unloaded chunks take the original path, loads included | `swift.inWallAirSkip` |
+| 0106 | 0258 | The tracker reads the entity's `visibleByDefault` while the player has no hide/show override, instead of building the entity's Bukkit wrapper (0.04 ms/tick profiled) | `swift.trackerVisibilityFast` |
+| 0107 | 0261 | A shared-flag write whose bit already has the value is skipped (`SynchedEntityData#set` ignored it anyway) | `swift.skipUnchangedEntityWrites` |
+| plain source | ps01 | The async scheduler only wakes its management thread when an async task can be due: it tracks the earliest pending tick and a changed flag set after every add or cancel (0.21 ms/tick profiled, mostly `unpark`) | `swift.asyncHeartbeatSkip` |
+
+FastPaper adaptations: 0106 compares against SparklyPaper's `canSeeChunkMapUpdatePlayer` (Leaf), and
+`CraftPlayer#swift$hasVisibilityOverrides` reads its inverted-visibility map. Swift's 0261 also skips the
+frozen-tick decrement; Leaf's "Only update frozen ticks if changed" does that already, so only the shared-flag
+half is in 0107. ps01 keeps Leaf's async executor and includes Swift's `lab/heartbeat-verify` fix (verify mode
+only checks a dropped heartbeat from a run submitted after it).
+
+**Tests:** `level_array_follows_map`, `ticket_update_blocked_guard`, `in_wall_section_boundary`, `in_wall_damage`,
+`tracker_visibility_parity`, `entity_write_skip_parity` (GameTests), `SwiftSchedulerTestSuite` (unit, both switch
+positions, records the tick every task ran on). 0101 and 0102 have no ported test: Swift's live in its large
+`SwiftPortTests*` files next to tests for Leaf ports FastPaper does not carry in that form.
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
