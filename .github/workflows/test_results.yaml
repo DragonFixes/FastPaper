@@ -14,7 +14,7 @@ jobs:
   test-results:
     name: Test Results
     if: github.event.workflow_run.conclusion != 'skipped'
-    runs-on: namespace-profile-linux-small
+    runs-on: ubuntu-latest
     steps:
       - uses: papermc/ci/publish-test-results@main
         with:

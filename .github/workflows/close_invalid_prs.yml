@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   run:
+    # Needs PaperMC's runners; skipped on forks.
     if: |
+      github.repository == 'PaperMC/Paper' &&
       github.repository != github.event.pull_request.head.repo.full_name &&
       (
         github.head_ref == 'main' ||

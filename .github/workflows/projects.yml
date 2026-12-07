@@ -10,7 +10,8 @@ on:
 
 jobs:
   bugs:
-    if: "github.event_name == 'issues' && contains(github.event.*.labels.*.name, 'type: bug')"
+    # Needs PaperMC's runners, secrets and project board; skipped on forks.
+    if: "github.repository == 'PaperMC/Paper' && github.event_name == 'issues' && contains(github.event.*.labels.*.name, 'type: bug')"
     concurrency:
       group: update-bugs-project-${{ github.event.issue.number }}
       cancel-in-progress: true

@@ -15,6 +15,8 @@ permissions:
 
 jobs:
   publish:
+    # Needs PaperMC's runners, secrets and services; skipped on forks.
+    if: github.repository == 'PaperMC/Paper'
     runs-on: namespace-profile-linux-small
     steps:
       - name: Generate an Application repository access token

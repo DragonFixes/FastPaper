@@ -9,6 +9,8 @@ permissions: {}
 
 jobs:
   signal:
+    # Needs PaperMC's runners and services; skipped on forks.
+    if: github.repository == 'PaperMC/Paper'
     runs-on: namespace-profile-linux-small
     steps:
       - run: echo "A PR review was submitted"

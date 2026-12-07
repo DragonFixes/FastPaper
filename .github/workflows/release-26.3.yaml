@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   release:
-    # guard for manual dispatch
-    if: ${{ github.ref == 'refs/heads/main' }}
+    # guard for manual dispatch; needs PaperMC's runners, secrets and services, so skipped on forks
+    if: ${{ github.repository == 'PaperMC/Paper' && github.ref == 'refs/heads/main' }}
     runs-on: namespace-profile-linux-default
     timeout-minutes: 30
     #env:

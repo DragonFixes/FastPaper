@@ -5,6 +5,8 @@ on:
 
 jobs:
   detect-version:
+    # Needs PaperMC's runners and services; skipped on forks.
+    if: github.repository == 'PaperMC/Paper'
     runs-on: namespace-profile-linux-small
     timeout-minutes: 5
     permissions:
