@@ -48,6 +48,7 @@ exception to the "same gameplay" rule and is off by default (see its section).
 | 0069 | Villagers/piglins looking for a nearby player only visit the players their sensor saw | `swift.lookInteractTypeIndex` |
 | 0050+ | Brain sensors sort one packed array instead of two (same order) | `swift.sensorSortPacked` |
 | 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | off unless `fastpaper.asyncLocate=true` |
+| 0072 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -842,6 +843,50 @@ map item would need a placeholder that is filled in later.
 structure replies arrive after the command, not inside it, and match the main-thread replies word for word;
 `execute store ... run locate` still replies at once.
 
+## 0072: mod protocol support for Jade, AppleSkin and Xaero maps (Leaves via Leaf, off by default)
+
+A mod-support feature, not a performance change. Players with these client mods get their server-side features
+on FastPaper, with no server mod or plugin. Every protocol is off by default; nothing is sent to clients without
+the mod, and a protocol that is off announces no channels and ignores its payloads.
+
+Switches, under `network.protocol-support` in `config/leaf-global.yml` (applied by `/leaf reload`; clients
+learn the channels when they join, so players already online rejoin after a protocol is switched on):
+
+| Key | Default | What it does |
+|---|---|---|
+| `jade-protocol` | `false` | [Jade](https://github.com/Snownee/Jade) (protocol 9) tooltips get server data: container and furnace contents, brewing stand, beehive, campfire, jukebox, lectern, chiseled bookshelf, command block, comparator/sculk sensor power, hopper lock, trial spawner cooldown, mob growth/breeding timers, pet owner and armour, status effects, zombie villager conversion, next chicken/armadillo/sniffer drop |
+| `appleskin-protocol` | `false` | [AppleSkin](https://github.com/squeek502/AppleSkin) shows real saturation, exhaustion and the natural regeneration game rule |
+| `appleskin-protocol-sync-tick-interval` | `20` | Ticks between AppleSkin updates (values below 1 mean every tick) |
+| `asteorbar-protocol` | `false` | AsteorBar gets saturation and exhaustion (same framework, came with it) |
+| `xaero-map-protocol` | `false` | Xaero's Minimap and World Map get a server id on join, respawn and world change, so waypoints and maps stay per server |
+| `xaero-map-server-id` | random | The id sent to Xaero's maps; keep it fixed so clients keep their maps |
+
+Source: the Leaves protocol framework (`org.leavesmc.leaves.protocol`, [LeavesMC/Leaves](https://github.com/LeavesMC/Leaves),
+GPL-3.0-only, by violetc and contributors) as Leaf parked it for 26.3 under `leaf-archived-patches/work/26.3`
+([Winds-Studio/Leaf@dde98e91](https://github.com/Winds-Studio/Leaf/tree/dde98e91/leaf-archived-patches/work/26.3)).
+Leaf's own 26.3 builds do not ship it yet ([Winds-Studio/Leaf#925](https://github.com/Winds-Studio/Leaf/issues/925)).
+
+FastPaper adaptations:
+
+- Serverbound payloads, server ticks and player leave reach the Leaves manager through Leaf's existing protocol
+  core (`org.dreeam.leaf.protocol.Protocols`, which already serves Do a Barrel Roll), so payloads are handled on
+  the main thread and the packet codec needs no Leaves hook. Outgoing Leaves payloads are encoded to raw bytes
+  before sending. Patch 0072 adds only three hooks: the `minecraft:register` channel list, player join (channel
+  announcement) and Xaero's world id in `PlayerList.sendLevelInfo`.
+- Handlers of every protocol are registered and check their switch on each call (Leaf registered only the
+  protocols on at startup), which is what makes `/leaf reload` work. Player-leave cleanup always runs.
+- Jade's shearable-block walk follows Jade's own 26.3 loot model (one condition holder per pool and entry,
+  `HolderSet` terms and nested tables). Access transformers: `Armadillo.scuteTime`,
+  `Tadpole.getTicksLeftUntilAdult()`, `LootTable.pools`, `LootPool.entries`, `LootPool.condition`,
+  `CompositeEntryBase.children`, `LootPoolEntryContainer.condition`, `NestedLootTable.value`,
+  `CompositeLootItemCondition.terms`.
+- Jade data requests run on the main thread through the server's task queue instead of Leaves' internal plugin.
+
+Not included: Syncmatica (Leaf still has it as a TODO for 26.3) and ChatImage (Leaf dropped it in 1.21.8); their
+config keys stay but do nothing. "AppleCore" has no modern server protocol; AppleSkin is its current equivalent.
+
+**Code:** `org.leavesmc.leaves.protocol` (`core`, `jade`, `AppleSkinProtocol`, `AsteorBarProtocol`,
+`XaeroMapProtocol`). **Tests:** compile and checkstyle only; not yet tried with the client mods.
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
