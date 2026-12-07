@@ -28,86 +28,38 @@
     <line x1="150" y1="182" x2="290" y2="182" stroke-width="6" stroke-opacity="0.35"/>
   </g>
 
-  <!-- dragon mark (same artwork as logo.svg) -->
+  <!-- flame mark (same artwork as logo.svg) -->
   <svg x="296" y="40" width="240" height="240" viewBox="0 0 200 200">
     <defs>
-      <linearGradient id="hide" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#2a2a30"/>
-        <stop offset="1" stop-color="#0b0b0d"/>
+      <linearGradient id="flame-outer" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#b30d24"/>
+        <stop offset="0.6" stop-color="#e8262c"/>
+        <stop offset="1" stop-color="#ff5a2a"/>
       </linearGradient>
-      <linearGradient id="red" x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0" stop-color="#9e0b1c"/>
-        <stop offset="1" stop-color="#ff2e44"/>
+      <linearGradient id="flame-mid" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#ff5a1a"/>
+        <stop offset="1" stop-color="#ffa21f"/>
       </linearGradient>
-      <radialGradient id="iris" cx="0.4" cy="0.35" r="0.7">
-        <stop offset="0" stop-color="#ff4a5c"/>
-        <stop offset="1" stop-color="#a30a1d"/>
-      </radialGradient>
-      <!-- head silhouette: snout to the left, horns sweeping back, spiky mane to the right -->
-      <path id="horn-back" d="M96 80C100 46 132 18 176 12C152 30 136 54 128 84Z"/>
-      <path id="horn-front" d="M72 88C70 60 86 36 116 22C102 42 96 64 98 90Z"/>
-      <path id="head" d="M38 128C36 114 46 102 58 98C64 82 80 72 100 72Q116 60 130 40Q126 60 132 70Q150 56 168 50Q154 66 148 80Q168 80 186 86Q168 94 152 100Q172 108 188 124Q168 122 150 120Q166 136 176 158Q158 146 142 138Q150 158 150 182Q138 162 126 152Q124 172 116 192Q110 172 106 158Q98 172 86 180Q92 166 90 154C76 156 62 152 52 148C42 144 38 138 38 128Z"/>
+      <linearGradient id="flame-core" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#ffd24a"/>
+        <stop offset="1" stop-color="#fff4c4"/>
+      </linearGradient>
+      <path id="flame" d="M100 10C110 40 128 52 136 70C140 62 142 54 140 44C158 62 166 86 162 116C158 156 132 186 100 186C66 186 38 160 42 120C45 92 62 78 70 58C76 76 80 88 90 94C88 64 92 36 100 10Z"/>
     </defs>
 
     <!-- sticker outline: dark rim so the white edge reads on light backgrounds too -->
-    <g fill="#0b0b0d" stroke="#0b0b0d" stroke-width="15" stroke-linejoin="round">
-      <use href="#horn-back"/>
-      <use href="#horn-front"/>
-      <use href="#head"/>
-    </g>
-    <!-- white sticker outline -->
-    <g fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round">
-      <use href="#horn-back"/>
-      <use href="#horn-front"/>
-      <use href="#head"/>
-    </g>
+    <use href="#flame" fill="#0b0b0d" stroke="#0b0b0d" stroke-width="15" stroke-linejoin="round"/>
+    <use href="#flame" fill="#fff" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
 
-    <!-- horns: dark with a red inner stripe -->
-    <use href="#horn-back" fill="url(#hide)"/>
-    <path d="M104 78C108 52 132 30 164 20C146 36 134 56 124 82Z" fill="url(#red)"/>
-    <path d="M108 64C114 48 128 36 146 28" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-opacity="0.8"/>
-    <use href="#horn-front" fill="url(#hide)"/>
-    <path d="M78 86C78 64 90 44 108 30C100 48 94 66 94 88Z" fill="url(#red)"/>
-    <path d="M82 70C84 56 92 46 100 38" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-opacity="0.8"/>
+    <use href="#flame" fill="url(#flame-outer)"/>
+    <path d="M100 58C108 84 134 100 134 132C134 158 120 178 100 178C79 178 66 162 68 138C70 120 80 110 85 98C91 110 96 116 103 118C100 100 97 80 100 58Z" fill="url(#flame-mid)"/>
+    <path d="M100 110C109 127 121 136 121 153C121 167 112 176 100 176C88 176 79 167 79 154C79 141 92 131 100 110Z" fill="url(#flame-core)"/>
 
-    <!-- head -->
-    <use href="#head" fill="url(#hide)"/>
-
-    <!-- mane strands -->
-    <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85">
-      <path d="M130 90Q150 86 170 89"/>
-      <path d="M138 110Q158 112 174 121"/>
-      <path d="M136 128Q152 136 162 150"/>
-      <path d="M126 144Q136 156 140 172"/>
-      <path d="M112 152Q116 166 115 180"/>
-    </g>
-    <g fill="none" stroke="#45454d" stroke-width="2" stroke-linecap="round">
-      <path d="M118 76Q130 64 150 60"/>
-      <path d="M140 98Q160 100 176 106"/>
-    </g>
-
-    <!-- brow, forehead mark -->
-    <path d="M82 100L100 92L118 96" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M76 90L80 96L76 102L72 96Z" fill="#fff"/>
-
-    <!-- far eye peeking past the snout -->
-    <ellipse cx="54" cy="112" rx="5" ry="8" fill="#fff"/>
-    <ellipse cx="54.5" cy="112.5" rx="3.2" ry="6" fill="url(#iris)"/>
-
-    <!-- near eye -->
-    <ellipse cx="100" cy="114" rx="18" ry="15" fill="#fff"/>
-    <ellipse cx="100" cy="114.5" rx="15" ry="12.5" fill="url(#iris)"/>
-    <ellipse cx="102" cy="116" rx="6.5" ry="8" fill="#3d0109"/>
-    <circle cx="95" cy="108" r="4" fill="#fff"/>
-    <circle cx="106" cy="122" r="1.6" fill="#fff" fill-opacity="0.8"/>
-
-    <!-- snout: nostril and grin -->
-    <ellipse cx="47" cy="132" rx="3.5" ry="2.2" fill="#000"/>
-    <path d="M46 142C58 148 72 146 82 138" fill="none" stroke="#000" stroke-width="2.4" stroke-linecap="round"/>
-    <path d="M60 126C66 130 72 130 78 128" fill="none" stroke="#45454d" stroke-width="2" stroke-linecap="round"/>
+    <!-- highlight along the left edge -->
+    <path d="M60 104C54 118 54 134 60 148" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-opacity="0.55"/>
   </svg>
 
   <text x="548" y="168" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="96" font-weight="800" fill="#ffffff" letter-spacing="-2">Fast<tspan fill="url(#accent)">Paper</tspan></text>
-  <text x="552" y="222" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="28" font-weight="500" fill="#aab4c8">Same gameplay. Less work per tick.</text>
+  <text x="552" y="222" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="28" font-weight="500" fill="#aab4c8">Paper has gotten slow. We made it fast.</text>
   <text x="552" y="262" font-family="'Cascadia Code', Consolas, 'Courier New', monospace" font-size="20" fill="#6c7891">Minecraft 26.3  ·  Paper fork  ·  Java 25</text>
 </svg>
