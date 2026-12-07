@@ -36,7 +36,7 @@ final class Brand {
     /** Default of the {@code simd} setting: the server uses the Vector API. */
     static final String SIMD_DEFAULT = "true";
     /** Example given in the comment of the {@code jvm-args} setting. */
-    static final String JVM_ARGS_EXAMPLE = "-Dswift.asyncEntities=true";
+    static final String JVM_ARGS_EXAMPLE = "-Dswift.asyncEntities=false";
 
     static final String[] LOGO = {
         " _____         _   ____                       ",
@@ -54,7 +54,7 @@ final class Brand {
         "Stay on one build: set build=<number> in " + CONFIG_FILE + ".",
         "Add JVM flags with jvm-args= in " + CONFIG_FILE + ", or before -jar.",
         "Questions or a bug? The Discord is the fastest way to get help: " + DISCORD,
-        "Gameplay stays vanilla: FastPaper's patches are checked with real GameTests.",
+        "FastPaper's patches are checked against vanilla with real GameTests; CHANGES.md marks the few that differ.",
         "Prefer low GC pauses over throughput? Try flags=zgc in " + CONFIG_FILE + ".",
         "Turn on restart-on-crash=true to bring the server back after a crash.",
         "Star FastPaper on GitHub to follow new builds: " + GITHUB,
