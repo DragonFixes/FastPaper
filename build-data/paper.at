@@ -263,6 +263,7 @@ public net.minecraft.world.entity.animal.allay.Allay duplicateAllay()V
 public net.minecraft.world.entity.animal.allay.Allay duplicationCooldown
 public net.minecraft.world.entity.animal.allay.Allay jukeboxPos
 public net.minecraft.world.entity.animal.allay.Allay resetDuplicationCooldown()V
+public net.minecraft.world.entity.animal.armadillo.Armadillo scuteTime
 public net.minecraft.world.entity.animal.axolotl.Axolotl setVariant(Lnet/minecraft/world/entity/animal/axolotl/Axolotl$Variant;)V
 public net.minecraft.world.entity.animal.bee.Bee isRolling()Z
 public net.minecraft.world.entity.animal.bee.Bee numCropsGrownSincePollination
@@ -307,6 +308,7 @@ public net.minecraft.world.entity.animal.fox.Fox setSleeping(Z)V
 public net.minecraft.world.entity.animal.fox.Fox setVariant(Lnet/minecraft/world/entity/animal/fox/Fox$Variant;)V
 public net.minecraft.world.entity.animal.frog.Frog setVariant(Lnet/minecraft/core/Holder;)V
 public net.minecraft.world.entity.animal.frog.Tadpole age
+public net.minecraft.world.entity.animal.frog.Tadpole getTicksLeftUntilAdult()I
 public net.minecraft.world.entity.animal.goat.Goat DATA_HAS_LEFT_HORN
 public net.minecraft.world.entity.animal.goat.Goat DATA_HAS_RIGHT_HORN
 public net.minecraft.world.entity.animal.nautilus.AbstractNautilus inventory
@@ -703,6 +705,13 @@ public net.minecraft.world.level.saveddata.maps.MapItemSavedData decorations
 public net.minecraft.world.level.storage.PrimaryLevelData settings
 public net.minecraft.world.level.storage.SavedDataStorage cache
 public net.minecraft.world.level.storage.TagValueInput input
+public net.minecraft.world.level.storage.loot.LootPool condition
+public net.minecraft.world.level.storage.loot.LootPool entries
+public net.minecraft.world.level.storage.loot.LootTable pools
+public net.minecraft.world.level.storage.loot.entries.CompositeEntryBase children
+public net.minecraft.world.level.storage.loot.entries.LootPoolEntryContainer condition
+public net.minecraft.world.level.storage.loot.entries.NestedLootTable value
+public net.minecraft.world.level.storage.loot.predicates.CompositeLootItemCondition terms
 public net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt$Reference getProvider(Lnet/minecraft/world/level/storage/loot/LootContext;)Ljava/util/Optional;
 public net.minecraft.world.scores.criteria.ObjectiveCriteria CRITERIA_CACHE
 public net.minecraft.world.timeline.Timeline tracks

@@ -40,6 +40,7 @@ public final class Protocols {
     }
 
     public static void handle(ServerPlayer player, DiscardedPayload payload) {
+        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.handleDiscarded(player, payload); // Leaves - protocol core
         for (Protocol protocol : PROTOCOLS) {
             if (payload.type().id().getNamespace().equals(protocol.namespace())) {
                 var leafCustomPayload = decode(protocol, payload);
@@ -52,6 +53,7 @@ public final class Protocols {
     }
 
     public static void tickServer(MinecraftServer server) {
+        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.handleTick(server.getTickCount()); // Leaves - protocol core
         for (Protocol protocol : PROTOCOLS) {
             protocol.tickServer(server);
         }
@@ -64,6 +66,7 @@ public final class Protocols {
     }
 
     public static void disconnected(ServerPlayer conn) {
+        org.leavesmc.leaves.protocol.core.LeavesProtocolManager.handlePlayerLeave(conn); // Leaves - protocol core
         for (Protocol protocol : PROTOCOLS) {
             protocol.disconnected(conn);
         }

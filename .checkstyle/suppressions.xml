@@ -5,7 +5,7 @@
     <suppress checks="MissingJavadoc.*" files="src[\/]test[\/]java[^\/]*[\/].*"/>
     <!--
         Paper's style rules cover Paper-origin code only. Code carried over from other
-        projects (Pufferfish, Purpur, Leaf, Gale, Luminol, Lithium, Matter, the Imanity
+        projects (Pufferfish, Purpur, Leaf, Leaves, Gale, Luminol, Lithium, Matter, the Imanity
         anti-xray SDK) and the Swift/FastPaper packages keep their own style, which keeps
         merges from those upstreams clean.
     -->
@@ -13,6 +13,7 @@
     <suppress checks=".*" files="[\/]org[\/]purpurmc[\/]"/>
     <suppress checks=".*" files="[\/]org[\/]dreeam[\/]"/>
     <suppress checks=".*" files="[\/]org[\/]galemc[\/]"/>
+    <suppress checks=".*" files="[\/]org[\/]leavesmc[\/]"/>
     <suppress checks=".*" files="[\/]me[\/]earthme[\/]"/>
     <suppress checks=".*" files="[\/]me[\/]titaniumtown[\/]"/>
     <suppress checks=".*" files="[\/]net[\/]caffeinemc[\/]"/>

@@ -2,7 +2,7 @@
 +++ b/net/minecraft/world/level/storage/loot/LootTable.java
 @@ -52,6 +_,7 @@
      private final Optional<Identifier> randomSequence;
-     private final List<LootPool> pools;
+     public final List<LootPool> pools;
      private final Optional<Holder<LootItemFunction>> modifier;
 +    public org.bukkit.craftbukkit.CraftLootTable craftLootTable; // CraftBukkit
  
