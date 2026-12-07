@@ -9,10 +9,16 @@ public class TileEntitySnapshotCreation extends ConfigModule {
         return ConfigCategory.PERF.basePath();
     }
 
-    public static boolean enabled = true;
+    public static boolean enabled = false;
 
     @Override
     public void onLoaded() {
-        enabled = globalConfig.getBoolean(basePath() + ".create-snapshot-on-retrieving-blockstate", enabled);
+        enabled = globalConfig.getBoolean(basePath() + ".create-snapshot-on-retrieving-blockstate", enabled,
+            globalConfig.pickStringRegionBased("""
+                    false: an inventory's holder (e.g. a chest's getHolder()) is the live block state, not a copy,
+                    which saves building a snapshot of the block entity. Set true if a plugin expects a snapshot.""",
+                """
+                    false: 容器的持有者 (例如箱子的 getHolder()) 直接使用方块状态, 不创建快照.
+                    如有插件依赖快照, 请设为 true."""));
     }
 }

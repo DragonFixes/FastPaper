@@ -9,9 +9,9 @@ public class ReduceUselessPackets extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".reduce-packets";
     }
 
-    public static boolean reduceUselessEntityMovePackets = false;
-    public static boolean filterClientboundSetEntityMotionPacket = false;
-    public static boolean disableUselessParticles = false;
+    public static boolean reduceUselessEntityMovePackets = true;
+    public static boolean filterClientboundSetEntityMotionPacket = true;
+    public static boolean disableUselessParticles = true;
 
     @Override
     public void onLoaded() {

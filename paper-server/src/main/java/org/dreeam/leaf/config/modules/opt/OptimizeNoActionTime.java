@@ -10,7 +10,7 @@ public class OptimizeNoActionTime extends ConfigModule {
     }
 
     @Experimental
-    public static boolean disableLightCheck = false;
+    public static boolean disableLightCheck = true;
 
     @Override
     public void onLoaded() {

@@ -9,7 +9,7 @@ public class SkipInactiveEntityForExecute extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".datapack";
     }
 
-    public static boolean skipInactiveEntityForExecute = false;
+    public static boolean skipInactiveEntityForExecute = true;
 
     @Override
     public void onLoaded() {

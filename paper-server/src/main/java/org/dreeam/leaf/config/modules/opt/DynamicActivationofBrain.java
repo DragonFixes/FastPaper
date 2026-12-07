@@ -18,7 +18,7 @@ public class DynamicActivationofBrain extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".dab";
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
     public static double startDistance = 12.0;
     public static double startDistanceSquared;
     public static int maximumActivationPrio = 20;
