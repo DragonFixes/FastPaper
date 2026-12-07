@@ -59,6 +59,8 @@ public class MaterialReroutingTest {
                 // Paper start - types that cannot be translated to ItemType/BlockType
                 .filter(entry -> !entry.getName().equals("com/destroystokyo/paper/MaterialSetTag.class"))
                 // Paper end - types that cannot be translated to ItemType/BlockType
+                // Leaf - the anti-xray SDK is a callback interface that the server calls and a plugin implements, so plugin calls never need rerouting
+                .filter(entry -> !entry.getName().startsWith("dev/imanity/antixray/sdk/"))
                 .map(entry -> {
                     try {
                         return MaterialReroutingTest.jarFile.getInputStream(entry);
