@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:07:24 +0100
+Subject: [PATCH] Swift: nearby-player list memo for mob type map
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 3dffc5da5c80d3e29b30357b1678631851a156f2..12a7adab0e27a492bb3be3bf078579431658bae5 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -239,13 +239,28 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+ 
+     // Paper start - Optional per player mob spawns
+     public void updatePlayerMobTypeMap(final Entity entity) {
++        // Swift start - reuse the nearby-player list for entities in the same chunk (swift.mobTypeMapChunkMemo)
++        this.updatePlayerMobTypeMap(entity, null);
++        // Swift end - reuse the nearby-player list for entities in the same chunk
++    }
++
++    // Swift start - reuse the nearby-player list for entities in the same chunk
++    /**
++     * Swift 0200 - {@code memo} remembers the last chunk's player list for one {@code createState} call;
++     * {@code null} asks {@code NearbyPlayers} every time, exactly as before.
++     */
++    public void updatePlayerMobTypeMap(final Entity entity, final io.papermc.paper.swift.spawn.@org.jspecify.annotations.Nullable MobTypeMapMemo memo) {
++        // Swift end - reuse the nearby-player list for entities in the same chunk
+         if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) {
+             return;
+         }
+ 
+         final int index = entity.getType().getCategory().ordinal();
+-        final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
+-            this.level.moonrise$getNearbyPlayers().getPlayers(entity.chunkPosition(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        // Swift start - reuse the nearby-player list for entities in the same chunk
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange = memo != null
++            ? memo.players(this.level, entity.chunkPosition())
++            : this.level.moonrise$getNearbyPlayers().getPlayers(entity.chunkPosition(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        // Swift end - reuse the nearby-player list for entities in the same chunk
+         if (inRange == null) {
+             return;
+         }
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 8e689e2cac99c2c3e1d3d32692374d46bf080f50..48c4367fffda6432ff785cfaae3c4a74c67e651d 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -84,6 +84,11 @@ public final class NaturalSpawner {
+         Iterable<Entity> entities = level.getAllEntities();
+         PotentialCalculator spawnPotential = new PotentialCalculator();
+         Object2IntOpenHashMap<MobCategory> mobCounts = new Object2IntOpenHashMap<>();
++        // Swift start - reuse the nearby-player list for entities in the same chunk (swift.mobTypeMapChunkMemo):
++        // a per-call memo, created and dropped here, so it never crosses ticks, threads or levels
++        final io.papermc.paper.swift.spawn.MobTypeMapMemo mobTypeMapMemo =
++            countMobs && io.papermc.paper.swift.spawn.MobTypeMapMemo.enabled ? new io.papermc.paper.swift.spawn.MobTypeMapMemo() : null;
++        // Swift end - reuse the nearby-player list for entities in the same chunk
+ 
+         for (Entity entity : entities) {
+             if (!(entity instanceof Mob mob && (mob.isPersistenceRequired() || mob.requiresCustomPersistence()))) {
+@@ -110,7 +115,7 @@ public final class NaturalSpawner {
+                         mobCounts.addTo(category, 1);
+                         // Paper start - Optional per player mob spawns
+                         if (countMobs) {
+-                            ((ServerLevel) chunk.getLevel()).getChunkSource().chunkMap.updatePlayerMobTypeMap(entity);
++                            ((ServerLevel) chunk.getLevel()).getChunkSource().chunkMap.updatePlayerMobTypeMap(entity, mobTypeMapMemo); // Swift - reuse the nearby-player list for entities in the same chunk
+                         }
+                         // Paper end - Optional per player mob spawns
+                     });

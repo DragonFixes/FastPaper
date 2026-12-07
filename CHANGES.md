@@ -920,7 +920,7 @@ post-processing offset), `aquifer_anchor_cache_parity`, `beard_cull_parity`, `cl
 `ore_sphere_tables_parity`, `positional_random_parity`, `shared_density_index_parity`, plus the `portk/portl/portm`
 and `masked` benchmarks; unit tests `LinearPaletteTestSuite` and `FlatSurfaceRulesTestSuite`.
 
-### 0101-0111 and the async heartbeat: smaller exact main-thread changes
+### 0101-0112 and the async heartbeat: smaller exact main-thread changes
 
 Each one answers exactly what the code it replaces answers; Swift has no server measurement for them yet
 (the figures are the spark-profile cost of the work removed, on a ~900-mob server).
@@ -937,6 +937,7 @@ Each one answers exactly what the code it replaces answers; Swift has no server 
 | 0109 | 0256 | Class-filtered box searches return at once when the level holds no entity of that class (per-class counts kept by `EntityLookup` on its owning thread; touched from another thread they stop being trusted and the full search runs) | `swift.entityClassPresence` |
 | 0110 | 0251 | Grass and mycelium resolve their base (dirt) block once instead of a registry lookup per random tick (0.04 ms/tick profiled) | `swift.spreadBaseBlockCache` |
 | 0111 | 0252 | Snow and ice random ticks read light from the chunk being ticked; other threads, levels and chunks take the chunk-map lookup | `swift.randomTickLightChunk` |
+| 0112 | 0283 | With per-player mob spawns, consecutive mobs in one chunk reuse one nearby-player list for the per-player mob count (a memo created per `createState` call) | `swift.mobTypeMapChunkMemo` |
 | plain source | ps01 | The async scheduler only wakes its management thread when an async task can be due: it tracks the earliest pending tick and a changed flag set after every add or cancel (0.21 ms/tick profiled, mostly `unpark`) | `swift.asyncHeartbeatSkip` |
 
 FastPaper adaptations: 0106 compares against SparklyPaper's `canSeeChunkMapUpdatePlayer` (Leaf), and

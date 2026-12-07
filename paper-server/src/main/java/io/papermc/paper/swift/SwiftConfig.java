@@ -92,6 +92,9 @@ public final class SwiftConfig {
             List.of("Grass and mycelium resolve the dirt block they decay to once instead of on every random tick.")),
         new Option("optimizations.random-tick-light-chunk", "swift.randomTickLightChunk", true,
             List.of("Snow and ice random ticks read light from the chunk being ticked instead of looking it up again.")),
+        new Option("optimizations.mob-type-map-chunk-memo", "swift.mobTypeMapChunkMemo", true,
+            List.of("With per-player mob spawns, consecutive mobs in the same chunk reuse one nearby-player lookup for the",
+                "per-player mob count; same players, same counts.")),
         new Option("optimizations.async-heartbeat-skip", "swift.asyncHeartbeatSkip", true,
             List.of("The async scheduler's management thread is only woken when a task can be due; same tasks, same ticks.")),
         // world generation (Swift's FastNoise port, native noise and noise lab): every step gives the same chunks
