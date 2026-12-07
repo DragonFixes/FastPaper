@@ -64,6 +64,10 @@ public final class SwiftConfig {
                 "anything else uses java.util.zip.")),
         new Option("optimizations.native-region-deflate-level", "swift.nativeDeflate.level", 6,
             List.of("libdeflate level 0-12. 6 = same size as java.util.zip; 1 = about 1.8x faster saves, ~8% bigger files.")),
+        new Option("optimizations.small-host-chunk-workers", "swift.smallHostChunkWorkers", true,
+            List.of("On a 4-8 core host, use up to cores - 2 chunk workers (Paper uses 1 or 2), keeping cores free for the",
+                "main thread and the enabled thread pools; 2.4x chunks/s measured on 5 cores. Ignored when",
+                "chunk-system.worker-threads is set in Paper's config.")),
         // parallel entity ticking
         new Option("parallel-entity-ticking.enabled", "swift.asyncEntities", false,
             List.of("Tick mobs on several threads at once, like the Async mod (patch 0045).",

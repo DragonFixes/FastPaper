@@ -113,6 +113,8 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("dropper_drops_into_water"), DropperTests::dropsIntoWater);
         register.accept(key("dropper_drops_down_into_up_column"), DropperTests::dropsDownIntoUpColumn);
         register.accept(key("dropper_drops_down_into_down_column"), DropperTests::dropsDownIntoDownColumn);
+        register.accept(key("path_type_cache_block_change"), SwiftPathTypeCacheTests::blockChangeDuringSearch);
+        register.accept(key("path_type_cache_air_gap_wall"), SwiftPathTypeCacheTests::airGapBecomesAWall);
     }
 
     // Hopper above a chest pulls a dropped item and pushes it down. Guards hopper / item-entity optimisations.

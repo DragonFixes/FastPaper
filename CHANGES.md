@@ -842,6 +842,38 @@ map item would need a placeholder that is filled in later.
 structure replies arrive after the command, not inside it, and match the main-thread replies word for word;
 `execute store ... run locate` still replies at once.
 
+---
+
+## 0072 and up: ported from Swift's `upstream/main` (December 2026)
+
+Swift rewrote its history and moved to `upstream/main` (patches up to 0284). Most of its new patches are
+one-by-one re-ports of Leaf patches that FastPaper already has through 0064-0068; those were not ported again.
+The patches below are Swift's own (or from forks Leaf does not carry). Each section names the Swift patch
+number in brackets; the FastPaper patch number differs. All switches are on by default.
+
+### 0072 (Swift 0055): the path-type cache never keeps a stale entry
+
+A fix for parallel entity ticking (0045) and async pathfinding (0051), which share `PathTypeCache` between
+threads. A search that read a block before it changed could write the old path type back after the change's
+invalidation, and that entry then answered every later lookup. Now a compute writes its entry only if the slot
+is still what it saw before reading the block (compare-and-set), and an invalidation always replaces the slot.
+A path type is a pure function of the blocks, so on one thread the cache answers exactly as before.
+No switch (a correctness fix). **Tests:** `path_type_cache_block_change`, `path_type_cache_air_gap_wall`.
+
+### Small-host chunk workers (Swift ps02, plain source)
+
+Moonrise picks `cores / 2` chunk workers and turns anything up to 3 into 1 and 4 into 2, so a 5-core host
+generates chunks on one thread while the main thread idles. On a host with 4 to 8 cores FastPaper uses
+`min(cores - 2, (3 * cores + 4) / 5, cores - reserved)` workers, never fewer than Paper's default. `reserved`
+is the main thread plus the enabled thread pools: parallel entity ticking and async pathfinding count all their
+threads, the parallel tracker alone counts one. An explicit `chunk-system.worker-threads` or
+`-D<brand>.WorkerThreadCount` is unchanged. Chunk contents are the normal multi-worker behaviour any larger
+host already has.
+
+**Gain (Swift's PerfBench, 5-thread container):** 93.6-94.2 -> 222.5-225.7 chunks/s (2.4x), 3 workers.
+**Switch:** `optimizations.small-host-chunk-workers` (`-Dswift.smallHostChunkWorkers`, default on).
+**Tests:** `SmallHostWorkersTest` (unit).
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
