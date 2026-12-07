@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 21:56:44 +0100
+Subject: [PATCH] Swift: the GameTest ticker fails a test on AssertionError
+ instead of crashing the server
+
+
+diff --git a/net/minecraft/gametest/framework/GameTestInfo.java b/net/minecraft/gametest/framework/GameTestInfo.java
+index c59b81f270c8de3ccf0d3ebbd4e7b68827701d5c..bb9013e9a1bcc9870ee56d9fba167881bcda1509 100644
+--- a/net/minecraft/gametest/framework/GameTestInfo.java
++++ b/net/minecraft/gametest/framework/GameTestInfo.java
+@@ -131,6 +131,11 @@ public class GameTestInfo {
+                     } catch (Exception exception) {
+                         this.fail(new UnknownGameTestException(exception));
+                     }
++                    // Swift start - a test's AssertionError fails that test instead of crashing the server tick loop
++                    catch (AssertionError error) {
++                        this.fail(new UnknownGameTestException(error));
++                    }
++                    // Swift end
+ 
+                     it.remove();
+                 }

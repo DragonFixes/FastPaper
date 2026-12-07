@@ -85,6 +85,13 @@ public final class SwiftConfig {
         new Option("optimizations.skip-unchanged-entity-writes", "swift.skipUnchangedEntityWrites", true,
             List.of("A shared-flag write whose bit already has the requested value is skipped; SynchedEntityData#set did",
                 "nothing for an equal value, so only the lookup disappears.")),
+        new Option("optimizations.entity-class-presence", "swift.entityClassPresence", true,
+            List.of("Class-filtered entity box searches (e.g. 'any boat/minecart/item here?') return at once when the level",
+                "holds no entity of that class; per-class counts fall back to the full search if touched off-thread.")),
+        new Option("optimizations.spread-base-block-cache", "swift.spreadBaseBlockCache", true,
+            List.of("Grass and mycelium resolve the dirt block they decay to once instead of on every random tick.")),
+        new Option("optimizations.random-tick-light-chunk", "swift.randomTickLightChunk", true,
+            List.of("Snow and ice random ticks read light from the chunk being ticked instead of looking it up again.")),
         new Option("optimizations.async-heartbeat-skip", "swift.asyncHeartbeatSkip", true,
             List.of("The async scheduler's management thread is only woken when a task can be due; same tasks, same ticks.")),
         // world generation (Swift's FastNoise port, native noise and noise lab): every step gives the same chunks

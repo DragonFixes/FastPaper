@@ -1,0 +1,1 @@
+{ "type": "minecraft:function", "function": "swift:lab2_spread_base_block", "environment": "swift:default", "structure": "swift:platform", "max_ticks": 100, "setup_ticks": 0, "required": true }

@@ -920,7 +920,7 @@ post-processing offset), `aquifer_anchor_cache_parity`, `beard_cull_parity`, `cl
 `ore_sphere_tables_parity`, `positional_random_parity`, `shared_density_index_parity`, plus the `portk/portl/portm`
 and `masked` benchmarks; unit tests `LinearPaletteTestSuite` and `FlatSurfaceRulesTestSuite`.
 
-### 0101-0107 and the async heartbeat: smaller exact main-thread changes
+### 0101-0111 and the async heartbeat: smaller exact main-thread changes
 
 Each one answers exactly what the code it replaces answers; Swift has no server measurement for them yet
 (the figures are the spark-profile cost of the work removed, on a ~900-mob server).
@@ -934,16 +934,21 @@ Each one answers exactly what the code it replaces answers; Swift has no server 
 | 0105 | 0250 | `isInWall` answers false at once when every section its eye box touches is loaded and all air; unloaded chunks take the original path, loads included | `swift.inWallAirSkip` |
 | 0106 | 0258 | The tracker reads the entity's `visibleByDefault` while the player has no hide/show override, instead of building the entity's Bukkit wrapper (0.04 ms/tick profiled) | `swift.trackerVisibilityFast` |
 | 0107 | 0261 | A shared-flag write whose bit already has the value is skipped (`SynchedEntityData#set` ignored it anyway) | `swift.skipUnchangedEntityWrites` |
+| 0109 | 0256 | Class-filtered box searches return at once when the level holds no entity of that class (per-class counts kept by `EntityLookup` on its owning thread; touched from another thread they stop being trusted and the full search runs) | `swift.entityClassPresence` |
+| 0110 | 0251 | Grass and mycelium resolve their base (dirt) block once instead of a registry lookup per random tick (0.04 ms/tick profiled) | `swift.spreadBaseBlockCache` |
+| 0111 | 0252 | Snow and ice random ticks read light from the chunk being ticked; other threads, levels and chunks take the chunk-map lookup | `swift.randomTickLightChunk` |
 | plain source | ps01 | The async scheduler only wakes its management thread when an async task can be due: it tracks the earliest pending tick and a changed flag set after every add or cancel (0.21 ms/tick profiled, mostly `unpark`) | `swift.asyncHeartbeatSkip` |
 
 FastPaper adaptations: 0106 compares against SparklyPaper's `canSeeChunkMapUpdatePlayer` (Leaf), and
 `CraftPlayer#swift$hasVisibilityOverrides` reads its inverted-visibility map. Swift's 0261 also skips the
 frozen-tick decrement; Leaf's "Only update frozen ticks if changed" does that already, so only the shared-flag
 half is in 0107. ps01 keeps Leaf's async executor and includes Swift's `lab/heartbeat-verify` fix (verify mode
-only checks a dropped heartbeat from a run submitted after it).
+only checks a dropped heartbeat from a run submitted after it). 0110 caches inside Leaf's frozen-registry
+lookup (BuiltInRegistries.BLOCK). 0108 (Swift 0247) is test infrastructure: a test's AssertionError fails that
+test instead of crashing the GameTest server.
 
 **Tests:** `level_array_follows_map`, `ticket_update_blocked_guard`, `in_wall_section_boundary`, `in_wall_damage`,
-`tracker_visibility_parity`, `entity_write_skip_parity` (GameTests), `SwiftSchedulerTestSuite` (unit, both switch
+`tracker_visibility_parity`, `entity_write_skip_parity`, `class_presence_parity`, `lab2_spread_base_block`, `lab2_random_tick_light` (GameTests), `SwiftSchedulerTestSuite` (unit, both switch
 positions, records the tick every task ran on). 0101 and 0102 have no ported test: Swift's live in its large
 `SwiftPortTests*` files next to tests for Leaf ports FastPaper does not carry in that form.
 
