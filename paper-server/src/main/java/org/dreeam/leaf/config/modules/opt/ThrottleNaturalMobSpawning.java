@@ -10,7 +10,7 @@ public class ThrottleNaturalMobSpawning extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".throttle-mob-spawning";
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
     public static long[] failedAttempts;
     public static int[] spawnChance;
 

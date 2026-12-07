@@ -10,11 +10,17 @@ the same answer, by one of three methods:
 - **Remember (cache) an answer** and reuse it until something it depends on changes.
 - **Walk less data.** Example: an index that goes straight to the entities that can match, instead of checking every entity.
 
-Every change has a switch to turn it off (`-D` flag on the java command line), so it can be
-disabled on a live server without a rebuild.
+Every change has a switch to turn it off (`-D` flag on the java command line, or its key in
+`config/fastpaper-global.yml`), so it can be disabled on a live server without a rebuild.
 
-Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further changes. 0045 is the one
-exception to the "same gameplay" rule and is off by default (see its section).
+**Every optimisation is on by default**, including the few that do not keep gameplay identical: 0045 (parallel
+entity ticking: tick order), 0051 (async pathfinding: mobs react a tick later), 0071 (async locate: answers
+arrive ticks later), and the Leaf/Gale options marked "changes gameplay" in
+[Defaults of the Leaf and Gale options](#defaults-of-the-leaf-and-gale-options). Those are the exceptions to the
+rule above; each says what differs, and each can be turned off on its own. Defaults only fill in keys that are
+missing from a settings file: a server whose file already has `enabled: false` keeps it.
+
+Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further changes.
 
 | Patch | What | Switch (set to `false` to disable) |
 |---|---|---|
@@ -27,13 +33,13 @@ exception to the "same gameplay" rule and is off by default (see its section).
 | 0042 | Far-away job-site data stays loaded for 30 s | `swift.poiRetain` |
 | 0043 | Villagers skip searches that cannot find anything | `swift.poiEmptySearchCache` |
 | 0044 | Spawning skips biome lookups that can only say "no cost" | `swift.spawnCostSkip` |
-| 0045 | Mobs tick on several threads at once (Async-style; **changes tick order**) | off unless `swift.asyncEntities=true` |
-| 0046 | Entity tracker (who sees what, entity packets) runs on several threads | off unless `swift.asyncTracker=true` |
+| 0045 | Mobs tick on several threads at once (Async-style; **changes tick order**) | `swift.asyncEntities` |
+| 0046 | Entity tracker (who sees what, entity packets) runs on several threads | `swift.asyncTracker` |
 | 0047 | Mob target searches skip the plugin ally-rule lookup while no plugin uses it | `swift.allyFastPath` |
 | 0048 | Parallel ticking: entity pushes, cramming and entity searches behave like serial ticking | part of `swift.asyncEntities` |
 | 0049 | Nearest-target searches trace line of sight nearest-first | `swift.nearestFirstLineOfSight` |
 | 0050 | Brain sensors sort nearby entities on plain numbers (same order) | `swift.sensorSort` |
-| 0051 | Ground mobs search paths on pathfinding threads (**mobs react one tick later**) | off unless `swift.asyncPathfinding=true` |
+| 0051 | Ground mobs search paths on pathfinding threads (**mobs react one tick later**) | `swift.asyncPathfinding` |
 | 0052 | Parallel ticking: village-distance queries take turns (fixes a crash in the tracker's queue) | part of `swift.asyncEntities` |
 | 0053 | Natural spawning looks up the biome only for water ambient mobs | `swift.spawnLazyBiome` |
 | 0054 | Box searches (pushing, `getEntities`) read entity boxes from flat copies, same order | `swift.packedBoxes` |
@@ -44,11 +50,11 @@ exception to the "same gameplay" rule and is off by default (see its section).
 | 0061 | Brain behaviours check their required memories from a flat array | `swift.flatMemoryCheck` |
 | 0062 | Grouped brain behaviours loop over their children by index | `swift.gateIndexLoop` |
 | 0063 | Brain loops call behaviours through their class, so the JIT can inline them | `swift.brainDirectDispatch` |
-| 0064-0068 | Leaf 26.3 patches (Purpur, Gale, Leaf); **not gameplay-identical**, see their section | Leaf, Gale and Purpur config files |
+| 0064-0068 | Leaf 26.3 patches (Purpur, Gale, Leaf); **not gameplay-identical**, see their section and the Leaf/Gale defaults | Leaf, Gale and Purpur config files |
 | 0069 | Villagers/piglins looking for a nearby player only visit the players their sensor saw | `swift.lookInteractTypeIndex` |
 | 0050+ | Brain sensors sort one packed array instead of two (same order) | `swift.sensorSortPacked` |
-| 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | off unless `fastpaper.asyncLocate=true` |
-| 0072 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
+| 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | `fastpaper.asyncLocate` |
+| 0113 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -185,10 +191,11 @@ spent 2.6 ms/tick in these lookups.
 
 **Code:** `io.papermc.paper.swift.spawn.SpawnCosts`, hooks in `MobSpawnSettings` and `NaturalSpawner`.
 
-## 0045: parallel entity ticking, modelled on the Async mod (`swift-invasive`, off by default)
+## 0045: parallel entity ticking, modelled on the Async mod (`swift-invasive`, on by default)
 
-**This one is different:** it does **not** keep gameplay identical, which is why it is off unless you start the
-server with `-Dswift.asyncEntities=true`. With it off, the original loop runs unchanged.
+**This one is different:** it does **not** keep gameplay identical (tick order). It is on by default; turn it off
+with `parallel-entity-ticking.enabled: false` in `config/fastpaper-global.yml` or `-Dswift.asyncEntities=false`.
+With it off, the original loop runs unchanged.
 
 **Before:** every entity in a world ticks one after another on the main thread. A server with a few thousand
 mobs spends most of its tick there, while the other CPU cores idle.
@@ -271,14 +278,14 @@ the adults that bred); 12 villagers and 12 workstations (no workstation claimed 
 loading far chunks, with and without the lock held, without deadlock. Each test also requires that worker
 threads really ticked entities. With the lock switched off on purpose, the same tests crash the server.
 
-## 0046: parallel entity tracker (`swift-invasive`, off by default)
+## 0046: parallel entity tracker (`swift-invasive`, on by default)
 
 **Before:** after entities tick, the tracker visits every entity on the main thread: it works out which
 nearby players should see it (pairing: spawn packet; unpairing: remove packet) and sends its movement,
 rotation and data changes to them. Its cost grows with entities x players near them (0.9 ms/tick in a profile
 with 8,000 zombies and one player).
 
-**Now (with `-Dswift.asyncTracker=true`, or `parallel-entity-tracker.enabled: true` in `config/fastpaper-global.yml`):**
+**Now (on by default; `-Dswift.asyncTracker=false` or `parallel-entity-tracker.enabled: false` in `config/fastpaper-global.yml` turns it off):**
 the same per-entity work is shared out to the worker threads of patch 0045 (the main thread helps). Entity
 ticking is finished at that point, so no entity changes while its packets are built.
 
@@ -411,10 +418,10 @@ comparator sort), `sort_sensor_memory_nearest_first` (a real villager's sensor m
 `-Dswift.verify=true` also sorts the vanilla way on every sensor tick and reports any difference.
 
 ---
-## 0051: async pathfinding (`swift-invasive`, off by default)
+## 0051: async pathfinding (`swift-invasive`, on by default)
 
-**Like 0045, this changes timing**, so it is off unless `async-pathfinding.enabled: true` in fastpaper-global.yml
-(`-Dswift.asyncPathfinding=true`). Threads: `async-pathfinding.threads` (default 2).
+**Like 0045, this changes timing.** It is on by default; `async-pathfinding.enabled: false` in fastpaper-global.yml
+(`-Dswift.asyncPathfinding=false`) turns it off. Threads: `async-pathfinding.threads` (default 2).
 
 **Before:** every path search (A* over the blocks around the mob) runs on the main thread inside the mob's
 tick. Where mobs chase something (1500 zombies hunting 300 villagers through a maze, `SCENARIO=chase`) that
@@ -691,9 +698,10 @@ The paper-side Leaf and Purpur patches, Leaf's sources (`org.dreeam.leaf`, `org.
 `org.galemc.gale`, ...) and `leaf.at` live outside these feature patches, in `paper-server/src`,
 `paper-api/src` and `build-data/paper.at`.
 
-**These patches do not follow the "same gameplay" rule.** They are Leaf's, with Leaf's defaults:
-switches live in Leaf's, Gale's and Purpur's config files, not in `-Dswift.*` flags. Several of them
-(MC bug fixes, Purpur options that default to non-vanilla values) change behaviour as shipped.
+**These patches do not follow the "same gameplay" rule.** Switches live in Leaf's, Gale's and Purpur's config
+files, not in `-Dswift.*` flags. Several of them (MC bug fixes, Purpur options that default to non-vanilla
+values) change behaviour as shipped. Every Leaf and Gale performance option is on by default; see
+[Defaults of the Leaf and Gale options](#defaults-of-the-leaf-and-gale-options) for which ones change gameplay.
 
 Not included, because Swift already covers the same ground: Leaf's Rebrand, Petal async
 pathfinding (Swift 0051), SparklyPaper parallel world ticking and its API (Swift 0045), the
@@ -719,8 +727,67 @@ FastPaper adaptations inside 0059-0063:
 - Unflushed packet sending (Paper PR via Leaf) falls back to normal sending on channels whose
   event loop is not a `SingleThreadEventLoop` (embedded and local channels).
 
-The gameplay-parity suite passes with Leaf in `swift.asyncEntities` mode (several runs) and with
-`swift.verify`. `swift.asyncPathfinding` together with Leaf has not been run through it yet.
+The gameplay-parity suite passed with Leaf in `swift.asyncEntities` mode (several runs) and with
+`swift.verify`, with Leaf's options at their earlier defaults (most performance options off).
+`swift.asyncPathfinding` together with Leaf, and the suite with every Leaf option at its new default
+(`-PgameTestShippedDefaults=true`), have not been run yet.
+
+### Defaults of the Leaf and Gale options
+
+Every Leaf and Gale option whose purpose is speed is on by default (`config/leaf-global.yml`,
+`config/gale-world-defaults.yml`). Defaults only fill in missing keys; servers whose files already hold a value
+keep it. "Same gameplay" means the option is meant to give the vanilla result; the others are marked.
+
+| Option | Default | Effect on gameplay |
+|---|---|---|
+| `async.async-mob-spawning.enabled` | true | **Timing:** mob counts for natural spawning are taken on a spawn thread and used a tick later |
+| `async.async-playerdata-save.enabled` | true | Same gameplay (player files written off the main thread) |
+| `performance.check-survival-before-growth.cactus-check-survival` | true | Same result: a cactus that could not survive pops as an item instead of being placed and broken |
+| `performance.dab.enabled` | true | **Changes gameplay:** brains and goals of mobs far from players tick less often (up to every `max-tick-freq` ticks) |
+| `performance.despawn-time.proactive-weak-loading-despawn` | true | **Changes gameplay (experimental):** entities with a configured despawn time also despawn while weak-loaded |
+| `performance.faster-random-generator.enabled` | true | **Changes gameplay:** gameplay random rolls use Xoroshiro128++ (same odds, different sequence) |
+| `performance.faster-random-generator.use-legacy-random-for-slime-chunk` | true | Keeps slime chunks where vanilla puts them while the faster generator is on |
+| `performance.reuse-random-ticking-blockpos` | true | Same gameplay (experimental); a plugin that keeps the position from a random tick may see it change |
+| `performance.cache-biome.enabled`, `.mob-spawning`, `.advancements` | true | Same gameplay (skipped while entities tick in parallel) |
+| `performance.optimize-mob-despawn` | true | Same gameplay (experimental) |
+| `performance.optimize-entity-activation` | true | **May change gameplay (experimental):** Leaf's activation-range pass replaces Paper's |
+| `performance.only-tick-items-in-hand` | true | **Changes gameplay:** only held items get their inventory tick (e.g. maps update only in hand) |
+| `performance.optimize-mob-spawning` | true | **May change gameplay (experimental):** spawn chunk filtering |
+| `performance.optimize-no-action-time.disable-light-check` | true | **Changes gameplay:** mobs' idle timer counts up in bright light too, which affects random despawn |
+| `performance.optimize-player-movement` | true | **Changes gameplay:** skips the server-side edge back-off and redundant view distance updates for players |
+| `performance.optimize-random-tick` | true | **Changes gameplay (experimental):** random ticks are picked by Leaf's random tick system |
+| `performance.optimize-waypoint` | true | **Changes timing (experimental):** locator bar waypoints update only when the entity moves to another block |
+| `performance.optimized-powered-rails` | true | **May change redstone:** powered rail updates use FxMorin's RailOptimization order |
+| `performance.reduce-packets.*` (move, motion, particles) | true | Client-side only: fewer redundant entity and particle packets |
+| `performance.datapack.skip-inactive-entity-for-execute-command` | true | **Changes gameplay:** entity arguments of commands run by the server (functions, the console) skip inactive entities |
+| `performance.skip-map-item-data-updates-if-map-does-not-have-craftmaprenderer` | true | **Plugin maps:** maps without the vanilla renderer stop updating |
+| `performance.sleeping-block-entity` | true | Same gameplay (idle hoppers and furnaces sleep) |
+| `performance.throttle-mob-spawning.enabled` | true | **Changes gameplay:** chunks that keep failing to spawn a category try less often |
+| `performance.use-virtual-thread.bukkit-async-scheduler`, `.folia-async-scheduler`, `.download-pool` | true | Same gameplay; plugin async tasks run on virtual threads |
+| `performance.create-snapshot-on-retrieving-blockstate` | **false** (the fast value) | **Plugin API:** inventory holders are the live block state, not a snapshot |
+| `network.OptimizeNonFlushPacketSending` | true | **Not compatible with ProtocolLib:** set false on servers that use it |
+| `network.async-switch-state` | true | Same gameplay; joining players switch connection state off the main thread |
+| Gale `small-optimizations.use-optimized-sheep-offspring-color` | true | Same gameplay (lookup table for lamb colours) |
+| Gale `small-optimizations.load-chunks.to-spawn-phantoms` | **false** (the fast value) | **Changes gameplay:** phantoms do not spawn where the chunk is not loaded |
+| Gale `small-optimizations.load-chunks.to-activate-climbing-entities` | **false** (the fast value) | **Changes gameplay:** climbing checks do not load chunks |
+| Gale `small-optimizations.save-fireworks` | **false** (the fast value) | **Changes gameplay:** fireworks in flight are not saved with the chunk |
+| `-DLeaf.disable-vanilla-profiler` | true | No gameplay effect; `/debug start` and `/perf` profiling are unavailable |
+| `-DLeaf.disable-vanilla-debug-feature` | true | No gameplay effect; vanilla debug renderers (debug subscriptions) send nothing |
+| `-DLeaf.enable-io-uring` | true | No gameplay effect; used only where io_uring is available (Linux) |
+| `-DLeaf.enableFMA` | true where the CPU has FMA | **Last-bit rounding** of entity distances (`distanceTo`, `distanceToSqr`) |
+
+Left off on purpose:
+
+- `performance.faster-random-generator.enable-for-worldgen`: new chunks would no longer match the seed, which
+  leaves seams against chunks generated earlier. It changes saved worlds permanently.
+- `misc.region-format.format-name` stays `MCA`: `B_LINEAR` writes region files vanilla cannot read.
+- Numeric limits and intervals keep their vanilla values: Gale `reduced-intervals.*` (`check-stuck-in-wall`,
+  `villager-item-repickup`, `update-entity-line-of-sight`, `increase-time-statistics`), Gale
+  `max-projectile-chunk-loads.*`, Gale `entity-wake-up-duration-ratio-standard-deviation` and Leaf
+  `performance.entity-goal.start-tick-chance.*`. Upstream Gale ships 10, 100, 4, 1, 10, 10 and 0.2 for some of
+  these.
+- Not performance options: Leaf `dont-save-entity.*` (a TNT safety feature), the `gameplay-mechanisms.*` and
+  protocol options, Gale `gameplay-mechanics.*`, and Purpur's options (including `villager.lobotomize`).
 
 ---
 
@@ -806,14 +873,14 @@ append and remove, `SelectedItemSlot`, `Inventory` append, `active_effects` (spe
 removing it restores it), `attributes` and `Pos` apply, and a merge of an unrelated key leaves the player
 where they are.
 
-## 0071: async locate (FastPaper, off by default)
+## 0071: async locate (FastPaper, on by default)
 
 `/locate structure` and `/locate biome`, eyes of ender and dolphin treasure searches can take seconds on a
 far or modded world, all on the main thread; that freezes the server and can trip the watchdog. With
 `async-locate.enabled: true` in `config/fastpaper-global.yml` (`-Dfastpaper.asyncLocate=true`) the search runs on locate
 threads instead, like the [Async Locator](https://github.com/thebrightspark/AsyncLocator) mod (bright_spark,
-MIT; see also [Async Locator Refined](https://github.com/Alvaro842DEV/AsyncLocator-Refined)). Off by default:
-the answer arrives a few ticks later.
+MIT; see also [Async Locator Refined](https://github.com/Alvaro842DEV/AsyncLocator-Refined)). On by default; the
+answer arrives a few ticks later (`async-locate.enabled: false` turns it off).
 
 - **`/locate`** typed by a player or the console replies when the search is done. Anything that reads the
   result in the same tick still searches on the main thread: command blocks, functions (output suppressed),

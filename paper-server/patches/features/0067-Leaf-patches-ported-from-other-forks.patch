@@ -7253,7 +7253,7 @@ index 4bcec74c0b0301c4dd8475a04494c4fcdbe2ed70..3fa69608fbc348df64d4e08baf60b7a2
  
          public Optional<Path> getIconFile() {
 diff --git a/net/minecraft/world/level/storage/PlayerDataStorage.java b/net/minecraft/world/level/storage/PlayerDataStorage.java
-index 142a34eb046c87f16b73023c83218d8752922fbe..1c1117f3e674ddd009fb1e580670e0140a22b1c0 100644
+index 142a34eb046c87f16b73023c83218d8752922fbe..d740e6b28ab85cadf2480249670945b841262cc7 100644
 --- a/net/minecraft/world/level/storage/PlayerDataStorage.java
 +++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
 @@ -23,6 +23,7 @@ public class PlayerDataStorage {
@@ -7264,7 +7264,7 @@ index 142a34eb046c87f16b73023c83218d8752922fbe..1c1117f3e674ddd009fb1e580670e014
  
      public PlayerDataStorage(final LevelStorageSource.LevelStorageAccess levelAccess, final DataFixer fixerUpper) {
          this.fixerUpper = fixerUpper;
-@@ -32,21 +33,84 @@ public class PlayerDataStorage {
+@@ -32,21 +33,86 @@ public class PlayerDataStorage {
  
      public void save(final Player player) {
          if (org.spigotmc.SpigotConfig.disablePlayerDataSaving) return; // Spigot
@@ -7349,7 +7349,9 @@ index 142a34eb046c87f16b73023c83218d8752922fbe..1c1117f3e674ddd009fb1e580670e014
 +                fut.cancel(true);
 +                break;
 +            } finally {
-+                savingLocks.remove(uniqueId);
++                synchronized (this) { // the save thread removes entries under the same lock
++                    savingLocks.remove(uniqueId);
++                }
 +            }
 +        }
 +    }
@@ -7358,7 +7360,7 @@ index 142a34eb046c87f16b73023c83218d8752922fbe..1c1117f3e674ddd009fb1e580670e014
      private void backup(final NameAndId nameAndId, final String suffix) {
          Path playerDirPath = this.playerDir.toPath();
          String idString = nameAndId.id().toString();
-@@ -62,6 +126,7 @@ public class PlayerDataStorage {
+@@ -62,6 +128,7 @@ public class PlayerDataStorage {
      }
  
      private Optional<CompoundTag> load(final NameAndId nameAndId, final String suffix) {

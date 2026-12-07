@@ -13,12 +13,12 @@ public class DespawnTime extends ConfigModule {
 
     @Experimental
     @HotReloadUnsupported
-    public static boolean proactiveWeakLoading = false;
+    public static boolean proactiveWeakLoading = true;
     private static boolean loaded;
 
     @Override
     public void onLoaded() {
-        boolean proactiveWeakLoadingConfig = globalConfig.getBoolean(basePath() + ".proactive-weak-loading-despawn", false,
+        boolean proactiveWeakLoadingConfig = globalConfig.getBoolean(basePath() + ".proactive-weak-loading-despawn", true,
             globalConfig.pickStringRegionBased("""
                     Proactive despawn check for weak-loaded entities.
                     This is an experimental feature.""",

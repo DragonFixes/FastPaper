@@ -9,7 +9,7 @@ public class AlternativeJoin extends ConfigModule {
         return ConfigCategory.NETWORK.basePath();
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
 
     @Override
     public void onLoaded() {

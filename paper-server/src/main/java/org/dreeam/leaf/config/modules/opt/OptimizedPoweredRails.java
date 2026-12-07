@@ -9,7 +9,7 @@ public class OptimizedPoweredRails extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".optimized-powered-rails";
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
 
     @Override
     public void onLoaded() {

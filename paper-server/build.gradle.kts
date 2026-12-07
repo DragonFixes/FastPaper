@@ -430,7 +430,18 @@ tasks.register<JavaExec>("runGameTests") {
     }
     args("--nogui", "--noconsole")
     // extra JVM flags for the test server, e.g. -PgameTestJvmArgs="-Dswift.nbtKeyFilter=false"
-    providers.gradleProperty("gameTestJvmArgs").orNull?.split(" ")?.filter { it.isNotBlank() }?.let { jvmArgs(it) }
+    val extraJvmArgs = providers.gradleProperty("gameTestJvmArgs").orNull?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
+    jvmArgs(extraJvmArgs)
+    // The server ships with every optimisation on, including those that change gameplay or timing. The parity
+    // suite compares against vanilla, so by default it pins those to vanilla: the Swift/FastPaper ones below
+    // (unless -PgameTestJvmArgs names them) and the Leaf ones in leaf-global.yml (written in doFirst).
+    // -PgameTestShippedDefaults=true runs the suite with the shipped defaults instead.
+    val shippedDefaults = providers.gradleProperty("gameTestShippedDefaults").map { it.toBoolean() }.getOrElse(false)
+    if (!shippedDefaults) {
+        listOf("swift.asyncEntities", "swift.asyncPathfinding", "fastpaper.asyncLocate")
+            .filter { key -> extraJvmArgs.none { it.startsWith("-D$key=") } }
+            .forEach { systemProperty(it, false) }
+    }
     val packs = providers.gradleProperty("gameTestPacks").orElse(rootProject.layout.projectDirectory.dir("gametests/packs").asFile.absolutePath)
     val runDirFile = runDir.get().asFile
     val keepWorld = providers.gradleProperty("gameTestKeepWorld").map { it.toBoolean() }.getOrElse(false)
@@ -442,6 +453,43 @@ tasks.register<JavaExec>("runGameTests") {
         }
         dir.mkdirs()
         resultFile.delete()
+        // Settings files from an earlier run would keep that run's values; each run starts from the defaults.
+        val configDir = dir.resolve("config")
+        listOf("fastpaper-global.yml", "leaf-global.yml", "gale-global.yml", "gale-world-defaults.yml").forEach { configDir.resolve(it).delete() }
+        if (!shippedDefaults) {
+            // Leaf options that change gameplay or timing, pinned to vanilla; Leaf adds every other key with its default.
+            configDir.mkdirs()
+            configDir.resolve("leaf-global.yml").writeText(
+                """
+                |async:
+                |  async-mob-spawning:
+                |    enabled: false
+                |performance:
+                |  dab:
+                |    enabled: false
+                |  faster-random-generator:
+                |    enabled: false
+                |  throttle-mob-spawning:
+                |    enabled: false
+                |  datapack:
+                |    skip-inactive-entity-for-execute-command: false
+                |  despawn-time:
+                |    proactive-weak-loading-despawn: false
+                |  optimize-no-action-time:
+                |    disable-light-check: false
+                |  only-tick-items-in-hand: false
+                |  optimize-player-movement: false
+                |  optimize-random-tick: false
+                |  optimize-waypoint: false
+                |  optimized-powered-rails: false
+                |  optimize-entity-activation: false
+                |  optimize-mob-spawning: false
+                |  optimize-mob-despawn: false
+                |network:
+                |  async-switch-state: false
+                |""".trimMargin()
+            )
+        }
         dir.resolve("eula.txt").writeText("eula=true\n")
         dir.resolve("server.properties").writeText(
             listOf(

@@ -9,7 +9,7 @@ public class SleepingBlockEntity extends ConfigModule {
         return ConfigCategory.PERF.basePath();
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
     private static boolean sleepingBlockEntityInitialized;
 
     @Override

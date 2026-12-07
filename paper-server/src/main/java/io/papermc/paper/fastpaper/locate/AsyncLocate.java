@@ -35,8 +35,8 @@ import org.slf4j.Logger;
  * instead of the main thread, modelled on the Async Locator mod (bright_spark, MIT). A far search can take seconds;
  * on the main thread that freezes the server and can trip the watchdog.
  *
- * <p>Off unless {@code fastpaper.asyncLocate=true} ({@code async-locate.enabled} in {@code config/fastpaper-global.yml}),
- * because the answer arrives a few ticks later. Which callers use it:
+ * <p>On by default; {@code fastpaper.asyncLocate=false} ({@code async-locate.enabled: false} in
+ * {@code config/fastpaper-global.yml}) turns it off. With it on, the answer arrives a few ticks later. Which callers use it:
  * <ul>
  *   <li>{@code /locate structure} and {@code /locate biome} typed by a player or the console. Command blocks,
  *       functions, {@code execute store} and {@code return run} still search on the main thread, since they read
@@ -51,7 +51,7 @@ import org.slf4j.Logger;
 public final class AsyncLocate {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public static volatile boolean enabled = Boolean.getBoolean("fastpaper.asyncLocate");
+    public static volatile boolean enabled = flag("fastpaper.asyncLocate");
     public static volatile boolean command = flag("fastpaper.asyncLocate.command");
     public static volatile boolean eyeOfEnder = flag("fastpaper.asyncLocate.eyeOfEnder");
     public static volatile boolean dolphins = flag("fastpaper.asyncLocate.dolphins");

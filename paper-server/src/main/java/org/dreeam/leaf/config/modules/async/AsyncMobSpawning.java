@@ -9,7 +9,7 @@ public class AsyncMobSpawning extends ConfigModule {
         return ConfigCategory.ASYNC.basePath() + ".async-mob-spawning";
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
     private static boolean asyncMobSpawningInitialized;
 
     @Override

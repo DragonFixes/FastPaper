@@ -9,7 +9,7 @@ public class OptimizeItemTicking extends ConfigModule {
         return ConfigCategory.PERF.basePath();
     }
 
-    public static boolean onlyTickItemsInHand = false;
+    public static boolean onlyTickItemsInHand = true;
 
     @Override
     public void onLoaded() {

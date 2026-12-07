@@ -10,10 +10,10 @@ public class FastRNG extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".faster-random-generator";
     }
 
-    public static boolean enabled = false;
+    public static boolean enabled = true;
     public static boolean enableForWorldgen = false;
     public static boolean warnForSlimeChunk = true;
-    public static boolean useLegacyForSlimeChunk = false;
+    public static boolean useLegacyForSlimeChunk = true;
 
     public static boolean worldgen = false;
     public static boolean worldgenEnabled() {
@@ -60,7 +60,7 @@ public class FastRNG extends ConfigModule {
             }
         }
 
-        if (enabled && warnForSlimeChunk) {
+        if (enabled && !useLegacyForSlimeChunk && warnForSlimeChunk) {
             LeafConfig.LOGGER.warn("You enabled faster random generator, it will offset location of slime chunk");
             LeafConfig.LOGGER.warn("If your server has slime farms or facilities need vanilla slime chunk,");
             LeafConfig.LOGGER.warn("set performance.faster-random-generator.use-legacy-random-for-slime-chunk " +

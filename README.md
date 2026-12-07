@@ -27,13 +27,13 @@ The server does less work to reach the same result.
 
 ## 🚀 Features
 
-- **Gameplay stays the same.** The same entities are found, in the same order, with the same random rolls and side effects.
+- **Every optimisation on out of the box.** Most keep gameplay the same: the same entities are found, in the same order, with the same random rolls and side effects. The ones that change tick order, timing or gameplay are marked in [CHANGES.md](CHANGES.md) and can be turned off one by one.
 - **Less work per tick.** Changes skip work whose answer is already known, cache answers until their inputs change, or walk less data.
 - **Faster selectors.** `@e[type=...]`, `@e[tag=...]` and `nbt=` checks go straight to the entities that can match.
 - **Leaner mob AI.** Brains, sensors and villager POI searches skip lookups that cannot change the outcome.
 - **Native region compression.** Chunk, entity and POI files are deflated by libdeflate, in the same zlib format.
-- **Every change has an off switch.** Each one is a `-D` flag, so it can be disabled on a live server without a rebuild.
-- **Opt-in parallelism.** Parallel entity ticking, async tracking and async pathfinding change tick order, so they are off by default.
+- **Every change has an off switch.** Each one is a `-D` flag or a config key (`config/fastpaper-global.yml`, `config/leaf-global.yml`, Gale's files), so it can be disabled without a rebuild.
+- **Parallelism on by default.** Parallel entity ticking, async tracking, async pathfinding and async locate run on worker threads; ticking order and some timings differ from vanilla, so each has a switch to turn it off.
 - **Built on [Swift](https://github.com/Swift-ality/SwiftPaper), [Leaf](https://github.com/Winds-Studio/Leaf) and [Purpur](https://github.com/PurpurMC/Purpur)** patches, with a gameplay-parity test suite behind them.
 
 See **[CHANGES.md](CHANGES.md)** for every change, what it does, its switch, and measured gains, and

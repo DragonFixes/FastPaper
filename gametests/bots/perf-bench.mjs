@@ -20,21 +20,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const OFF = ['-Dswift.selectorIndex=false', '-Dswift.selectorTagIndex=false', '-Dswift.nbtKeyFilter=false', '-Dswift.flatBrainLoop=false',
   '-Dswift.poiSearchBitset=false', '-Dswift.poiRetain=false', '-Dswift.poiEmptySearchCache=false', '-Dswift.spawnCostSkip=false',
   '-Dswift.allyFastPath=false', '-Dswift.nearestFirstLineOfSight=false', '-Dswift.sensorSort=false', '-Dswift.spawnLazyBiome=false', '-Dswift.packedBoxes=false']
+// parallel ticking, the parallel tracker and async pathfinding are on by default; serial modes turn all three off
+const SERIAL = ['-Dswift.asyncEntities=false', '-Dswift.asyncTracker=false', '-Dswift.asyncPathfinding=false']
 const MODES = {
-  vanilla: [...OFF, '-Dswift.asyncEntities=false'],
-  swift: ['-Dswift.asyncEntities=false'],
-  parallel: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true'],
-  // stock Paper (run-bench/paper-upstream.jar, built from the commit the fork branched from) vs the fork with everything on
+  vanilla: [...OFF, ...SERIAL],
+  swift: [...SERIAL],
+  parallel: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncPathfinding=false'],
+  // stock Paper (run-bench/paper-upstream.jar, built from the commit the fork branched from) vs the fork with its defaults
   paper: [],
-  fork: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true'],
+  fork: [],
   nodefer: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncEntities.deferPushes=false'],
   nolos: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.nearestFirstLineOfSight=false'],
-  // async pathfinding (opt-in) on top of 'swift' (serial ticking) and on top of 'fork'
-  asyncpath: ['-Dswift.asyncEntities=false', '-Dswift.asyncPathfinding=true'],
+  // async pathfinding on top of 'swift' (serial ticking) and on top of 'parallel'
+  asyncpath: ['-Dswift.asyncEntities=false', '-Dswift.asyncTracker=false', '-Dswift.asyncPathfinding=true'],
   forkpath: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncPathfinding=true'],
   // single switches off, on top of 'swift' (serial ticking)
-  nopacked: ['-Dswift.asyncEntities=false', '-Dswift.packedBoxes=false'],
-  nolazybiome: ['-Dswift.asyncEntities=false', '-Dswift.spawnLazyBiome=false']
+  nopacked: [...SERIAL, '-Dswift.packedBoxes=false'],
+  nolazybiome: [...SERIAL, '-Dswift.spawnLazyBiome=false']
 }
 const JARS = { paper: 'paper-upstream.jar' }
 const WARMUP_S = Number(process.env.WARMUP_S || (process.env.SCENARIO === 'spawn' ? 150 : 45))

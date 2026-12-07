@@ -9,7 +9,7 @@ public class CheckSurvivalBeforeGrowth extends ConfigModule {
         return ConfigCategory.PERF.basePath() + ".check-survival-before-growth";
     }
 
-    public static boolean cactusCheckSurvivalBeforeGrowth = false;
+    public static boolean cactusCheckSurvivalBeforeGrowth = true;
 
     @Override
     public void onLoaded() {

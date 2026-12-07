@@ -31,7 +31,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Swift - async pathfinding: a ground mob's path search runs on a pathfinding thread instead of the main thread.
- * Off by default ({@code -Dswift.asyncPathfinding=true}, {@code async-pathfinding.enabled} in fastpaper-global.yml).
+ * On by default; {@code -Dswift.asyncPathfinding=false} (or {@code async-pathfinding.enabled: false} in fastpaper-global.yml)
+ * turns it off.
  * <p>
  * <b>How a request works.</b> {@code PathNavigation#createPath} does everything up to the search as usual on the
  * main thread (the checks, {@code EntityPathfindEvent}, the region snapshot of loaded chunks), plus the part of
@@ -47,7 +48,7 @@ import org.slf4j.LoggerFactory;
  * calling thread if no pathfinding thread has picked it up yet. So the result never depends on thread timing,
  * and a pool that falls behind only means the main thread does the searches itself.
  * <p>
- * <b>What can differ from vanilla</b> (why this is opt-in): mobs react one tick later; the search reads the world
+ * <b>What can differ from vanilla</b> (why it has an off switch): mobs react one tick later; the search reads the world
  * during the rest of the tick, so a block changed in that window may or may not be seen (a collision-shape change
  * on the path is re-checked when the path is applied, as vanilla does on block updates); and a request whose search
  * finds nothing looks like a success to the caller for that one tick ({@code moveTo} returns true, a goal may
@@ -62,7 +63,7 @@ public final class SwiftPathfinding {
     private static final Logger LOG = LoggerFactory.getLogger("SwiftPathfinding");
 
     /** Not final so tests can compare both paths inside one server. */
-    public static volatile boolean enabled = Boolean.getBoolean("swift.asyncPathfinding");
+    public static volatile boolean enabled = Boolean.parseBoolean(System.getProperty("swift.asyncPathfinding", "true"));
     private static final int THREADS = Math.max(1, Integer.getInteger("swift.asyncPathfinding.threads", 2));
 
     /** Stats: searches requested, finished by the pool before anyone needed them, waited for, run by the requester, failed. */

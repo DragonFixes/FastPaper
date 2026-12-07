@@ -35,8 +35,8 @@ public class GaleWorldConfiguration extends ConfigurationPart {
 
     public class SmallOptimizations extends ConfigurationPart {
 
-        public boolean saveFireworks = true; // Gale - EMC - make saving fireworks configurable
-        public boolean useOptimizedSheepOffspringColor = false; // Gale - carpet-fixes - optimize sheep offspring color
+        public boolean saveFireworks = false; // Gale - EMC - make saving fireworks configurable
+        public boolean useOptimizedSheepOffspringColor = true; // Gale - carpet-fixes - optimize sheep offspring color
 
         // Gale start - Airplane - reduce projectile chunk loading
         public MaxProjectileChunkLoads maxProjectileChunkLoads;
@@ -68,8 +68,8 @@ public class GaleWorldConfiguration extends ConfigurationPart {
         public LoadChunks loadChunks;
 
         public class LoadChunks extends ConfigurationPart {
-            public boolean toSpawnPhantoms = true; // Gale - MultiPaper - don't load chunks to spawn phantoms
-            public boolean toActivateClimbingEntities = true; // Gale - don't load chunks to activate climbing entities
+            public boolean toSpawnPhantoms = false; // Gale - MultiPaper - don't load chunks to spawn phantoms
+            public boolean toActivateClimbingEntities = false; // Gale - don't load chunks to activate climbing entities
         }
 
     }
