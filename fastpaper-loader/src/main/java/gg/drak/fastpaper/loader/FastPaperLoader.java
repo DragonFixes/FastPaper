@@ -32,8 +32,6 @@ import java.util.regex.Pattern;
  */
 public final class FastPaperLoader {
 
-    /** Java release the server for Minecraft 26.x is compiled for. */
-    static final int REQUIRED_JAVA = 25;
     /** How long the server gets to save and stop after the loader is told to quit. */
     private static final long SHUTDOWN_GRACE_SECONDS = 90;
     private static final String DRY_RUN_ARG = "--loader-dry-run";
@@ -98,11 +96,11 @@ public final class FastPaperLoader {
         // The Java check comes first: a download is pointless when the server cannot start.
         String javaPath = config.get("java").isEmpty() ? currentJava() : config.get("java");
         int javaMajor = config.get("java").isEmpty() ? Stats.javaMajor() : probeJavaMajor(javaPath);
-        if (javaMajor > 0 && javaMajor < REQUIRED_JAVA) {
+        if (javaMajor > 0 && javaMajor < Brand.REQUIRED_JAVA) {
             console.blank();
-            console.error(Brand.NAME + " needs Java " + REQUIRED_JAVA + " or newer, but " + javaPath
+            console.error(Brand.NAME + " needs Java " + Brand.REQUIRED_JAVA + " or newer, but " + javaPath
                 + " is Java " + javaMajor + ".");
-            console.error("Install Java " + REQUIRED_JAVA + " (e.g. https://adoptium.net) or point java= in "
+            console.error("Install Java " + Brand.REQUIRED_JAVA + " (e.g. https://adoptium.net) or point java= in "
                 + LoaderConfig.FILE_NAME + " at one.");
             return 1;
         }

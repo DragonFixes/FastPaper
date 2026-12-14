@@ -31,6 +31,11 @@ final class Brand {
     /** Shown after the name and Minecraft version in the banner. */
     static final String TAGLINE = "a performance fork of Paper, same gameplay";
 
+    /** Oldest Java release the server runs on; the loader checks it before downloading. */
+    static final int REQUIRED_JAVA = 25;
+    /** Example Minecraft version in the comment of the {@code minecraft-version} setting. */
+    static final String MC_VERSION_EXAMPLE = "26.3";
+
     /** Whether the server loads mods, which adds a Mods row to the report. */
     static final boolean LOADS_MODS = false;
     /** Default of the {@code simd} setting: the server uses the Vector API. */

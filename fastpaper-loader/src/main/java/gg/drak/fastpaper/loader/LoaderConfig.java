@@ -38,7 +38,7 @@ final class LoaderConfig {
     private static List<Entry> entries(String defaultMcVersion) {
         List<Entry> entries = new ArrayList<>();
         entries.add(new Entry("minecraft-version", defaultMcVersion,
-            "Minecraft version to run, such as 26.3, or \"latest\" for the newest published build."));
+            "Minecraft version to run, such as " + Brand.MC_VERSION_EXAMPLE + ", or \"latest\" for the newest published build."));
         entries.add(new Entry("channel", "stable", "Release channel: stable, beta or experimental."));
         entries.add(new Entry("build", "latest", "\"latest\", or a build number to stay on that build."));
         entries.add(new Entry("auto-update", "true",
