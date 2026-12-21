@@ -1091,11 +1091,15 @@ except those marked FastPaper:
   generated with.
 
 **Worlds that already ran with secure seed on** place structures and ores differently in chunks generated from
-now on. Existing chunks are not touched.
+now on. Existing chunks are not touched. The feature seed is saved in each world's `world_gen_settings.dat`. Starting
+the server with secure seed off drops it from that file, and turning it on again picks a new one; note the seed from
+`/seed` first.
 
 Faster random generator: trial chamber room choices, structure block replacements and structure block palettes used
 the gameplay random, so they did not match the vanilla seed although `enable-for-worldgen` was off. They now use
-`RandomSource.createForWorldgen`, which follows that switch. Only chunks generated from now on change.
+`RandomSource.createForWorldgen`, which follows that switch. Only chunks generated from now on change; a
+structure that was half generated before the update can show the old block pattern in one part and the vanilla
+pattern in the rest.
 
 Not ported: the branch's terrain secure seed (experimental, unfinished upstream).
 
