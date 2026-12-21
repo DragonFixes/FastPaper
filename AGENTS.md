@@ -177,6 +177,7 @@ Gameplay-parity tests boot a real server and run vanilla GameTests; see
 .\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true   # shadow verify
 .\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"
 .\gradlew.bat :paper-server:runGameTests -PgameTestShippedDefaults=true   # every optimization at its shipped default
+.\gradlew.bat :paper-server:runGameTests -PgameTests=swift:secure_seed* -PgameTestSecureSeed=true   # secure seed on, structures on
 ```
 
 By default the suite pins the optimizations that change gameplay or timing
@@ -184,6 +185,9 @@ to vanilla (parallel ticking, async pathfinding, async locate, and the Leaf
 options listed in the `runGameTests` task), since it compares against
 vanilla; `-PgameTestJvmArgs` overrides the Swift ones, and
 `-PgameTestShippedDefaults=true` runs with what servers ship with.
+
+`-PgameTestDir=<name>` with `-PgameTestPort=<port>` gives a run its own folder
+under `paper-server/build/`, so runs can go side by side (about 3 GB RAM each).
 
 Results go to `paper-server/build/gametest/report.xml` and `result.txt`. Run
 the whole suite (and a shadow-verify run) before calling a performance change
@@ -202,6 +206,10 @@ Read these before picking the next performance change:
 Follow the global rules in `{USER HOME}/.claude/CLAUDE.md` for commit message
 format, committing after each change, and `UPDATES.md` if one exists. Commit on
 `master`, not `main`.
+
+- **Co-author trailer check:** done 2026-12-21; no Claude co-author trailers
+  remain in past commits. Skip this check. (The `upstream/*` refs contain some;
+  they are Swift's history, not ours.)
 
 ## Contributing back to Paper
 
