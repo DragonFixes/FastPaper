@@ -196,7 +196,7 @@ public class CraftChunk implements Chunk {
             return true;
         }
         return org.dreeam.leaf.config.modules.misc.SecureSeed.enabled
-            ? level.getChunk(this.getX(), this.getZ()).isSlimeChunk()
+            ? su.plo.matter.WorldgenCryptoRandom.seedSlimeChunk(this.level, this.getX(), this.getZ()).nextInt(10) == 0
             : WorldgenRandom.seedSlimeChunk(this.getX(), this.getZ(), this.getWorld().getSeed(), level.spigotConfig.slimeSeed).nextInt(10) == 0; // Paper;
         // Leaf end - Matter - Secure Seed
     }

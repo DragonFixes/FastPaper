@@ -1,0 +1,236 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 21 Dec 2026 10:25:07 -0500
+Subject: [PATCH] FastPaper: secure seed fixes and vanilla worldgen randoms
+
+Secure seed fixes ported from Leaf's fix/secure-seed branch
+(Winds-Studio/Leaf@f634d32d, "Fix existing issues of secure seed"), plus
+ocean monuments rebuilt with the secure random after a chunk load.
+Structure randoms follow the worldgen switch of the faster random generator.
+
+diff --git a/net/minecraft/server/commands/SeedCommand.java b/net/minecraft/server/commands/SeedCommand.java
+index f99c0c95aa4519ac0ce913032788aa168f44feef..57ce065146ae41864b5d16352e7cd93d2ae614bf 100644
+--- a/net/minecraft/server/commands/SeedCommand.java
++++ b/net/minecraft/server/commands/SeedCommand.java
+@@ -15,11 +15,10 @@ public class SeedCommand {
+                 c.getSource().sendSuccess(() -> Component.translatable("commands.seed.success", seedText), false);
+                 // Leaf start - Matter - Secure Seed command
+                 if (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
+-                    su.plo.matter.Globals.setupGlobals(c.getSource().getLevel());
+-                    String seedStr = su.plo.matter.Globals.seedToString(su.plo.matter.Globals.worldSeed);
++                    String seedStr = su.plo.matter.Globals.seedToString(c.getSource().getLevel().worldGenSettings.options().featureSeed());
+                     Component featureSeedComponent = ComponentUtils.copyOnClickText(seedStr);
+ 
+-                    c.getSource().sendSuccess(() -> Component.translatable(("Feature seed: %s"), featureSeedComponent), false);
++                    c.getSource().sendSuccess(() -> Component.literal("Feature seed: ").append(featureSeedComponent), false);
+                 }
+                 // Leaf end - Matter - Secure Seed command
+                 return (int)seed;
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index ab2c1e3b3d703b4cb82acf83dc3de5b6fd377d7a..87e0e8e096668ac381442e6a13756f95179df3a5 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -233,6 +233,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     private final WeatherData weatherData;
+     public final net.minecraft.world.level.timers.TimerQueue<net.minecraft.server.MinecraftServer> scheduledEvents;
+     public final WorldGenSettings worldGenSettings;
++    public final su.plo.matter.Globals.@Nullable DimensionSeed matter$dimensionSeed; // Leaf - Matter - Secure Seed
+     private @Nullable ServerClockManager clockManager;
+     public boolean hasPhysicsEvent = true; // Paper - BlockPhysicsEvent
+     public boolean hasEntityMoveEvent; // Paper - Add EntityMoveEvent
+@@ -691,6 +692,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         this.uuid = loadedWorldData.uuid();
+         this.levelLoadListener = new net.minecraft.server.level.progress.LoggingLevelLoadListener(false, this);
+         this.worldGenSettings = worldGenSettings;
++        this.matter$dimensionSeed = org.dreeam.leaf.config.modules.misc.SecureSeed.enabled ? su.plo.matter.Globals.createDimensionSeed(dimension) : null; // Leaf - Matter - Secure Seed
+         this.scheduledEvents = savedDataStorage.computeIfAbsent(net.minecraft.world.level.timers.TimerQueue.TYPE);
+         // CraftBukkit end
+         this.tickTime = tickTime;
+diff --git a/net/minecraft/util/RandomSource.java b/net/minecraft/util/RandomSource.java
+index bce2fc4fa3fc56edb2a29e5ba695ac8f4afa30f7..5e6cc0714079c24d5826b503f1a986a1f615ad3f 100644
+--- a/net/minecraft/util/RandomSource.java
++++ b/net/minecraft/util/RandomSource.java
+@@ -29,6 +29,15 @@ public interface RandomSource {
+                 : new LegacyRandomSource(seed);
+     }
+ 
++    // FastPaper start - world generation follows its own switch, so structures keep matching the seed
++    /** A seeded random for world generation: the vanilla one unless the faster generator is on for worldgen too. */
++    static RandomSource createForWorldgen(final long seed) {
++        return org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled()
++                ? new org.dreeam.leaf.util.math.random.FasterRandomSource(seed)
++                : new LegacyRandomSource(seed);
++    }
++    // FastPaper end
++
+     static RandomSource createForSlimeChunk(final long seed) {
+         return org.dreeam.leaf.config.modules.opt.FastRNG.enabled && !org.dreeam.leaf.config.modules.opt.FastRNG.useLegacyForSlimeChunk
+                 ? new org.dreeam.leaf.util.math.random.FasterRandomSource(seed)
+diff --git a/net/minecraft/world/entity/monster/cubemob/Slime.java b/net/minecraft/world/entity/monster/cubemob/Slime.java
+index 0e582eab13bfbfa3e973b8308eb01ba1ba1b00ab..e0af09eb4acec62b54e7e6fd192614bf9429a078 100644
+--- a/net/minecraft/world/entity/monster/cubemob/Slime.java
++++ b/net/minecraft/world/entity/monster/cubemob/Slime.java
+@@ -171,7 +171,7 @@ public class Slime extends AbstractCubeMob implements Enemy {
+             ChunkPos chunkPos = ChunkPos.containing(pos);
+             // Leaf start - Matter - Secure Seed
+             boolean slimeChunk = level.getMinecraftWorld().paperConfig().entities.spawning.allChunksAreSlimeChunks || (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled
+-                ? level.getChunk(chunkPos.x(), chunkPos.z()).isSlimeChunk()
++                ? level.getChunk(chunkPos.x(), chunkPos.z()).isSlimeChunk(level.getMinecraftWorld())
+                 : WorldgenRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z(), worldGenLevel.getSeed(), level.getMinecraftWorld().spigotConfig.slimeSeed).nextInt(10) == 0); // Paper
+             // Leaf end - Matter - Secure Seed
+             // Paper start - Replace rules for Height in Slime Chunks
+diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
+index 363f0e8579b2f46a6b804b3477923d50182a3455..f4ea4d0854148986ec1fcd1a816af8c19a4df1fe 100644
+--- a/net/minecraft/world/level/chunk/ChunkAccess.java
++++ b/net/minecraft/world/level/chunk/ChunkAccess.java
+@@ -206,10 +206,10 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+     }
+ 
+     // Leaf start - Matter - Secure Seed
+-    public boolean isSlimeChunk() {
++    public boolean isSlimeChunk(final net.minecraft.server.level.ServerLevel level) {
+         if (!hasComputedSlimeChunk) {
++            slimeChunk = su.plo.matter.WorldgenCryptoRandom.seedSlimeChunk(level, chunkPos.x(), chunkPos.z()).nextInt(10) == 0;
+             hasComputedSlimeChunk = true;
+-            slimeChunk = su.plo.matter.WorldgenCryptoRandom.seedSlimeChunk(chunkPos.x(), chunkPos.z()).nextInt(10) == 0;
+         }
+ 
+         return slimeChunk;
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+index 6d453411faa989785325caf8c259da7e52dbe3eb..8e18feb6a8c0311e12e04067145995a1895cd577 100644
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -404,6 +404,7 @@ public record SerializableChunkData(
+         }
+ 
+         Heightmap.primeHeightmaps(chunk, toPrime);
++        su.plo.matter.Globals.setupGlobals(level); // FastPaper - Secure Seed: ocean monuments are rebuilt from the seed while loading
+         chunk.setAllStarts(unpackStructureStart(StructurePieceSerializationContext.fromLevel(level), this.structureData, level.getSeed()));
+         chunk.setAllReferences(unpackStructureReferences(level.registryAccess(), pos, this.structureData));
+ 
+diff --git a/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java b/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
+index 6881651f45b02ed207dd35aad73c0e0fffd0e37c..b223abf9f1edc5651941484ff1411f6feb1bb295 100644
+--- a/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
++++ b/net/minecraft/world/level/levelgen/structure/placement/AbstractSpreadingStructurePlacement.java
+@@ -122,28 +122,50 @@ public abstract class AbstractSpreadingStructurePlacement implements StructurePl
+     }
+ 
+     private static boolean legacyProbabilityReducerWithDouble(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs
+-        WorldgenRandom random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
+-        if (saltOverride == null) { // Paper - Add missing structure set seed configs
+-        random.setLargeFeatureSeed(seed, sourceX, sourceZ);
+-        // Paper start - Add missing structure set seed configs
++        // Leaf start - Matter - Secure Seed
++        WorldgenRandom random;
++        if (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
++            random = new su.plo.matter.WorldgenCryptoRandom(sourceX, sourceZ, su.plo.matter.Globals.Salt.MINESHAFT_FEATURE, saltOverride != null ? saltOverride : 0);
+         } else {
+-            random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, saltOverride);
++            random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
++            if (saltOverride == null) { // Paper - Add missing structure set seed configs
++            random.setLargeFeatureSeed(seed, sourceX, sourceZ);
++            // Paper start - Add missing structure set seed configs
++            } else {
++                random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, saltOverride);
++            }
++            // Paper end - Add missing structure set seed configs
+         }
+-        // Paper end - Add missing structure set seed configs
++        // Leaf end - Matter - Secure Seed
+         return random.nextDouble() < probability;
+     }
+ 
+     private static boolean legacyArbitrarySaltProbabilityReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs
+-        WorldgenRandom random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
+-        random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, saltOverride != null ? saltOverride : HIGHLY_ARBITRARY_RANDOM_SALT); // Paper - Add missing structure set seed configs
++        // Leaf start - Matter - Secure Seed
++        int effectiveSalt = saltOverride != null ? saltOverride : HIGHLY_ARBITRARY_RANDOM_SALT; // Paper - Add missing structure set seed configs
++        WorldgenRandom random;
++        if (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
++            random = new su.plo.matter.WorldgenCryptoRandom(sourceX, sourceZ, su.plo.matter.Globals.Salt.BURIED_TREASURE_FEATURE, effectiveSalt);
++        } else {
++            random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
++            random.setLargeFeatureWithSalt(seed, sourceX, sourceZ, effectiveSalt);
++        }
++        // Leaf end - Matter - Secure Seed
+         return random.nextFloat() < probability;
+     }
+ 
+     private static boolean legacyPillagerOutpostReducer(final long seed, final int salt, final int sourceX, final int sourceZ, final float probability, final @org.jspecify.annotations.Nullable Integer saltOverride) { // Paper - Add missing structure set seed configs; ignore here
+         int cx = sourceX >> 4;
+         int cz = sourceZ >> 4;
+-        WorldgenRandom random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
+-        random.setSeed(cx ^ cz << 4 ^ seed);
++        // Leaf start - Matter - Secure Seed
++        WorldgenRandom random;
++        if (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
++            random = new su.plo.matter.WorldgenCryptoRandom(cx, cz, su.plo.matter.Globals.Salt.PILLAGER_OUTPOST_FEATURE, 0);
++        } else {
++            random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(0L) : new LegacyRandomSource(0L)); // Leaf - Faster random generator
++            random.setSeed(cx ^ cz << 4 ^ seed);
++        }
++        // Leaf end - Matter - Secure Seed
+         random.nextInt();
+         return random.nextInt((int)(1.0F / probability)) == 0;
+     }
+diff --git a/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java b/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
+index 6e297120bbda2e45601a05c7c9a301f483bed8aa..8e6ad62211487a5101cbbf0960e1681887e05d1b 100644
+--- a/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
++++ b/net/minecraft/world/level/levelgen/structure/pools/alias/PoolAliasLookup.java
+@@ -21,7 +21,7 @@ public interface PoolAliasLookup {
+             return EMPTY;
+         }
+ 
+-        RandomSource random = RandomSource.create(seed).forkPositional().at(pos);
++        RandomSource random = RandomSource.createForWorldgen(seed).forkPositional().at(pos); // FastPaper - worldgen random follows the worldgen switch
+         Builder<ResourceKey<StructureTemplatePool>, ResourceKey<StructureTemplatePool>> builder = ImmutableMap.builder();
+         poolAliasBindings.forEach(binding -> binding.forEachResolved(random, builder::put));
+         Map<ResourceKey<StructureTemplatePool>, ResourceKey<StructureTemplatePool>> aliasMappings = builder.build();
+diff --git a/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java b/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
+index a2d1013d5b70ec0398bb9774a36435da03925d14..d28eb1b22336f07ae0dfc674edfc96fd259c269e 100644
+--- a/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
++++ b/net/minecraft/world/level/levelgen/structure/structures/OceanMonumentStructure.java
+@@ -56,8 +56,15 @@ public class OceanMonumentStructure extends Structure {
+             return savedPieces;
+         }
+ 
+-        WorldgenRandom random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(RandomSupport.generateUniqueSeed()) : new LegacyRandomSource(RandomSupport.generateUniqueSeed())); // Leaf - Faster random generator
+-        random.setLargeFeatureSeed(seed, chunkPos.x(), chunkPos.z());
++        // FastPaper start - Secure Seed: the same random the monument was generated with (Structure.GenerationContext#makeRandom)
++        WorldgenRandom random;
++        if (org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
++            random = new su.plo.matter.WorldgenCryptoRandom(chunkPos.x(), chunkPos.z(), su.plo.matter.Globals.Salt.GENERATE_FEATURE, seed);
++        } else {
++            random = new WorldgenRandom(org.dreeam.leaf.config.modules.opt.FastRNG.worldgenEnabled() ? new org.dreeam.leaf.util.math.random.FasterRandomSource(RandomSupport.generateUniqueSeed()) : new LegacyRandomSource(RandomSupport.generateUniqueSeed())); // Leaf - Faster random generator
++            random.setLargeFeatureSeed(seed, chunkPos.x(), chunkPos.z());
++        }
++        // FastPaper end
+         StructurePiece oldTopPiece = savedPieces.pieces().get(0);
+         BoundingBox oldBoundingBox = oldTopPiece.getBoundingBox();
+         int west = oldBoundingBox.minX();
+diff --git a/net/minecraft/world/level/levelgen/structure/templatesystem/RuleProcessor.java b/net/minecraft/world/level/levelgen/structure/templatesystem/RuleProcessor.java
+index ab3ee99ae5235b27d5c3d6ee3bf20a780dfea8a1..158ed75dd31736cb52d1de556735cb6b03c2a223 100644
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/RuleProcessor.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/RuleProcessor.java
+@@ -29,7 +29,7 @@ public class RuleProcessor implements StructureProcessor {
+         final StructureTemplate.StructureBlockInfo processedBlockInfo,
+         final StructurePlaceSettings settings
+     ) {
+-        RandomSource random = RandomSource.create(Mth.getSeed(processedBlockInfo.pos()));
++        RandomSource random = RandomSource.createForWorldgen(Mth.getSeed(processedBlockInfo.pos())); // FastPaper - worldgen random follows the worldgen switch
+ 
+         for (ProcessorRule rule : this.rules) {
+             if (rule.test(level, processedBlockInfo.state(), templateRelativePos, processedBlockInfo.pos(), referencePos, random)) {
+diff --git a/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java b/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java
+index 60b098937d71e82c0dd12b7793121df3628d5d7a..c3e36e1eabfd33741364de199012b82fe1d43dd6 100644
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings.java
+@@ -111,7 +111,7 @@ public class StructurePlaceSettings {
+         if (this.random != null) {
+             return this.random;
+         } else {
+-            return pos == null ? RandomSource.create(Util.getMillis()) : RandomSource.create(Mth.getSeed(pos));
++            return pos == null ? RandomSource.create(Util.getMillis()) : RandomSource.createForWorldgen(Mth.getSeed(pos)); // FastPaper - worldgen random follows the worldgen switch
+         }
+     }
+ 

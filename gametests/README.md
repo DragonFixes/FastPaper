@@ -11,6 +11,7 @@ vanilla behaviour down so an optimisation that changes it fails the build.
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true          # shadow verify (see below)
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"   # parallel entity ticking (patch 0045)
 ./gradlew :paper-server:runGameTests -PgameTestShippedDefaults=true                  # every optimisation at its shipped default
+./gradlew :paper-server:runGameTests -PgameTests=swift:secure_seed* -PgameTestSecureSeed=true   # secure seed and structures on
 ```
 
 The server ships with every optimisation on, including the ones that change tick order, timing or gameplay.

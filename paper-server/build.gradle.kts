@@ -406,7 +406,8 @@ tasks.register<JavaExec>("runGameTests") {
     description = "Run GameTest-framework parity tests inside a real Paper server (see io.papermc.paper.swift.gametest)"
     mainClass.set("org.bukkit.craftbukkit.Main")
     classpath(sourceSets.main.map { it.runtimeClasspath })
-    val base = layout.buildDirectory.dir("gametest")
+    // -PgameTestDir=<name> gives a run its own folder under build/, so suites can run side by side (with -PgameTestPort)
+    val base = layout.buildDirectory.dir(providers.gradleProperty("gameTestDir").getOrElse("gametest"))
     val runDir = base.map { it.dir("run") }
     workingDir = runDir.get().asFile
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-modules=jdk.incubator.vector", "-Xms2G", "-Xmx2G")
@@ -442,6 +443,8 @@ tasks.register<JavaExec>("runGameTests") {
             .filter { key -> extraJvmArgs.none { it.startsWith("-D$key=") } }
             .forEach { systemProperty(it, false) }
     }
+    // -PgameTestSecureSeed=true turns the secure seed and structures on, for swift:secure_seed_locate
+    val secureSeed = providers.gradleProperty("gameTestSecureSeed").map { it.toBoolean() }.getOrElse(false)
     val packs = providers.gradleProperty("gameTestPacks").orElse(rootProject.layout.projectDirectory.dir("gametests/packs").asFile.absolutePath)
     val runDirFile = runDir.get().asFile
     val keepWorld = providers.gradleProperty("gameTestKeepWorld").map { it.toBoolean() }.getOrElse(false)
@@ -487,13 +490,16 @@ tasks.register<JavaExec>("runGameTests") {
                 |  optimize-mob-despawn: false
                 |network:
                 |  async-switch-state: false
+                |misc:
+                |  secure-seed:
+                |    enabled: $secureSeed
                 |""".trimMargin()
             )
         }
         dir.resolve("eula.txt").writeText("eula=true\n")
         dir.resolve("server.properties").writeText(
             listOf(
-                "level-type=minecraft\\:flat", "generate-structures=false", "online-mode=false", "server-port=$port",
+                "level-type=minecraft\\:flat", "generate-structures=$secureSeed", "online-mode=false", "server-port=$port",
                 "spawn-protection=0", "view-distance=4", "simulation-distance=4", "enable-query=false",
                 "spawn-monsters=false", "spawn-animals=false", "max-players=1"
             ).joinToString("\n", postfix = "\n")

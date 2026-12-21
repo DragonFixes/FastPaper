@@ -10,6 +10,7 @@ public class SecureSeed extends ConfigModule {
     }
 
     public static boolean enabled = false;
+    private static boolean initialized;
 
     @Override
     public void onLoaded() {
@@ -19,6 +20,11 @@ public class SecureSeed extends ConfigModule {
             """
                 安全种子开启后, 所有矿物与结构都将使用1024位的种子进行生成, 无法被破解.""");
 
-        enabled = globalConfig.getBoolean(basePath() + ".enabled", enabled);
+        // Worlds and the WorldOptions codec capture the switch at startup, so a config reload must not flip it.
+        final boolean configured = globalConfig.getBoolean(basePath() + ".enabled", enabled);
+        if (!initialized) {
+            initialized = true;
+            enabled = configured;
+        }
     }
 }

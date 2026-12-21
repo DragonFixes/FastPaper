@@ -104,8 +104,10 @@ public final class AsyncLocate {
             return CompletableFuture.completedFuture(generator.searchNearestMapStructure(
                 level, request.structures(), request.origin(), request.radius(), true));
         }
-        return submit(() -> generator.searchNearestMapStructure(
-            level, request.structures(), request.origin(), request.radius(), false));
+        return submit(() -> {
+            su.plo.matter.Globals.setupGlobals(level); // the secure seed and dimension are per thread
+            return generator.searchNearestMapStructure(level, request.structures(), request.origin(), request.radius(), false);
+        });
     }
 
     /** {@link #structure(ServerLevel, HolderSet, BlockPos, int)} for a structure tag; completes with the position. */

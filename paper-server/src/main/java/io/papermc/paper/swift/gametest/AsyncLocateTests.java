@@ -1,14 +1,23 @@
 package io.papermc.paper.swift.gametest;
 
+import com.mojang.datafixers.util.Pair;
 import io.papermc.paper.fastpaper.locate.AsyncLocate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
+import net.minecraft.world.level.levelgen.structure.Structure;
 
 /**
  * FastPaper - {@code /locate} with {@code async-locate.enabled}, run as a fake player.
@@ -78,6 +87,34 @@ final class AsyncLocateTests {
             } else {
                 helper.succeed();
             }
+        });
+    }
+
+    /**
+     * With the secure seed on, a locate thread finds the same Nether fortress as the main thread: both must use the
+     * feature seed and the dimension of the searched level. Needs {@code -PgameTestSecureSeed=true}; without the
+     * secure seed there is nothing to compare and the test passes.
+     */
+    static void secureSeedLocate(final GameTestHelper helper) {
+        if (!org.dreeam.leaf.config.modules.misc.SecureSeed.enabled) {
+            helper.succeed();
+            return;
+        }
+        final ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+        final HolderSet<Structure> fortress = HolderSet.direct(
+            nether.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.FORTRESS));
+        final CompletableFuture<Pair<BlockPos, Holder<Structure>>> search = AsyncLocate.structure(nether, fortress, BlockPos.ZERO, 20);
+        final Pair<BlockPos, Holder<Structure>> expected = nether.getChunkSource().getGenerator()
+            .findNearestMapStructure(nether, fortress, BlockPos.ZERO, 20, false);
+        if (expected == null) {
+            helper.fail(Component.literal("no fortress found on the main thread"));
+            return;
+        }
+        helper.succeedWhen(() -> {
+            helper.assertTrue(search.isDone(), Component.literal("async search still running"));
+            final Pair<BlockPos, Holder<Structure>> found = search.join();
+            helper.assertTrue(found != null && found.getFirst().equals(expected.getFirst()),
+                Component.literal("locate thread found " + found + ", main thread " + expected));
         });
     }
 

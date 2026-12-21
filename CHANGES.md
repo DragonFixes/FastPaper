@@ -55,6 +55,7 @@ Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further 
 | 0050+ | Brain sensors sort one packed array instead of two (same order) | `swift.sensorSortPacked` |
 | 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | `fastpaper.asyncLocate` |
 | 0113 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
+| 0114 | Secure seed fixes; structure randoms stay vanilla while only gameplay uses the faster random generator | `misc.secure-seed.enabled` (off), `performance.faster-random-generator.enable-for-worldgen` (off) in `leaf-global.yml` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -1066,6 +1067,40 @@ config keys stay but do nothing. "AppleCore" has no modern server protocol; Appl
 
 **Code:** `org.leavesmc.leaves.protocol` (`core`, `jade`, `AppleSkinProtocol`, `AsteorBarProtocol`,
 `XaeroMapProtocol`). **Tests:** compile and checkstyle only; not yet tried with the client mods.
+
+## 0114: secure seed fixes and vanilla worldgen randoms
+
+Secure seed (Matter, by plasmoapp, via Leaf; in 0068) places ores, structures and slime chunks from a 1024-bit
+feature seed instead of the 64-bit world seed. It stays **off by default** (`misc.secure-seed.enabled` in
+`config/leaf-global.yml`), since turning it on changes where new chunks place them. With it off, this patch changes
+nothing about it. The fixes come from Leaf's unmerged `fix/secure-seed` branch
+([Winds-Studio/Leaf@f634d32d](https://github.com/Winds-Studio/Leaf/commit/f634d32d69ba1d492ce1ed8d26ddb4a3d6d9d215)),
+except those marked FastPaper:
+
+- 64-bit reads aligned to a word returned 0, and reads across two words dropped or mixed up bits.
+- Mineshafts, buried treasure and pillager outposts still used the 64-bit seed for their placement chance.
+- The feature seed was one global array shared by every world. It is now set per thread from the world being
+  generated, so worlds made by plugins use the feature seed saved with them.
+- Dimensions were told apart by their position in the world list. They now have fixed ids (custom ones by name).
+- Slime chunk checks used whichever dimension the thread had last worked on.
+- `/seed` shows the feature seed of the world it is run in.
+- `/leaf reload` no longer flips the switch on a running server; it needs a restart.
+- FastPaper: async locate sets the seed and dimension on its own threads, so `/locate`, eyes of ender and dolphins
+  find what the world generates.
+- FastPaper: ocean monuments, which are rebuilt from the seed when a chunk loads, use the secure random they were
+  generated with.
+
+**Worlds that already ran with secure seed on** place structures and ores differently in chunks generated from
+now on. Existing chunks are not touched.
+
+Faster random generator: trial chamber room choices, structure block replacements and structure block palettes used
+the gameplay random, so they did not match the vanilla seed although `enable-for-worldgen` was off. They now use
+`RandomSource.createForWorldgen`, which follows that switch. Only chunks generated from now on change.
+
+Not ported: the branch's terrain secure seed (experimental, unfinished upstream).
+
+**Tests:** `SecureSeedTest` (unit) and `secure_seed_locate` (GameTest, needs `-PgameTestSecureSeed=true`).
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
