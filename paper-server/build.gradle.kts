@@ -126,7 +126,7 @@ dependencies {
     implementation("com.github.luben:zstd-jni:1.5.7-9") // Luminol - Buffered Linear
     implementation("net.openhft:zero-allocation-hashing:2026.0") // Luminol - Buffered Linear
     implementation("com.github.ben-manes.caffeine:caffeine:3.2.4")
-    implementation(platform("ca.spottedleaf.leafpile:bom:1.3.2"))
+    implementation(platform("ca.spottedleaf.leafpile:bom:1.3.3"))
     implementation("ca.spottedleaf.leafpile:common")
     implementation("ca.spottedleaf.leafpile:concurrentutil")
     implementation("ca.spottedleaf.leafpile:converter")
@@ -151,7 +151,7 @@ dependencies {
     }
     implementation("io.netty:netty-codec-haproxy:4.2.17.Final") // Add support for proxy protocol
     implementation("org.apache.logging.log4j:log4j-iostreams:2.26.0")
-    implementation("org.ow2.asm:asm-commons:9.10.1")
+    implementation("org.ow2.asm:asm-commons:9.11.1")
     implementation("org.spongepowered:configurate-yaml:4.2.0")
 
     // Purpur libraries
@@ -175,7 +175,7 @@ dependencies {
     testImplementation("org.hamcrest:hamcrest:2.2")
     testImplementation("org.mockito:mockito-core:5.22.0")
     mockitoAgent("org.mockito:mockito-core:5.22.0") { isTransitive = false } // Configure mockito agent that is needed in newer java versions
-    testImplementation("org.ow2.asm:asm-tree:9.10.1")
+    testImplementation("org.ow2.asm:asm-tree:9.11.1")
     testImplementation("org.junit-pioneer:junit-pioneer:2.3.0") // CartesianTest
 
     // Spark

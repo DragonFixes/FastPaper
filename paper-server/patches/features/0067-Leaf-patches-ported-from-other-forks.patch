@@ -190,10 +190,10 @@ index 706f529a7d1064aad128b1ee8c82f6319daa8d01..512d39bf1e9d47788224e2ce1f1ae43c
      }
  
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index 6994d87b4ce41aea26ed0c82cf576910f593a392..8aa4d3604d9cbe75cea6600872dccb43a172f9e7 100644
+index 9e1efa1d1ffa810cd0e772a902434f29cd501221..1ef838feef148e0f965754acca614abbc6e8031f 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-@@ -551,7 +551,7 @@ public final class ChunkHolderManager {
+@@ -552,7 +552,7 @@ public final class ChunkHolderManager {
  
      public <T> boolean addTicketAtLevel(final TicketType type, final ChunkPos chunkPos, final int level,
                                          final T identifier) {
@@ -202,7 +202,7 @@ index 6994d87b4ce41aea26ed0c82cf576910f593a392..8aa4d3604d9cbe75cea6600872dccb43
      }
  
      public <T> boolean addTicketAtLevel(final TicketType type, final int chunkX, final int chunkZ, final int level,
-@@ -668,7 +668,7 @@ public final class ChunkHolderManager {
+@@ -669,7 +669,7 @@ public final class ChunkHolderManager {
      }
  
      public <T> boolean removeTicketAtLevel(final TicketType type, final ChunkPos chunkPos, final int level, final T identifier) {
@@ -211,7 +211,7 @@ index 6994d87b4ce41aea26ed0c82cf576910f593a392..8aa4d3604d9cbe75cea6600872dccb43
      }
  
      public <T> boolean removeTicketAtLevel(final TicketType type, final int chunkX, final int chunkZ, final int level, final T identifier) {
-@@ -1367,7 +1367,7 @@ public final class ChunkHolderManager {
+@@ -1368,7 +1368,7 @@ public final class ChunkHolderManager {
          }
  
          public static <T> TicketOperation<T, T> addOp(final ChunkPos chunk, final TicketType type, final int ticketLevel, final T identifier) {
@@ -220,7 +220,7 @@ index 6994d87b4ce41aea26ed0c82cf576910f593a392..8aa4d3604d9cbe75cea6600872dccb43
          }
  
          public static <T> TicketOperation<T, T> addOp(final int chunkX, final int chunkZ, final TicketType type, final int ticketLevel, final T identifier) {
-@@ -1379,7 +1379,7 @@ public final class ChunkHolderManager {
+@@ -1380,7 +1380,7 @@ public final class ChunkHolderManager {
          }
  
          public static <T> TicketOperation<T, T> removeOp(final ChunkPos chunk, final TicketType type, final int ticketLevel, final T identifier) {
@@ -254,33 +254,33 @@ index ef896fd3cad9ad8b67f5048fab2cfe28559bdca5..e859cc266fe385949a058b85fa6be9c6
                      valueInMap = new ServerChunkTasks(
                              keyInMap, ServerLightQueue.this.lightInterface, ServerLightQueue.this, priority
 diff --git a/io/papermc/paper/command/subcommands/FixLightCommand.java b/io/papermc/paper/command/subcommands/FixLightCommand.java
-index c7303da057111baae585143979e7b1ffba0aad86..c321af2682e4d42ce34fbb8440bc417f7433fcbf 100644
+index c2254a04bc92c40f3fc7a006c24f70dc50bc2e66..1b88c067ddc681955964d767fa536d46830ea1b6 100644
 --- a/io/papermc/paper/command/subcommands/FixLightCommand.java
 +++ b/io/papermc/paper/command/subcommands/FixLightCommand.java
-@@ -95,17 +95,20 @@ public final class FixLightCommand implements PaperSubcommand {
+@@ -90,17 +90,20 @@ public final class FixLightCommand implements PaperSubcommand {
          ((StarLightLightingProvider)lightengine).starlight$serverRelightChunks(chunks,
              (final ChunkPos chunkPos) -> {
                  ++relitChunks[0];
 -                sender.getBukkitEntity().sendMessage(text().color(DARK_AQUA).append(
 -                    text("Relit chunk ", BLUE), text(chunkPos.toString()),
--                    text(", progress: ", BLUE), text(ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%")
+-                    text(", progress: ", BLUE), text(DecimalFormats.ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%")
 -                ));
 +                sender.getBukkitEntity().sendActionBar(text().color(DARK_AQUA).append(
 +                    text("Relighting Chunks: ", DARK_AQUA), text(chunkPos.toString()),
 +                    text(" " + relitChunks[0], net.kyori.adventure.text.format.NamedTextColor.YELLOW),
 +                    text("/", DARK_AQUA),
 +                    text(pending[0] + " ", net.kyori.adventure.text.format.NamedTextColor.YELLOW),
-+                    text("(" + ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%)", net.kyori.adventure.text.format.NamedTextColor.YELLOW)
++                    text("(" + DecimalFormats.ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%)", net.kyori.adventure.text.format.NamedTextColor.YELLOW)
 +                )); // Leaf - Parchment - Make FixLight use action bar
              },
              (final int totalRelit) -> {
                  final long end = System.nanoTime();
                  sender.getBukkitEntity().sendMessage(text().color(DARK_AQUA).append(
 -                    text("Relit ", BLUE), text(totalRelit),
--                    text(" chunks. Took ", BLUE), text(ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms")
+-                    text(" chunks. Took ", BLUE), text(DecimalFormats.ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms")
 -                ));
 +                    text("Relit ", DARK_AQUA), text(totalRelit, net.kyori.adventure.text.format.NamedTextColor.YELLOW),
-+                    text(" chunks. Took ", DARK_AQUA), text(ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms", net.kyori.adventure.text.format.NamedTextColor.YELLOW)
++                    text(" chunks. Took ", DARK_AQUA), text(DecimalFormats.ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms", net.kyori.adventure.text.format.NamedTextColor.YELLOW)
 +                )); // Leaf - Parchment - Make FixLight use action bar
                  if (done != null) {
                      done.run();
@@ -863,7 +863,7 @@ index ed3742d925910f47227bbd69df54a33d8610d031..d02302b409f7026f7c0fb70ed8f673c2
  
      public ChatDecorator getChatDecorator() {
 diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
-index 8bd2d78be2f85bb94b14fa25160d861676a743b7..55b1463df92251eb6e17479f7a5ca75276e88f8f 100644
+index 1f3d36c9b9c24a724ad2a75aac47475ee26dde28..60c3c07855a89fb90eef90ce2228825d3bcf2a26 100644
 --- a/net/minecraft/server/PlayerAdvancements.java
 +++ b/net/minecraft/server/PlayerAdvancements.java
 @@ -60,7 +60,7 @@ public class PlayerAdvancements {
@@ -1232,10 +1232,10 @@ index f5cc29830a26b303185164d3fadfbac2de2dc0aa..06f0d23c6d49f7e34d2c882176148652
      }
  
 diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
-index 70769a9c177bd846b1c8306af32e14e95d6c39be..4f2344b6e4fe6aebdbb7ca2ad65365515d8e2424 100644
+index 2fd7ce2685a23e4e5e16246a88053070aafec2bc..90d44e31c0946bb01af8c47d2b1410521233a3f3 100644
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -190,8 +190,11 @@ public class ServerEntity {
+@@ -189,8 +189,11 @@ public class ServerEntity {
                      packet = this.createMovePacket(position, yRotn, xRotn, shouldSendPosition, shouldSendRotation);
                  }
  
@@ -1247,7 +1247,7 @@ index 70769a9c177bd846b1c8306af32e14e95d6c39be..4f2344b6e4fe6aebdbb7ca2ad6536551
                      double diff = movement.distanceToSqr(this.lastSentMovement);
                      if (diff > 1.0E-7 || diff > 0.0 && movement.lengthSqr() == 0.0) {
                          this.lastSentMovement = movement;
-@@ -209,6 +212,7 @@ public class ServerEntity {
+@@ -208,6 +211,7 @@ public class ServerEntity {
                              this.synchronizer.sendToTrackingPlayers(new ClientboundSetEntityMotionPacket(this.entity.getId(), this.lastSentMovement));
                          }
                      }
@@ -1255,7 +1255,7 @@ index 70769a9c177bd846b1c8306af32e14e95d6c39be..4f2344b6e4fe6aebdbb7ca2ad6536551
                  }
  
                  if (packet != null) {
-@@ -310,6 +314,17 @@ public class ServerEntity {
+@@ -309,6 +313,17 @@ public class ServerEntity {
          return false;
      }
  
@@ -1273,7 +1273,7 @@ index 70769a9c177bd846b1c8306af32e14e95d6c39be..4f2344b6e4fe6aebdbb7ca2ad6536551
      private void handleMinecartPosRot(final NewMinecartBehavior newMinecartBehavior, final byte yRotn, final byte xRotn, final boolean shouldSendRotation) {
          this.sendDirtyEntityData();
          if (newMinecartBehavior.lerpSteps.isEmpty()) {
-@@ -448,7 +463,7 @@ public class ServerEntity {
+@@ -447,7 +462,7 @@ public class ServerEntity {
                  this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes));
              }
  
@@ -1283,7 +1283,7 @@ index 70769a9c177bd846b1c8306af32e14e95d6c39be..4f2344b6e4fe6aebdbb7ca2ad6536551
      }
  
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e1329e1644b6 100644
+index 6abeffed9de4f8a913f69f91e4eadbd054b57529..87f17aeb6f20688ddeb272f0845d7d8acd9299e5 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -550,7 +550,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -1295,7 +1295,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
              return;
          }
  
-@@ -693,6 +693,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -695,6 +695,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              generator = new org.bukkit.craftbukkit.generator.CustomChunkGenerator(this, generator, gen);
          }
          // CraftBukkit end
@@ -1303,7 +1303,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          boolean syncWrites = server.forceSynchronousWrites();
          DataFixer fixerUpper = server.getFixerUpper();
          // Paper - rewrite chunk system
-@@ -908,13 +909,15 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -910,13 +911,15 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              }
  
              io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
@@ -1320,7 +1320,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
                                  profiler.pop();
                                  if (true) { // Paper - rewrite chunk system
                                      Entity vehicle = entity.getVehicle();
-@@ -1012,7 +1015,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1014,7 +1017,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
          final LevelChunkSection[] sections = chunk.getSections();
          final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
@@ -1329,7 +1329,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          final boolean doubleTickFluids = !ca.spottedleaf.moonrise.common.PlatformHooks.get().configFixMC224294();
  
          final ChunkPos cpos = chunk.getPos();
-@@ -1058,8 +1061,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1060,8 +1063,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
      // Paper end - optimise random ticking
  
@@ -1340,7 +1340,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          ChunkPos chunkPos = chunk.getPos();
          int minX = chunkPos.getMinBlockX();
          int minZ = chunkPos.getMinBlockZ();
-@@ -2548,7 +2552,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2550,7 +2554,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
          for (int i = 0; i < receivers.size(); i++) { // Paper - particle API
              ServerPlayer player = receivers.get(i); // Paper - particle API
@@ -1349,7 +1349,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
              if (this.sendParticles(player, overrideLimiter, x, y, z, packet)) {
                  result++;
              }
-@@ -2557,6 +2561,48 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2559,6 +2563,48 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          return result;
      }
  
@@ -1398,7 +1398,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
      public <T extends ParticleOptions> boolean sendParticles(
          final ServerPlayer player,
          final T particle,
-@@ -3079,7 +3125,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3078,7 +3124,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      public boolean areEntitiesActuallyLoadedAndTicking(final ChunkPos pos) {
          // Paper start - rewrite chunk system
@@ -1407,7 +1407,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          return chunkHolder != null && chunkHolder.isEntityTickingReady();
          // Paper end - rewrite chunk system
      }
-@@ -3099,7 +3145,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3098,7 +3144,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      public boolean canSpawnEntitiesInChunk(final ChunkPos pos) {
          // Paper start - rewrite chunk system
@@ -1417,7 +1417,7 @@ index 6749eaa605565b8ea31c6c2c15725b35b00ee2d8..20e5d7b80fef1d5469afdeefa573e132
          // Paper end - rewrite chunk system
      }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index deeca9cf5d64020e427d5df7d116ed9a12c627db..2c4dd8aa1f3da2b4d64f4f97c1285978687ee914 100644
+index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a5d57c2a4 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
 @@ -451,6 +451,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
@@ -1547,7 +1547,7 @@ index 8387d4b0aaee0b9426680729f435a6cc7a8168fa..9120e1b06948df255475921ccc7e32ce
              }
          }
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a5150918054f80 100644
+index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb88ed8cf4 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -365,17 +365,12 @@ public class ServerGamePacketListenerImpl
@@ -1592,7 +1592,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
                  this.disconnectAsync(Component.literal("Book too large!"), org.bukkit.event.player.PlayerKickEvent.Cause.ILLEGAL_ACTION); // Paper - kick event cause // Paper - add proper async disconnect
                  return;
              }
-@@ -2256,8 +2251,13 @@ public class ServerGamePacketListenerImpl
+@@ -2258,8 +2253,13 @@ public class ServerGamePacketListenerImpl
                  BlockPos pos = blockHit.getBlockPos();
                  if (this.player.isWithinBlockInteractionRange(pos, 1.0)) {
                      Vec3 distance = location.subtract(Vec3.atCenterOf(pos));
@@ -1608,7 +1608,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
                          Direction direction = blockHit.getDirection();
                          this.player.resetLastActionTime();
                          int maxY = level.getMaxY();
-@@ -2514,6 +2514,7 @@ public class ServerGamePacketListenerImpl
+@@ -2526,6 +2526,7 @@ public class ServerGamePacketListenerImpl
  
      @Override
      public void handleChatCommand(final ServerboundChatCommandPacket packet) {
@@ -1616,7 +1616,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
          this.tryHandleChat(packet.command(), true, () -> {
              // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
              if (this.player.hasDisconnected()) {
-@@ -2522,7 +2523,7 @@ public class ServerGamePacketListenerImpl
+@@ -2534,7 +2535,7 @@ public class ServerGamePacketListenerImpl
              // CraftBukkit end
              this.performUnsignedChatCommand(packet.command());
              this.detectCommandRateSpam(packet.command()); // Spigot - spam exclusions
@@ -1625,7 +1625,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
      }
  
      // CraftBukkit start
-@@ -2555,6 +2556,7 @@ public class ServerGamePacketListenerImpl
+@@ -2567,6 +2568,7 @@ public class ServerGamePacketListenerImpl
      public void handleSignedChatCommand(final ServerboundChatCommandSignedPacket packet) {
          Optional<LastSeenMessages> unpackedLastSeen = this.unpackAndApplyLastSeen(packet.lastSeenMessages());
          if (!unpackedLastSeen.isEmpty()) {
@@ -1633,7 +1633,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
              this.tryHandleChat(packet.command(), true, () -> {
                  // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
                  if (this.player.hasDisconnected()) {
-@@ -2563,7 +2565,7 @@ public class ServerGamePacketListenerImpl
+@@ -2575,7 +2577,7 @@ public class ServerGamePacketListenerImpl
                  // CraftBukkit end
                  this.performSignedChatCommand(packet, unpackedLastSeen.get());
                  this.detectCommandRateSpam(packet.command()); // Spigot - spam exclusions
@@ -1642,7 +1642,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
          }
      }
  
-@@ -2669,11 +2671,16 @@ public class ServerGamePacketListenerImpl
+@@ -2681,11 +2683,16 @@ public class ServerGamePacketListenerImpl
      }
  
      private void tryHandleChat(final String message, final boolean isCommand, final Runnable chatHandler, final boolean sync) { // CraftBukkit
@@ -1660,7 +1660,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
              this.player.resetLastActionTime();
              // CraftBukkit start
              if (sync) {
-@@ -2685,6 +2692,43 @@ public class ServerGamePacketListenerImpl
+@@ -2697,6 +2704,43 @@ public class ServerGamePacketListenerImpl
          }
      }
  
@@ -1704,7 +1704,7 @@ index 585b783380723253445bce4350eb993b263f9283..e4d372548ce4216c273c8e46d2a51509
      private Optional<LastSeenMessages> unpackAndApplyLastSeen(final LastSeenMessages.Update update) {
          synchronized (this.lastSeenMessages) {
              Optional var10000;
-@@ -2908,10 +2952,22 @@ public class ServerGamePacketListenerImpl
+@@ -2920,10 +2964,22 @@ public class ServerGamePacketListenerImpl
  
      public void sendPlayerChatMessage(final PlayerChatMessage message, final ChatType.Bound chatType) {
          // CraftBukkit start - SPIGOT-7262: if hidden we have to send as disguised message. Query whether we should send at all (but changing this may not be expected).
@@ -1910,7 +1910,7 @@ index 6f18226ea5e01900d4d7683567e33d65a8baf384..f40ea57b1cf6d0cd85746119a1d29a6e
          }
  
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index 0b24986a9ec761535a0d5626e07c092628e5600e..a1057af37e8f51150811a8e14a2c869fbc4f5006 100644
+index a629426222dde091fc342631bde506d9c659a918..f45d3be86aa0aa3ee852d8724dfd50811461228b 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
 @@ -137,6 +137,7 @@ public abstract class PlayerList {
@@ -1940,7 +1940,7 @@ index 0b24986a9ec761535a0d5626e07c092628e5600e..a1057af37e8f51150811a8e14a2c869f
              this.server.getPlayerList().broadcastSystemMessage(joinMessage, false); // Paper - Adventure
          }
 @@ -454,6 +455,7 @@ public abstract class PlayerList {
-     public net.kyori.adventure.text.@Nullable Component remove(final ServerPlayer player, final net.kyori.adventure.text.Component leaveMessage) {
+     public net.kyori.adventure.text.@Nullable Component remove(final ServerPlayer player, final net.kyori.adventure.text.@Nullable Component leaveMessage) {
          // Paper end - Fix kick event leave message not being sent
          org.purpurmc.purpur.task.BossBarTask.removeFromAll(player.getBukkitEntity()); // Purpur - Implement TPSBar
 +        net.minecraft.server.network.ServerGamePacketListenerImpl.afkCooldown.removeLong(player.getBukkitEntity().getUniqueId()); // Leaf - Improve Purpur AFK system
@@ -2664,7 +2664,7 @@ index 16f93e7a1a89a1581dbbe1235ced1863126dc007..e7d4037e81e0e813aa1db8538d808533
      private int repairPlayerItems(final ServerPlayer player, final int amount) {
          Optional<EnchantedItemInUse> selected = level().purpurConfig.useBetterMending ? EnchantmentHelper.getMostDamagedItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player) :EnchantmentHelper.getRandomItemWith(// Purpur - Add option to mend the most damaged equipment first
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d69b68aeb 100644
+index e24ff2db7f402620f75219eb3584e420ef4d6e8b..370f8171e4d55be3ea22153d82009b726f4f8912 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -235,6 +235,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -2741,7 +2741,7 @@ index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d
              return;
          }
          // CraftBukkit end
-@@ -2140,6 +2148,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -2141,6 +2149,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
      }
  
      public void knockback(double power, double xd, double zd, final DamageSource source, final float damage, final boolean comesFromEffect, @Nullable Entity attacker, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause eventCause) { // Paper - knockback events
@@ -2749,7 +2749,7 @@ index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d
          power *= 1.0 - this.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
          if (true || !(power <= 0.0)) { // CraftBukkit - Call event even when force is 0
              // this.needsSync = true; // Paper - moved down
-@@ -2179,6 +2188,20 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -2180,6 +2189,20 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          // Paper end - knockback events
      }
  
@@ -2770,7 +2770,7 @@ index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d
      public void indicateDamage(final double xd, final double zd) {
      }
  
-@@ -3897,7 +3920,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -3898,7 +3921,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
              this.checkAutoSpinAttack(beforeTravelBox, this.getBoundingBox());
          }
  
@@ -2779,7 +2779,7 @@ index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d
          profiler.pop();
          // Paper start - Add EntityMoveEvent
          // Purpur start - Ridables
-@@ -4034,7 +4057,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -4035,7 +4058,12 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
              return;
          }
          // Paper end - don't run getEntities if we're not going to use its result
@@ -2793,7 +2793,7 @@ index 6b14bf1d8e2e3f697d4b705c00aaab4c75447b35..716eac2d255f8871dfae25fb6935d00d
          if (!pushableEntities.isEmpty()) {
              if (this.level() instanceof ServerLevel serverLevel) {
                  // Paper - don't run getEntities if we're not going to use its result; moved up
-@@ -4071,6 +4099,42 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -4072,6 +4100,42 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          }
      }
  
@@ -3610,7 +3610,7 @@ index 4ad9a8d54bb804c8692f9eba0f7c5affca8d6de3..f8910ff5c1d6ad4fa8b486e0988d594f
          profiler.pop();
          profiler.push("allayActivityUpdate");
 diff --git a/net/minecraft/world/entity/animal/armadillo/Armadillo.java b/net/minecraft/world/entity/animal/armadillo/Armadillo.java
-index 91c74cf194c11f90954853b14dbdb08a178a36bf..9f5c072903651aa5f869525157db93aeb63557a2 100644
+index 8b70318df35d4253181d1165a97bd44f9c0ef9e2..b447eefa1a02404c9cf827d2f90bb203ce6d6788 100644
 --- a/net/minecraft/world/entity/animal/armadillo/Armadillo.java
 +++ b/net/minecraft/world/entity/animal/armadillo/Armadillo.java
 @@ -187,10 +187,12 @@ public class Armadillo extends Animal {
@@ -3741,7 +3741,7 @@ index 79e1e1a0664cb08c1263f43b8abc3dae2828863f..5f5550cbcfc46d4ec8880bf6ec148d76
          profiler.pop();
          profiler.push("frogActivityUpdate");
 diff --git a/net/minecraft/world/entity/animal/frog/Tadpole.java b/net/minecraft/world/entity/animal/frog/Tadpole.java
-index 30b538a10497d7808217cdcc161161a0feea505e..840d5d07f2351fc67fc27c2f535ac7a148bd3e38 100644
+index c62021194a2675bf2f5c1fa618e0889caa7a7653..436b0860d67041fd2515293923a08a703844a70d 100644
 --- a/net/minecraft/world/entity/animal/frog/Tadpole.java
 +++ b/net/minecraft/world/entity/animal/frog/Tadpole.java
 @@ -99,6 +99,23 @@ public class Tadpole extends AbstractFish {
@@ -7204,7 +7204,7 @@ index 627efd9f5f29b9411d1907ce91515da1154cc4fe..a2d1013d5b70ec0398bb9774a36435da
          StructurePiece oldTopPiece = savedPieces.pieces().get(0);
          BoundingBox oldBoundingBox = oldTopPiece.getBoundingBox();
 diff --git a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
-index dbad8927a43c4bffcfe4e7596c50ab4c7cc9d7d9..d96051f07cb6a9327f99c29c62b62919336af237 100644
+index 285d12ac8ea44b364f2c478eb383fc84230cde80..eb43a56e813b720dd6cfc22cc022e3dc2751f051 100644
 --- a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
 +++ b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
 @@ -156,6 +156,7 @@ public class MapItemSavedData extends SavedData {

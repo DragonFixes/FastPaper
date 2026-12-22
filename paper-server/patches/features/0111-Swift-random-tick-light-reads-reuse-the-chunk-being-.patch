@@ -41,7 +41,7 @@ index 11f4f97b8b3a41d9cc84e7d9a01dbd465687fe81..b2cbe602d153da27f8af3262a5a3eb83
      }
  
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 1adcc0576308aab07b7ed73c214066f5ebd710c1..ab2c1e3b3d703b4cb82acf83dc3de5b6fd377d7a 100644
+index da88938f65b8d6ddf85c27e817384bfb589ec5ca..bc25c4eb53e8e07ddefeca13c719d0f4ca5f1e08 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -239,6 +239,13 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -58,7 +58,7 @@ index 1adcc0576308aab07b7ed73c214066f5ebd710c1..ab2c1e3b3d703b4cb82acf83dc3de5b6
      public boolean hasRidableMoveEvent = false; // Purpur - Ridables
      private @Nullable WorldBorder worldBorder; // Leaf - Cache world border
  
-@@ -1057,6 +1064,13 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1059,6 +1066,13 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      // Paper start - optimise random ticking
      private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
@@ -72,7 +72,7 @@ index 1adcc0576308aab07b7ed73c214066f5ebd710c1..ab2c1e3b3d703b4cb82acf83dc3de5b6
          final LevelChunkSection[] sections = chunk.getSections();
          final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
          final net.minecraft.world.level.levelgen.BitRandomSource simpleRandom = this.simpleRandom; // Leaf - Faster random generator - upcasting
-@@ -1104,6 +1118,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1106,6 +1120,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          }
  
          return;

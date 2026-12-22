@@ -1116,6 +1116,18 @@ reloads. No switch (a correctness fix).
 **Tests:** `ghastling_drops_baby_steering` (fails without the fix), `ghastling_grows_in_air`,
 `ghastling_grows_on_ground`, `ghastling_growth_client_and_save`.
 
+## 0116-0117: Paper's map patches (Paper `ver/26.3`)
+
+Paper's own feature patches 0036 (rework map holder tracking) and 0037 (unload unused map data), kept at the end of
+the series so the FastPaper numbers stay valid.
+
+FastPaper adaptation: Paper drops a carried map that was not ticked during the tick. With Leaf's
+`only-tick-items-in-hand` (on by default) maps outside the hands are not ticked, so their player marker would vanish
+and the whole map would be sent again each time it is held. Players who carry a map they have held now keep all
+their maps up to date from the inventory in that mode.
+
+**Tests:** `carried_map_stays_held` (hand-only ticking on and off).
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests

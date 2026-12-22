@@ -113,6 +113,7 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("ghastling_grows_in_air"), GhastlingGrowthTests::inAir);
         register.accept(key("ghastling_drops_baby_steering"), GhastlingGrowthTests::dropsBabySteering);
         register.accept(key("ghastling_growth_client_and_save"), GhastlingGrowthTests::clientAndSave);
+        register.accept(key("carried_map_stays_held"), CarriedMapTests::staysHeldOutsideHands);
         register.accept(key("dropper_drops_into_up_column"), DropperTests::dropsIntoUpColumn);
         register.accept(key("dropper_drops_into_down_column"), DropperTests::dropsIntoDownColumn);
         register.accept(key("dropper_drops_into_water"), DropperTests::dropsIntoWater);

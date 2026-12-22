@@ -81,7 +81,7 @@ index 7d9b040b4784be83fee7a5dd55fad74a941bddc8..65f1159158341d9214dcec1891b640ef
              return this.indexOf(entity) != -1;
          }
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index efb135ccfe79e3b9ca54240ddb4da5cc4fa1a457..0d8546e9a9f559214789c0bdbca821d465b0f413 100644
+index 9eebf835777e38255cc60bd14fedfc624f23da64..73c21c66c67e2db1f99c4f3b4e87fe509ce9dd29 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -2473,6 +2473,18 @@ public abstract class Entity
@@ -104,10 +104,10 @@ index efb135ccfe79e3b9ca54240ddb4da5cc4fa1a457..0d8546e9a9f559214789c0bdbca821d4
                          this.push(-xa, 0.0, -za);
                      }
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index f5c999d5fb3870facae5a998fc758700e5a9b474..9fb1fdaa482ebbc3620cadb2b6eab1b29ae3f9f6 100644
+index df323c87b60c73728221f7e034f18f38de86faf3..92283789fa978558305ae24c8602f0b7ef54e4bd 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -3923,6 +3923,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -3924,6 +3924,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
                          }
                      }
  

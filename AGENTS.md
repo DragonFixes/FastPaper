@@ -49,6 +49,11 @@ Never push to `paper` or `upstream`. Push to `origin` only when the user asks.
 
 ### Pulling in Paper and Swift updates
 
+FastPaper is on Minecraft 26.3. Paper develops 26.4.1 on `paper/main` and keeps 26.3 fixes on `paper/ver/26.3`, so
+merge **`paper/ver/26.3`**; merging `paper/main` is a Minecraft version update. New Paper feature patches reuse
+numbers FastPaper already has: rename them to the end of the series before `applyPatches`, so the numbers in
+`CHANGES.md` stay valid. The mirror commands below apply again once FastPaper moves to the version on `paper/main`.
+
 ```powershell
 git fetch --all --prune
 git switch main; git merge --ff-only paper/main     # keep the mirror current

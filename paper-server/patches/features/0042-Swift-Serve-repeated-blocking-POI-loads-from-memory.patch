@@ -66,10 +66,10 @@ index e9dc38d934ede23f17e18893ee207d9fbbd26449..44c1780c3e10802806760482263fa3d1
          } else {
              // we're waiting on a task we didn't schedule, so raise its priority to what we want
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index e984597384eba6b8ac877f2803bdbed754ac7ba8..8578f2c0e4f2dbb259e9a876b88d2cb37821861b 100644
+index 4b9b5b4cb02f28978a907cc8dc5ea612e7f077bf..7e97bed18108ce92276945f172fe30f2ab5a13bf 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-@@ -1121,6 +1121,7 @@ public final class ChunkHolderManager {
+@@ -1122,6 +1122,7 @@ public final class ChunkHolderManager {
              try {
                  current = this.getOrCreateChunkHolder(chunkX, chunkZ);
                  if (null == (ret = current.getPoiChunk())) {
@@ -77,7 +77,7 @@ index e984597384eba6b8ac877f2803bdbed754ac7ba8..8578f2c0e4f2dbb259e9a876b88d2cb3
                      loadTask = current.getOrLoadPoiData((final GenericDataLoadTask.TaskResult<PoiChunk, Throwable> result) -> {
                          completed.setPlain(result.left());
                          isCompleted.set(true);
-@@ -1140,6 +1141,8 @@ public final class ChunkHolderManager {
+@@ -1141,6 +1142,8 @@ public final class ChunkHolderManager {
          }
  
          if (loadTask != null) {
@@ -86,7 +86,7 @@ index e984597384eba6b8ac877f2803bdbed754ac7ba8..8578f2c0e4f2dbb259e9a876b88d2cb3
              loadTask.schedule();
  
              // Note: no need to busy wait on the chunk queue, poi load will complete off-main
-@@ -1153,6 +1156,7 @@ public final class ChunkHolderManager {
+@@ -1154,6 +1157,7 @@ public final class ChunkHolderManager {
              if (interrupted) {
                  Thread.currentThread().interrupt();
              }

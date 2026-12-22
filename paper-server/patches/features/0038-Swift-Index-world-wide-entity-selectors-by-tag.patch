@@ -129,10 +129,10 @@ index 56955ce3058d0c976f9781aa7db782fa280cb29e..f7ef16781989f6ccc01880ca6f122198
              }, ALWAYS_AVAILABLE, Component.translatable("argument.entity.options.tag.description"));
              register("nbt", parser -> {
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 630918efb9b72a11545f7ab293d517a5b3acefd9..c7aca4fb8fbfea24d59559730c68365ec33bf548 100644
+index fe8252a333a10b31cff19abbce14340ab6a5194b..8258fcbaf9edda77aa3fbc836a4fb6046bcf9cf0 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1551,9 +1551,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1553,9 +1553,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      // Swift start - selector entity index
      /** {@link #getEntities(EntityTypeTest, Predicate, List, int)} for world-wide entity selectors: same results, same order. */
      public <T extends Entity> void swift$getEntitiesForSelector(

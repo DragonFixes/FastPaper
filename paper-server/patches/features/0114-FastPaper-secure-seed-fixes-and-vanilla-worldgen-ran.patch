@@ -27,7 +27,7 @@ index f99c0c95aa4519ac0ce913032788aa168f44feef..57ce065146ae41864b5d16352e7cd93d
                  // Leaf end - Matter - Secure Seed command
                  return (int)seed;
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index ab2c1e3b3d703b4cb82acf83dc3de5b6fd377d7a..87e0e8e096668ac381442e6a13756f95179df3a5 100644
+index bc25c4eb53e8e07ddefeca13c719d0f4ca5f1e08..64b14e18a3c0934a0447b8d0a10df40d9e029e67 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -233,6 +233,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -38,7 +38,7 @@ index ab2c1e3b3d703b4cb82acf83dc3de5b6fd377d7a..87e0e8e096668ac381442e6a13756f95
      private @Nullable ServerClockManager clockManager;
      public boolean hasPhysicsEvent = true; // Paper - BlockPhysicsEvent
      public boolean hasEntityMoveEvent; // Paper - Add EntityMoveEvent
-@@ -691,6 +692,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -693,6 +694,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          this.uuid = loadedWorldData.uuid();
          this.levelLoadListener = new net.minecraft.server.level.progress.LoggingLevelLoadListener(false, this);
          this.worldGenSettings = worldGenSettings;

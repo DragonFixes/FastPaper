@@ -6,7 +6,7 @@ Subject: [PATCH] Swift: read the teleport column's chunk once in
 
 
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 523ad4fb8caab5f1ff506172b8420ba9ce56b175..eb9c927e6a4c36a063093dbc18f4200e27c82b51 100644
+index c4ab68fa0bc7009c20142005a5046da32c632e0e..9fc18ca66c706247de592452949d9c6285a50c87 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -111,6 +111,7 @@ import net.minecraft.world.item.enchantment.effects.EnchantmentLocationBasedEffe
@@ -27,7 +27,7 @@ index 523ad4fb8caab5f1ff506172b8420ba9ce56b175..eb9c927e6a4c36a063093dbc18f4200e
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final String TAG_ACTIVE_EFFECTS = "active_effects";
      public static final String TAG_ATTRIBUTES = "attributes";
-@@ -4749,10 +4753,17 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -4750,10 +4754,17 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          WorldBorder worldBorder = level.getWorldBorder();
          Vec3 clamped = worldBorder.clampVec3ToBound(xx, y, zz);
          BlockPos.MutableBlockPos pos = BlockPos.containing(clamped).mutable();

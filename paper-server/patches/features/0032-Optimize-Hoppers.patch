@@ -48,7 +48,7 @@ index 0000000000000000000000000000000000000000..24a2090e068ad3c0d08705050944abdf
 +    }
 +}
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index bd5efcf1dee77c204bf29ef4693ac54146e8d901..7517b872794f3bbe556f3abbeb294f426c8da899 100644
+index 95553a085186b24ac169d1672431bf69bf42c5d2..ec039e286e66f147435d1fc70c798c89f56dbf9e 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -1799,6 +1799,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
@@ -60,10 +60,10 @@ index bd5efcf1dee77c204bf29ef4693ac54146e8d901..7517b872794f3bbe556f3abbeb294f42
              profiler.push("tick");
  
 diff --git a/net/minecraft/world/item/ItemStack.java b/net/minecraft/world/item/ItemStack.java
-index c6c872b55cc14a966f39ba5c35f953fd28fd077e..a3f49f73617e381b6ae9d587b30ecb901fe4cc5b 100644
+index f0a05f1332120e913baba2b66f64133e4a61624e..00e76e19b15d26164c5f16203c56654666337ed2 100644
 --- a/net/minecraft/world/item/ItemStack.java
 +++ b/net/minecraft/world/item/ItemStack.java
-@@ -786,11 +786,17 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
+@@ -796,11 +796,17 @@ public final class ItemStack implements DataComponentHolder, ItemInstance {
      }
  
      public ItemStack copy() {
@@ -84,7 +84,7 @@ index c6c872b55cc14a966f39ba5c35f953fd28fd077e..a3f49f73617e381b6ae9d587b30ecb90
          return copy;
      }
 diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
-index d3f17088d8f0592ef1231cf3f8bb3ca83170de0b..ddda24a55201de2136fc6dd2cb863d609925d0ca 100644
+index 1f9e6d4d782505ffb17ae5d5bb1f2672c5a43c3f..37f5c96a0b00f56b06b04d4fa8f5562ee6055865 100644
 --- a/net/minecraft/world/level/block/entity/BlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BlockEntity.java
 @@ -39,6 +39,7 @@ import org.jspecify.annotations.Nullable;
