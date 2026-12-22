@@ -1105,6 +1105,17 @@ Not ported: the branch's terrain secure seed (experimental, unfinished upstream)
 
 **Tests:** `SecureSeedTest` (unit) and `secure_seed_locate` (GameTest, needs `-PgameTestSecureSeed=true`).
 
+## 0115: grown ghastlings keep no baby steering
+
+A vanilla bug fix. A ghastling flies by setting its movement inputs (`yya` for up and down); a happy ghast pushes its
+motion directly and never touches them. `yya` does not decay, so a ghastling that grew up while flying kept its last
+climb or dive input: the happy ghast was pushed up or down constantly, until it was unloaded or stood still for a
+player. The inputs are now cleared when it grows up. Happy ghasts already stuck this way recover when their chunk
+reloads. No switch (a correctness fix).
+
+**Tests:** `ghastling_drops_baby_steering` (fails without the fix), `ghastling_grows_in_air`,
+`ghastling_grows_on_ground`, `ghastling_growth_client_and_save`.
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests

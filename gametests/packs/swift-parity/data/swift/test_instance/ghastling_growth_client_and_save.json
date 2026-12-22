@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:ghastling_growth_client_and_save",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 100,
+  "setup_ticks": 0,
+  "required": true
+}

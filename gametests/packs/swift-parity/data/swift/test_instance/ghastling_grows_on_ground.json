@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "swift:ghastling_grows_on_ground",
+  "environment": "swift:default",
+  "structure": "swift:platform",
+  "max_ticks": 300,
+  "setup_ticks": 0,
+  "required": true
+}

@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 21 Dec 2026 20:12:03 -0500
+Subject: [PATCH] FastPaper: grown ghastlings keep no baby steering
+
+
+diff --git a/net/minecraft/world/entity/animal/happyghast/HappyGhast.java b/net/minecraft/world/entity/animal/happyghast/HappyGhast.java
+index 504c0a936dd64bc4b03ea79d167d6536a352e83b..8ab571bebe93f5c792dd711098552a5ed0226f32 100644
+--- a/net/minecraft/world/entity/animal/happyghast/HappyGhast.java
++++ b/net/minecraft/world/entity/animal/happyghast/HappyGhast.java
+@@ -123,6 +123,13 @@ public class HappyGhast extends Animal {
+         this.moveControl = new Ghast.GhastMoveControl<>(this, true, this::isOnStillTimeout);
+         this.lookControl = new HappyGhast.HappyGhastLookControl();
+         this.navigation = this.createNavigation(this.level());
++        // FastPaper start - grown ghastlings keep no baby steering
++        // The baby's FlyingMoveControl steers through these inputs. GhastMoveControl only ever pushes the motion and
++        // yya does not decay, so a value left here would push the adult up or down until it is unloaded.
++        this.setXxa(0.0F);
++        this.setYya(0.0F);
++        this.setZza(0.0F);
++        // FastPaper end - grown ghastlings keep no baby steering
+         if (this.level() instanceof ServerLevel serverLevel) {
+             this.removeAllGoals(goal -> true);
+             this.registerGoals();

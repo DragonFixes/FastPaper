@@ -109,6 +109,10 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("look_interact_type_index_differential"), SwiftLookInteractTests::differential);
         register.accept(key("look_interact_villager_targets_player"), SwiftLookInteractTests::villagerTargetsNearbyPlayer);
         register.accept(key("bench_look_interact"), SwiftLookInteractTests::bench);
+        register.accept(key("ghastling_grows_on_ground"), GhastlingGrowthTests::onGround);
+        register.accept(key("ghastling_grows_in_air"), GhastlingGrowthTests::inAir);
+        register.accept(key("ghastling_drops_baby_steering"), GhastlingGrowthTests::dropsBabySteering);
+        register.accept(key("ghastling_growth_client_and_save"), GhastlingGrowthTests::clientAndSave);
         register.accept(key("dropper_drops_into_up_column"), DropperTests::dropsIntoUpColumn);
         register.accept(key("dropper_drops_into_down_column"), DropperTests::dropsIntoDownColumn);
         register.accept(key("dropper_drops_into_water"), DropperTests::dropsIntoWater);
