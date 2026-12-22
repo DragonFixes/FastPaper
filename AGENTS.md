@@ -148,6 +148,25 @@ Publishing needs a WAPIC API key with `panel.software.publish` in
 with `! scripts\publish-jar.bat` when it is not set. The API lives in
 `C:\Development\DrakGG\DrakGGUtils` (`apps/wapic/src/routes/software.routes.ts`).
 
+## Release order
+
+When the user asks to push, publish or release, do these steps in this order. Finishing a change is not a request to
+release: commit it, then say that it is not pushed or published. Stop at the first step that fails.
+
+1. **Push** `master` to `origin`, once the change is committed and tested.
+2. **Build** the server jar from the pushed commit with a clean working tree (`scripts\build-deploy.bat`). If the
+   drive holding the repository is unreliable (check the System event log for `disk` and `Ntfs` errors), build in a
+   copy of the same commit on a healthy drive.
+3. **Publish to `beta`** (`scripts\publish-server.bat -Channel beta -Changes "..."`). Always pass `-Channel`: the
+   script defaults to `stable`. Servers running the loader use `stable`, so they do not pick this build up.
+4. **Check the beta build on a real server**, by the user or on a test server the user asked for. Report what was
+   checked.
+5. **Publish to `stable`** only after the user confirms the beta build, using the same jar
+   (`scripts\publish-server.bat -Channel stable -Jar <jar> -Changes "..."`). Every loader server installs it on its
+   next start.
+
+Skip `beta` only when the user explicitly asks to go straight to `stable`.
+
 ## Patch workflow
 
 `CONTRIBUTING.md` is Paper's guide and still applies to how patches are made.
