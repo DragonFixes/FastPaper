@@ -154,9 +154,8 @@ When the user asks to push, publish or release, do these steps in this order. Fi
 release: commit it, then say that it is not pushed or published. Stop at the first step that fails.
 
 1. **Push** `master` to `origin`, once the change is committed and tested.
-2. **Build** the server jar from the pushed commit with a clean working tree (`scripts\build-deploy.bat`). If the
-   drive holding the repository is unreliable (check the System event log for `disk` and `Ntfs` errors), build in a
-   copy of the same commit on a healthy drive.
+2. **Build** the server jar from the pushed commit with a clean working tree (`scripts\build-deploy.bat`), in
+   the repository on `D:`. That is the master copy; do not build releases from a copy elsewhere.
 3. **Publish to `beta`** (`scripts\publish-server.bat -Channel beta -Changes "..."`). Always pass `-Channel`: the
    script defaults to `stable`. Servers running the loader use `stable`, so they do not pick this build up.
 4. **Check the beta build on a real server**, by the user or on a test server the user asked for. Report what was
