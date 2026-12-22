@@ -139,7 +139,9 @@ Published loaders are served at
 `https://api.drak.gg/v1/software/server/fastpaper/loader/latest` (302 to the newest
 `fastpaper-loader` jar; route in DrakGGUtils `software.routes.ts`). Servers running the
 loader pick up a new server build on their next start; the loader asks for the `stable`
-channel by default, so a build published only to `beta` is not used by them.
+channel by default, so a build published only to `beta` is not used by them. A channel includes the more stable
+ones: `beta` takes the newest beta or stable build, `experimental` the newest of all three. The API matches a channel
+exactly, so the loader asks for each one and compares build numbers (`Updater#fetchBuild`).
 
 Jars over 90 MiB (or any with `-Direct`) skip the multipart upload: Cloudflare in front of api.drak.gg refuses bodies over 100 MB, so `publish-jar` reserves the build (`POST /api/v1/software/<project>/uploads`), PUTs the jar to the signed bucket URL it returns, then calls `.../complete`, where the API hashes the object before publishing. That path requires the master API key in `DRAKGG_API_TOKEN`.
 

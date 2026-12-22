@@ -30,7 +30,7 @@ are added to an existing file.
 | Key | Default | What it does |
 |---|---|---|
 | `minecraft-version` | the loader's version (26.3) | Version to run, or `latest` |
-| `channel` | `stable` | `stable`, `beta` or `experimental` |
+| `channel` | `stable` | `stable`; `beta` also gets stable builds; `experimental` gets every build. The newest one runs |
 | `build` | `latest` | A build number keeps the server on that build |
 | `auto-update` | `true` | `false` runs the cached jar without checking |
 | `api-url` | `https://api.drak.gg` | Where builds come from |

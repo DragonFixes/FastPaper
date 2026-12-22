@@ -15,6 +15,8 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,13 +42,20 @@ final class Updater {
      * The API answered but refused the request, e.g. no build for that version or channel.
      * Unlike a network failure, retrying or checking the connection does not help.
      */
-    static final class ApiRefusal extends IOException {
+    static class ApiRefusal extends IOException {
         ApiRefusal(String message) {
             super(message);
         }
 
         ApiRefusal(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /** The API has no such build. */
+    static final class NoBuild extends ApiRefusal {
+        NoBuild(String message) {
+            super(message);
         }
     }
 
@@ -139,15 +148,21 @@ final class Updater {
     BuildInfo fetchBuild(String mcVersion, String channel, String pinnedBuild) throws IOException {
         boolean latestMc = mcVersion == null || mcVersion.isEmpty() || mcVersion.equalsIgnoreCase("latest");
         boolean latestBuild = pinnedBuild == null || pinnedBuild.isEmpty() || pinnedBuild.equalsIgnoreCase("latest");
-        String path;
         if (latestBuild) {
-            StringBuilder query = new StringBuilder();
-            if (!latestMc) query.append("mc=").append(encode(mcVersion));
-            if (channel != null && !channel.isEmpty()) {
-                if (query.length() > 0) query.append('&');
-                query.append("channel=").append(encode(channel));
+            BuildInfo newest = null;
+            NoBuild refusal = null;
+            // The API answers for exactly one channel. Only "no such build" skips a channel: ignoring any other
+            // failure could move the server back to an older build.
+            for (String wanted : channelsFor(channel)) {
+                try {
+                    BuildInfo build = fetch(latestPath(latestMc ? null : mcVersion, wanted));
+                    if (newest == null || isNewer(build, newest)) newest = build;
+                } catch (NoBuild e) {
+                    if (refusal == null) refusal = e;
+                }
             }
-            path = "/api/v1/software/" + PROJECT + "/latest" + (query.length() > 0 ? "?" + query : "");
+            if (newest == null) throw refusal;
+            return newest;
         } else {
             if (latestMc) throw new IOException("build=" + pinnedBuild + " needs minecraft-version set to a version.");
             long build;
@@ -156,9 +171,54 @@ final class Updater {
             } catch (NumberFormatException e) {
                 throw new IOException("build must be \"latest\" or a number, not \"" + pinnedBuild + "\".");
             }
-            path = "/api/v1/software/" + PROJECT + "/builds/" + encode(mcVersion) + "/" + build;
+            return fetch("/api/v1/software/" + PROJECT + "/builds/" + encode(mcVersion) + "/" + build);
         }
+    }
 
+    /** The channels a setting takes builds from: its own and every more stable one. */
+    static List<String> channelsFor(String channel) {
+        String name = channel == null ? "" : channel.trim().toLowerCase(Locale.ROOT);
+        switch (name) {
+            case "experimental":
+                return Arrays.asList("experimental", "beta", "stable");
+            case "beta":
+                return Arrays.asList("beta", "stable");
+            default:
+                return Collections.singletonList(name);
+        }
+    }
+
+    /** Build numbers count up per Minecraft version, across all channels. */
+    static boolean isNewer(BuildInfo a, BuildInfo b) {
+        int versions = compareVersions(a.mcVersion, b.mcVersion);
+        return versions != 0 ? versions > 0 : a.build > b.build;
+    }
+
+    private static int compareVersions(String a, String b) {
+        String[] left = a.split("[^0-9]+");
+        String[] right = b.split("[^0-9]+");
+        for (int i = 0; i < Math.max(left.length, right.length); i++) {
+            int order = Integer.compare(versionPart(left, i), versionPart(right, i));
+            if (order != 0) return order;
+        }
+        return 0;
+    }
+
+    private static int versionPart(String[] parts, int index) {
+        return index >= parts.length || parts[index].isEmpty() ? 0 : Integer.parseInt(parts[index]);
+    }
+
+    private static String latestPath(String mcVersion, String channel) {
+        StringBuilder query = new StringBuilder();
+        if (mcVersion != null) query.append("mc=").append(encode(mcVersion));
+        if (!channel.isEmpty()) {
+            if (query.length() > 0) query.append('&');
+            query.append("channel=").append(encode(channel));
+        }
+        return "/api/v1/software/" + PROJECT + "/latest" + (query.length() > 0 ? "?" + query : "");
+    }
+
+    private BuildInfo fetch(String path) throws IOException {
         HttpURLConnection connection = open(apiUrl + path);
         connection.setRequestProperty("Accept", "application/json");
         int status = connection.getResponseCode();
@@ -175,7 +235,7 @@ final class Updater {
                 : ": " + firstLine(body.trim()));
             // A 5xx means the API is down for now; a 4xx is its answer to this request.
             if (status >= 500) throw new IOException(text);
-            throw new ApiRefusal(text);
+            throw status == 404 ? new NoBuild(text) : new ApiRefusal(text);
         }
         Map<String, Object> json = Json.object(Json.parse(body));
         return BuildInfo.fromApi(Json.object(json == null ? null : json.get("data")));

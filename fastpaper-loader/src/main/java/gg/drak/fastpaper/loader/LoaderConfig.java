@@ -39,7 +39,7 @@ final class LoaderConfig {
         List<Entry> entries = new ArrayList<>();
         entries.add(new Entry("minecraft-version", defaultMcVersion,
             "Minecraft version to run, such as " + Brand.MC_VERSION_EXAMPLE + ", or \"latest\" for the newest published build."));
-        entries.add(new Entry("channel", "stable", "Release channel: stable, beta or experimental."));
+        entries.add(new Entry("channel", "stable", "stable, beta (also gets stable builds) or experimental (gets every build)."));
         entries.add(new Entry("build", "latest", "\"latest\", or a build number to stay on that build."));
         entries.add(new Entry("auto-update", "true",
             "Check api.drak.gg for a newer build on every start. When false, the cached jar runs as is."));
