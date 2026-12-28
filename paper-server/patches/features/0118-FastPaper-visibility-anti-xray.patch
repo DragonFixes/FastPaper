@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 28 Dec 2026 00:57:42 -0500
+Subject: [PATCH] FastPaper: visibility anti-xray
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index 8b987ca4e1db327f42806083c25e758375a959ef..a32113951adc444fc17b68f44dd7f5fb72f406a1 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -224,6 +224,7 @@ public final class RegionizedPlayerChunkLoader {
+ 
+         loader.remove();
+         ((ChunkSystemServerPlayer)player).moonrise$setChunkLoader(null);
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.playerRemoved(player); // FastPaper - visibility anti-xray
+     }
+ 
+     public void setSendDistance(final int distance) {
+@@ -459,6 +460,7 @@ public final class RegionizedPlayerChunkLoader {
+             // Note: drop isAlive() check so that chunks properly unload client-side when the player dies
+             ((ChunkSystemChunkHolder)((ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager
+                 .getChunkHolder(chunkX, chunkZ).vanillaChunkHolder).moonrise$removeReceivedChunk(this.player);
++            io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkForgotten(this.player, chunkX, chunkZ); // FastPaper - visibility anti-xray
+             this.player.connection.send(new ClientboundForgetLevelChunkPacket(new ChunkPos(chunkX, chunkZ)));
+             // Paper start - PlayerChunkUnloadEvent
+             if (io.papermc.paper.event.packet.PlayerChunkUnloadEvent.getHandlerList().getRegisteredListeners().length > 0) {
+diff --git a/io/papermc/paper/FeatureHooks.java b/io/papermc/paper/FeatureHooks.java
+index f943a67365d04b72002e88386d7a8d2291b4d48e..5a65609988da3c400a9937329b499728a9565222 100644
+--- a/io/papermc/paper/FeatureHooks.java
++++ b/io/papermc/paper/FeatureHooks.java
+@@ -52,10 +52,18 @@ public final class FeatureHooks {
+ 
+     public static void sendChunkRefreshPackets(final List<ServerPlayer> playersInRange, final LevelChunk chunk) {
+         // Paper start - Anti-Xray
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkLoaded((net.minecraft.server.level.ServerLevel) chunk.getLevel(), chunk); // FastPaper - visibility anti-xray - plugins may have written the sections directly
+         final Map<Object, ClientboundLevelChunkWithLightPacket> refreshPackets = new HashMap<>();
+         for (final ServerPlayer player : playersInRange) {
+             if (player.connection == null) continue;
+ 
++            // FastPaper start - visibility anti-xray
++            final ClientboundLevelChunkWithLightPacket masked = io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkPacket(player, chunk);
++            if (masked != null) {
++                player.connection.send(masked);
++                continue;
++            }
++            // FastPaper end - visibility anti-xray
+             final Boolean shouldModify = chunk.getLevel().chunkPacketBlockController.shouldModify(player, chunk);
+             player.connection.send(refreshPackets.computeIfAbsent(shouldModify, s -> { // Use connection to prevent creating firing event
+                 return new ClientboundLevelChunkWithLightPacket(chunk, chunk.getLevel().getLightEngine(), null, null, (Boolean) s);
+diff --git a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+index 18d8d65e8a1d128ce8e737650cb9452c4379773b..b8ed849af5b97adc7b445dcd5dad4e555c4273d3 100644
+--- a/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
++++ b/net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData.java
+@@ -99,6 +99,34 @@ public class ClientboundLevelChunkPacketData {
+         }
+     }
+ 
++    // FastPaper start - visibility anti-xray
++    /** Takes serialised sections, and leaves out the block entities whose position the filter rejects. */
++    public ClientboundLevelChunkPacketData(final LevelChunk levelChunk, final byte[] buffer, final java.util.function.Predicate<BlockPos> blockEntityFilter) {
++        this.heightmaps = new java.util.EnumMap<>(Heightmap.Types.class);
++        for (final Entry<Heightmap.Types, Heightmap> entry : levelChunk.getHeightmaps()) {
++            if (entry.getKey().sendToClient()) {
++                this.heightmaps.put(entry.getKey(), entry.getValue().getRawData().clone());
++            }
++        }
++        this.buffer = buffer;
++        this.blockEntitiesData = Lists.newArrayList();
++        int totalTileEntities = 0;
++        for (final BlockEntity blockEntity : levelChunk.getBlockEntities().values()) {
++            if (!blockEntityFilter.test(blockEntity.getBlockPos())) {
++                continue;
++            }
++            if (++totalTileEntities > BLOCK_ENTITY_LIMIT) {
++                net.minecraft.network.protocol.Packet<ClientGamePacketListener> packet = blockEntity.getUpdatePacket();
++                if (packet != null) {
++                    this.extraPackets.add(packet);
++                    continue;
++                }
++            }
++            this.blockEntitiesData.add(ClientboundLevelChunkPacketData.BlockEntityInfo.create(blockEntity));
++        }
++    }
++    // FastPaper end - visibility anti-xray
++
+     private ClientboundLevelChunkPacketData(
+         final Map<Heightmap.Types, long[]> heightmaps, final byte[] buffer, final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData
+     ) {
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 5c9b10d84f3b2dd2fcb0fcf90dc4079d5a25a113..0bb43fd48370da1b1d1a9832c71affcd640f304c 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -2027,6 +2027,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         newLevels.remove(level.dimension());
+         this.levels = Collections.unmodifiableMap(newLevels);
+         this.levelArray = this.levels.values().toArray(new ServerLevel[0]); // Swift - level array iteration
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.levelClosed(level); // FastPaper - visibility anti-xray
+     }
+     // CraftBukkit end
+ 
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 12a7adab0e27a492bb3be3bf078579431658bae5..8a4bd5b96a04afa006c7506372b9234b1b7fd306 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1488,6 +1488,11 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+                     visibleToPlayer = false;
+                 }
+                 // CraftBukkit end
++                // FastPaper start - visibility anti-xray
++                if (visibleToPlayer && !io.papermc.paper.fastpaper.visibility.VisibilityHooks.canTrack(player, this.entity)) {
++                    visibleToPlayer = false;
++                }
++                // FastPaper end - visibility anti-xray
+                 if (visibleToPlayer) {
+                     if (this.seenBy.add(player.connection)) {
+                         final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async tracker: serialise pairing changes
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 4640f19ca3978b57f2ad5f90a107f72403fdce20..fbf25d4c283c6669b37cee79258b99140069be65 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -553,6 +553,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+                 profiler.pop();
+             }
+ 
++            io.papermc.paper.fastpaper.visibility.VisibilityHooks.tickLevel(this.level); // FastPaper - visibility anti-xray
+             this.broadcastChangedChunks(profiler);
+             profiler.pop();
+         }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index db1d38afd8ad48a5b3b7d1ebffc2ff31de282a06..b40b8efc93e556d898a9c42fae600859ae4de304 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -813,8 +813,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         this.chunkDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
+         // Paper end - rewrite chunk system
+         this.getCraftServer().addWorld(this.getWorld()); // CraftBukkit
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.levelCreated(this); // FastPaper - visibility anti-xray
+     }
+ 
++    public volatile io.papermc.paper.fastpaper.visibility.@org.jspecify.annotations.Nullable LevelVisibility fastpaper$visibility; // FastPaper - visibility anti-xray
++
+     // Paper start
+     @Override
+     public boolean hasChunk(int chunkX, int chunkZ) {
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index f88f680c350684f49a3bc238f0ef3512d622dd31..60b65e7d6889e31d498a5797868fc595f1530d98 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -236,6 +236,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     private static final boolean DEFAULT_SEEN_CREDITS = false;
+     private static final boolean DEFAULT_SPAWN_EXTRA_PARTICLES_ON_FALL = false;
+     public ServerGamePacketListenerImpl connection;
++    public volatile io.papermc.paper.fastpaper.visibility.@org.jspecify.annotations.Nullable PlayerVisibility fastpaper$visibility; // FastPaper - visibility anti-xray
+     private final MinecraftServer server;
+     public ServerPlayerGameMode gameMode;
+     private final PlayerAdvancements advancements;
+diff --git a/net/minecraft/server/network/PlayerChunkSender.java b/net/minecraft/server/network/PlayerChunkSender.java
+index 196c01fe5f200ed57e6f23e0939cac616305571a..a8b60d66f5e4648f3af9b9de17c6689eb509316f 100644
+--- a/net/minecraft/server/network/PlayerChunkSender.java
++++ b/net/minecraft/server/network/PlayerChunkSender.java
+@@ -80,8 +80,14 @@ public class PlayerChunkSender {
+ 
+     public static void sendChunk(final ServerGamePacketListenerImpl connection, final ServerLevel level, final LevelChunk chunk) { // Paper - rewrite chunk system - public
+         // Paper start - Anti-Xray
+-        final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
+-        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify));
++        // FastPaper start - visibility anti-xray
++        ClientboundLevelChunkWithLightPacket chunkPacket = io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkPacket(connection.player, chunk);
++        if (chunkPacket == null) {
++            final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
++            chunkPacket = new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify);
++        }
++        connection.send(chunkPacket);
++        // FastPaper end - visibility anti-xray
+         // Paper end - Anti-Xray
+         // Paper start - PlayerChunkLoadEvent
+         if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 07de9a81ae241ae58c5203085677061aad83d5f6..cb683fb80e59986449a6f2d9e82ca8d3f0d63409 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -372,6 +372,18 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+             serverGamePacketListener.player.compassTarget = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(defaultSpawnPositionPacket.respawnData().pos(), serverGamePacketListener.getPlayer().level());
+         }
+         // CraftBukkit end
++        // FastPaper start - visibility anti-xray
++        if (io.papermc.paper.fastpaper.visibility.VisibilityHooks.ENABLED && this instanceof ServerGamePacketListenerImpl game && game.player != null) {
++            final Packet<?> filtered = io.papermc.paper.fastpaper.visibility.VisibilityHooks.filterOutgoing(game.player, packet);
++            if (filtered == null) {
++                return;
++            }
++            if (filtered != packet) {
++                this.send(filtered, listener);
++                return;
++            }
++        }
++        // FastPaper end - visibility anti-xray
+         if (packet.isTerminal()) {
+             this.close();
+         }
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index bf0437902fbe0005ecd0f849cc8a796c8be1bc38..7ba27f583be53322169c25317e1ff61017d2beb7 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -2172,6 +2172,7 @@ public class ServerGamePacketListenerImpl
+                         return;
+                     }
+                     // Paper end - Don't allow digging into unloaded chunks
++                    io.papermc.paper.fastpaper.visibility.VisibilityHooks.leftClick(this.player, pos); // FastPaper - visibility anti-xray
+                     // Paper start - Send block entities after destroy prediction
+                     this.player.gameMode.capturedBlockEntity = false;
+                     this.player.gameMode.captureSentBlockEntities = true;
+@@ -2257,6 +2258,7 @@ public class ServerGamePacketListenerImpl
+                 // Paper end - improve distance check
+                 BlockPos pos = blockHit.getBlockPos();
+                 if (this.player.isWithinBlockInteractionRange(pos, 1.0)) {
++                    io.papermc.paper.fastpaper.visibility.VisibilityHooks.leftClick(this.player, pos); // FastPaper - visibility anti-xray
+                     Vec3 distance = location.subtract(Vec3.atCenterOf(pos));
+                     // Leaf start - Remove UseItemOnPacket Too Far check
+                     //double limit = 1.0000001;
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index d0ffe7d5f6089d57a3a19175ddce51477e2060d5..da24210378e1e0ec4a42b60688e63fb58beeb587 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -452,6 +452,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         if (oldState == state) {
+             return null;
+         }
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.blockChanged(this.level, pos, oldState, state); // FastPaper - visibility anti-xray
+         // Leaf start - optimize random tick
+         if (oldState.isRandomlyTicking() != state.isRandomlyTicking()) {
+             leaf$tickingBlocksDirty = true;
+@@ -714,6 +715,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         // Paper start
+         this.loadedTicketLevel = true;
+         // Paper end
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkLoaded(this.level, this); // FastPaper - visibility anti-xray
+         org.bukkit.Server server = this.level.getCraftServer();
+         // Paper - rewrite chunk system
+         if (server != null) {
+@@ -763,6 +765,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+         // Paper start
+         this.loadedTicketLevel = false;
+         // Paper end
++        io.papermc.paper.fastpaper.visibility.VisibilityHooks.chunkUnloaded(this.level, this); // FastPaper - visibility anti-xray
+     }
+ 
+     @Override
