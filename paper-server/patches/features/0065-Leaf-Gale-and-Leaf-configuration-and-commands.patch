@@ -256,7 +256,7 @@ index ae5974d304abd7d240453f0376c5fd79359a9585..a7ae88f744e1adafca1e13243dbee945
      }
  
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 0b4256c200a4a74ffbb438b702d3afdbd767f8fd..e6df431292793036c247ae5714b3ef44b60b5917 100644
+index 8c4d9fbfc5ca46104a851b54882c4e29de649962..90c095b221e73e4c586d5fac2eccf8cfa4f2a13a 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -170,6 +170,13 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -273,7 +273,7 @@ index 0b4256c200a4a74ffbb438b702d3afdbd767f8fd..e6df431292793036c247ae5714b3ef44
      public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig; // Purpur - Purpur config files
      public static @Nullable BlockPos lastPhysicsProblem; // Spigot
      public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
-@@ -899,6 +906,8 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -904,6 +911,8 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          org.bukkit.World.Environment environment, // Paper
          java.util.function.Function<org.spigotmc.SpigotWorldConfig, // Spigot - create per world config
          io.papermc.paper.configuration.WorldConfiguration> paperWorldConfigCreator, // Paper - create paper world config
@@ -282,7 +282,7 @@ index 0b4256c200a4a74ffbb438b702d3afdbd767f8fd..e6df431292793036c247ae5714b3ef44
          java.util.concurrent.Executor executor // Paper - Anti-Xray
      ) {
          // Paper start - getblock optimisations - cache world height/sections
-@@ -914,6 +923,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -919,6 +928,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          this.spigotConfig = new org.spigotmc.SpigotWorldConfig(bukkitName, worldKey); // Spigot
          this.paperConfig = paperWorldConfigCreator.apply(this.spigotConfig); // Paper - create paper world config
          this.purpurConfig = new org.purpurmc.purpur.PurpurWorldConfig(bukkitName, environment, worldKey); // Purpur - Purpur config files

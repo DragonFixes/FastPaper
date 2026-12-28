@@ -491,10 +491,10 @@ index e6f3961f1573dffef51b8ee724a52800c8a6004b..04fe540645a1e3b03be560aca76b49ac
  
      @Override
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index ab49bb83b51a3ac210f4c51ec48c11036912149e..9a1da7958b009a936c7152a7f866682a042209b4 100644
+index e5993a8df9efea1f1ace9fa6278e102254ab4fa9..1a570e556927555f60f7145776a5bd672212dcf7 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -1047,6 +1047,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1052,6 +1052,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
  
      @Override
      public boolean setBlock(final BlockPos pos, final BlockState blockState, final @Block.UpdateFlags int updateFlags, final int updateLimit) {
@@ -502,7 +502,7 @@ index ab49bb83b51a3ac210f4c51ec48c11036912149e..9a1da7958b009a936c7152a7f866682a
          // CraftBukkit start - tree generation
          if (this.captureTreeGeneration) {
              // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
-@@ -1143,6 +1144,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1148,6 +1149,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          // CraftBukkit end
  
          return true;
@@ -510,7 +510,7 @@ index ab49bb83b51a3ac210f4c51ec48c11036912149e..9a1da7958b009a936c7152a7f866682a
      }
  
      // CraftBukkit start - Split off from above in order to directly send client and physic updates
-@@ -1196,7 +1198,8 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1201,7 +1203,8 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      }
  
      @Override
@@ -520,7 +520,7 @@ index ab49bb83b51a3ac210f4c51ec48c11036912149e..9a1da7958b009a936c7152a7f866682a
          BlockState blockState = this.getBlockState(pos);
          if (blockState.isAir()) {
              return false;
-@@ -1237,6 +1240,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1242,6 +1245,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          }
  
          return destroyed;
@@ -528,7 +528,7 @@ index ab49bb83b51a3ac210f4c51ec48c11036912149e..9a1da7958b009a936c7152a7f866682a
      }
  
      public void addDestroyBlockEffect(final BlockPos pos, final BlockState blockState) {
-@@ -1523,12 +1527,14 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1528,12 +1532,14 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
              tick.accept(entity);
          } catch (Throwable t) {
              // Paper start - Prevent block entity and entity crashes

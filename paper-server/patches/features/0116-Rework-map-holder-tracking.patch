@@ -186,10 +186,10 @@ index 64b14e18a3c0934a0447b8d0a10df40d9e029e67..7e09f7fe3e69489c2f585bd4acb9c855
              if (entity.getBukkitEntity() instanceof org.bukkit.inventory.InventoryHolder && (!(entity instanceof ServerPlayer) || entity.getRemovalReason() != Entity.RemovalReason.KILLED)) { // SPIGOT-6876: closeInventory clears death message
                  // Paper start - Fix merchant inventory not closing on entity removal
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 59cdbd70b85a85d277aca4b715db4536997400fc..1b6a2ebb646c80c928cccb6a95de7a8b24240e98 100644
+index b69a16ad800be91b9b6ef26c81e40d5494cc848b..f88f680c350684f49a3bc238f0ef3512d622dd31 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -856,21 +856,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -869,21 +869,13 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
                      this.awardStat(Stats.TIME_SINCE_REST, increaseTimeStatisticsInterval); // Gale - Hydrinity - increase time statistics in intervals
                  }
                  } // Gale - Hydrinity - increase time statistics in intervals
@@ -216,7 +216,7 @@ index 59cdbd70b85a85d277aca4b715db4536997400fc..1b6a2ebb646c80c928cccb6a95de7a8b
  
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
-@@ -947,16 +939,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -960,16 +952,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          }
      }
  

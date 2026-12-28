@@ -5,10 +5,10 @@ Subject: [PATCH] Swift: noise biome lookups read loaded full chunks directly
 
 
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 9a1da7958b009a936c7152a7f866682a042209b4..9d4690bb09aecb1bb4c38dda7ab28f926c73dfc9 100644
+index 1a570e556927555f60f7145776a5bd672212dcf7..dfaaef4c427f1d29d18c762545a13e5f5c99aa0d 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -816,6 +816,24 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -821,6 +821,24 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
       */
      @Override
      public Holder<Biome> getNoiseBiome(final int x, final int y, final int z) {

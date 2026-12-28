@@ -18,10 +18,10 @@ protocol manager through Leaf's existing protocol core hooks; this patch
 adds only the channel register, player join and Xaero world id hooks.
 
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 2bdb335e0a83ff8f756d66ac3ede58479075262f..ea48e22c38951feae20eb57654a101a5520e5f80 100644
+index a27e958e8f0975f591494e1298dae004de40839c..07de9a81ae241ae58c5203085677061aad83d5f6 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -235,6 +235,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -242,6 +242,7 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
          final String channel = new String(data, from, length, java.nio.charset.StandardCharsets.US_ASCII);
          if (register) {
              bridge.addChannel(channel);
@@ -30,7 +30,7 @@ index 2bdb335e0a83ff8f756d66ac3ede58479075262f..ea48e22c38951feae20eb57654a101a5
              bridge.removeChannel(channel);
          }
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index f521c669735f27dc6809e6a475d16791e0822570..8ccf544cd0d93a8d8b226fc4721437c2cf4880b1 100644
+index 94f78c70da973f68da421a37ef988d358e3f4fcc..c545a98357641ba190f4cb43ebdbdfa2d9b68fef 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
 @@ -261,6 +261,8 @@ public abstract class PlayerList {

@@ -1417,10 +1417,10 @@ index 6abeffed9de4f8a913f69f91e4eadbd054b57529..87f17aeb6f20688ddeb272f0845d7d8a
          // Paper end - rewrite chunk system
      }
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a5d57c2a4 100644
+index 15e4b3ecd0ec8b7c8b45d67ddd5371519c98b550..bdd6d11f80444acad664530a9c5304fe26466a30 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -451,6 +451,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -464,6 +464,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      private boolean tpsBar = false; // Purpur - Implement TPSBar
      private boolean compassBar = false; // Purpur - Add compass command
      private boolean ramBar = false; // Purpur - Implement rambar commands
@@ -1428,7 +1428,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
  
      // Paper start - rewrite chunk system
      private ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData chunkLoader;
-@@ -1087,6 +1088,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1100,6 +1101,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      }
  
      public void trackStartFallingPosition() {
@@ -1436,7 +1436,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
          if (this.fallDistance > 0.0 && this.startingToFallPosition == null) {
              this.startingToFallPosition = this.position();
              if (this.currentExplosionImpactPos != null && this.currentExplosionImpactPos.y <= this.startingToFallPosition.y) {
-@@ -1098,6 +1100,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1111,6 +1113,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          }
      }
  
@@ -1459,7 +1459,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
      public void trackEnteredOrExitedLavaOnVehicle() {
          if (this.getVehicle() != null && this.getVehicle().isInLava()) {
              if (this.enteredLavaOnVehiclePosition == null) {
-@@ -1614,6 +1632,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1627,6 +1645,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
              this.connection.internalTeleport(PositionMoveRotation.of(transition), transition.relatives()); // CraftBukkit
              this.connection.resetPosition();
              transition.postTeleportTransition().onTransition(this);
@@ -1467,7 +1467,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
              return this;
          }
  
-@@ -1662,6 +1681,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1675,6 +1694,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
              this.stopUsingItem();
          }
          // Paper end - Reset shield blocking on dimension change
@@ -1475,7 +1475,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
          return this;
      }
  
-@@ -2665,6 +2685,10 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2678,6 +2698,10 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
  
      // Purpur start - AFK API
      private boolean isAfk = false;
@@ -1486,7 +1486,7 @@ index 525fa5dbe089774deedc240ddce3736dac244294..bf74326528d23f77c590a627a9a98d7a
  
      @Override
      public void setAfk(boolean afk) {
-@@ -2698,10 +2722,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2711,10 +2735,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          if (this.level().purpurConfig.idleTimeoutUpdateTabList) {
              String scoreboardName = getScoreboardName();
              String playerListName = net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().serialize(getBukkitEntity().playerListName());
@@ -1547,7 +1547,7 @@ index 8387d4b0aaee0b9426680729f435a6cc7a8168fa..9120e1b06948df255475921ccc7e32ce
              }
          }
 diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb88ed8cf4 100644
+index c79c9054dd071e5274115cc7b0d8d755f2ebedbf..b32ed1fa6a6b1aedd7cd16d3bdc0688e8f4f364c 100644
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 @@ -365,17 +365,12 @@ public class ServerGamePacketListenerImpl
@@ -1581,7 +1581,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
                      return;
                  }
                  // Purpur end - AFK API
-@@ -1409,8 +1404,8 @@ public class ServerGamePacketListenerImpl
+@@ -1412,8 +1407,8 @@ public class ServerGamePacketListenerImpl
              }
  
              if (byteTotal > byteAllowed) {
@@ -1592,7 +1592,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
                  this.disconnectAsync(Component.literal("Book too large!"), org.bukkit.event.player.PlayerKickEvent.Cause.ILLEGAL_ACTION); // Paper - kick event cause // Paper - add proper async disconnect
                  return;
              }
-@@ -2258,8 +2253,13 @@ public class ServerGamePacketListenerImpl
+@@ -2263,8 +2258,13 @@ public class ServerGamePacketListenerImpl
                  BlockPos pos = blockHit.getBlockPos();
                  if (this.player.isWithinBlockInteractionRange(pos, 1.0)) {
                      Vec3 distance = location.subtract(Vec3.atCenterOf(pos));
@@ -1608,7 +1608,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
                          Direction direction = blockHit.getDirection();
                          this.player.resetLastActionTime();
                          int maxY = level.getMaxY();
-@@ -2526,6 +2526,7 @@ public class ServerGamePacketListenerImpl
+@@ -2531,6 +2531,7 @@ public class ServerGamePacketListenerImpl
  
      @Override
      public void handleChatCommand(final ServerboundChatCommandPacket packet) {
@@ -1616,7 +1616,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
          this.tryHandleChat(packet.command(), true, () -> {
              // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
              if (this.player.hasDisconnected()) {
-@@ -2534,7 +2535,7 @@ public class ServerGamePacketListenerImpl
+@@ -2539,7 +2540,7 @@ public class ServerGamePacketListenerImpl
              // CraftBukkit end
              this.performUnsignedChatCommand(packet.command());
              this.detectCommandRateSpam(packet.command()); // Spigot - spam exclusions
@@ -1625,7 +1625,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
      }
  
      // CraftBukkit start
-@@ -2567,6 +2568,7 @@ public class ServerGamePacketListenerImpl
+@@ -2572,6 +2573,7 @@ public class ServerGamePacketListenerImpl
      public void handleSignedChatCommand(final ServerboundChatCommandSignedPacket packet) {
          Optional<LastSeenMessages> unpackedLastSeen = this.unpackAndApplyLastSeen(packet.lastSeenMessages());
          if (!unpackedLastSeen.isEmpty()) {
@@ -1633,7 +1633,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
              this.tryHandleChat(packet.command(), true, () -> {
                  // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
                  if (this.player.hasDisconnected()) {
-@@ -2575,7 +2577,7 @@ public class ServerGamePacketListenerImpl
+@@ -2580,7 +2582,7 @@ public class ServerGamePacketListenerImpl
                  // CraftBukkit end
                  this.performSignedChatCommand(packet, unpackedLastSeen.get());
                  this.detectCommandRateSpam(packet.command()); // Spigot - spam exclusions
@@ -1642,7 +1642,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
          }
      }
  
-@@ -2681,11 +2683,16 @@ public class ServerGamePacketListenerImpl
+@@ -2686,11 +2688,16 @@ public class ServerGamePacketListenerImpl
      }
  
      private void tryHandleChat(final String message, final boolean isCommand, final Runnable chatHandler, final boolean sync) { // CraftBukkit
@@ -1660,7 +1660,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
              this.player.resetLastActionTime();
              // CraftBukkit start
              if (sync) {
-@@ -2697,6 +2704,43 @@ public class ServerGamePacketListenerImpl
+@@ -2702,6 +2709,43 @@ public class ServerGamePacketListenerImpl
          }
      }
  
@@ -1704,7 +1704,7 @@ index 084ed9ab134a6a15906675533339e7c109b79c4a..fa18e53dd993f59f1eca25174b4bdabb
      private Optional<LastSeenMessages> unpackAndApplyLastSeen(final LastSeenMessages.Update update) {
          synchronized (this.lastSeenMessages) {
              Optional var10000;
-@@ -2920,10 +2964,22 @@ public class ServerGamePacketListenerImpl
+@@ -2925,10 +2969,22 @@ public class ServerGamePacketListenerImpl
  
      public void sendPlayerChatMessage(final PlayerChatMessage message, final ChatType.Bound chatType) {
          // CraftBukkit start - SPIGOT-7262: if hidden we have to send as disguised message. Query whether we should send at all (but changing this may not be expected).
@@ -1743,7 +1743,7 @@ index d39379b2a9a087b38c96ebc31179c1bc6e6693ed..401e3a456cd5cb2eb2e639f9ac5c60f4
                  this.connection.send(new ClientboundLoginDisconnectPacket(message));
                  this.connection.disconnect(message);
 diff --git a/net/minecraft/server/network/ServerLoginPacketListenerImpl.java b/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
-index 78ea7ce4efb35d103670b2792087c1840aa13de9..baa638f53fed63769cfc423eeda77bb4a0efe372 100644
+index 55df90bf433141a4057a4bbe3d772af723224d91..d2b1d661458060628293939a995677a5a0aa5601 100644
 --- a/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerLoginPacketListenerImpl.java
 @@ -171,11 +171,20 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
@@ -5299,7 +5299,7 @@ index 2841ac4ad1029e1d3a88e3710a532d803343bbe6..d5e912020b5c409c9ed59a6737c54403
      // Paper start
      default List<org.bukkit.entity.HumanEntity> findNearbyBukkitPlayers(double x, double y, double z, double range, @Nullable Predicate<Entity> predicate) {
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 7917d685ebe97a4dae141d57273deeb22760694d..dd11991f58eed5573c83fff4d6ab62ab05568d55 100644
+index fb7dc66efd2e91ab27b29ee8f2ccd5a0eb7853bb..8f5624857c183b6d95dbca3cff741535680524cc 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -117,7 +117,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -5329,7 +5329,7 @@ index 7917d685ebe97a4dae141d57273deeb22760694d..dd11991f58eed5573c83fff4d6ab62ab
  
      // Purpur start - Add adjustable breeding cooldown to config
      private com.google.common.cache.Cache<BreedingCooldownPair, Object> playerBreedingCooldowns;
-@@ -973,17 +973,19 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -978,17 +978,19 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          for (int i = 0, len = entities.size(); i < len; ++i) {
              Entity entity = entities.get(i);
  
@@ -5354,7 +5354,7 @@ index 7917d685ebe97a4dae141d57273deeb22760694d..dd11991f58eed5573c83fff4d6ab62ab
  
              if (net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(shape, net.minecraft.world.phys.shapes.Shapes.create(entity.getBoundingBox()), net.minecraft.world.phys.shapes.BooleanOp.AND)) {
                  return false;
-@@ -1576,13 +1578,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1581,13 +1583,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
  
          int tickedEntities = 0; // Paper - rewrite chunk system
          // Paper start - Fix MC-117075 use removeAll
@@ -5369,7 +5369,7 @@ index 7917d685ebe97a4dae141d57273deeb22760694d..dd11991f58eed5573c83fff4d6ab62ab
              } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
                  ticker.tick();
                  // Paper start - rewrite chunk system
-@@ -1593,7 +1593,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1598,7 +1598,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
              }
          }
  
