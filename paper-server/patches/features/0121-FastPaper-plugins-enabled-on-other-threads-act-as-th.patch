@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 28 Dec 2026 11:48:43 -0500
+Subject: [PATCH] FastPaper: plugins enabled on other threads act as the main
+ thread
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index cfa2a8782037f36d6fda761772d7631aca18dbd6..b25ab42a111f0db94919faf154c52cda17c1e3ab 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -905,9 +905,10 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+      * shortcut for the rest of the run instead of letting it answer from a value two threads wrote.
+      */
+     private void swift$classPresenceMutation() {
+-        if (this.swift$classOwner != Thread.currentThread()) {
++        final Thread thread = io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread(); // FastPaper - async plugin enabling
++        if (this.swift$classOwner != thread) {
+             if (this.swift$classOwner == null) {
+-                this.swift$classOwner = Thread.currentThread();
++                this.swift$classOwner = thread;
+             } else {
+                 this.swift$classCountsExact = false;
+             }
+@@ -976,7 +977,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         if (!SWIFT_ENTITY_CLASS_PRESENCE || !this.swift$classCountsExact || io.papermc.paper.swift.async.SwiftAsync.enabled) {
+             return false;
+         }
+-        if (this.swift$classOwner != Thread.currentThread()) {
++        if (this.swift$classOwner != io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread()) { // FastPaper - async plugin enabling
+             return false; // not the thread that writes the counts (never true before the first mutation either)
+         }
+         final int idx = this.swift$watchClass(clazz); // may grow the arrays, so the index is read after it
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 0bb43fd48370da1b1d1a9832c71affcd640f304c..3debde20e6b409af16cf689f79f2d86442f8614d 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -2472,7 +2472,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+                 this.worldData.setDataConfiguration(newConfig);
+                 this.resources.managers.updateComponentsAndStaticRegistryTags();
+                 this.resources.managers.getRecipeManager().finalizeRecipeLoading(this.worldData.enabledFeatures());
+-                if (Thread.currentThread() != this.serverThread) return; // Paper
++                if (io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() != this.serverThread) return; // Paper // FastPaper - async plugin enabling
+                 // Paper start - we don't need to save everything, just advancements
+                 // this.getPlayerList().saveAll();
+                 for (final ServerPlayer player : this.getPlayerList().getPlayers()) {
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index fbf25d4c283c6669b37cee79258b99140069be65..b01e31b59efe826ab1ddf05048c86f9457a33c79 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -219,7 +219,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     ) {
+         this.level = level;
+         this.mainThreadProcessor = new ServerChunkCache.MainThreadExecutor(level);
+-        this.mainThread = Thread.currentThread();
++        this.mainThread = io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread(); // FastPaper - async plugin enabling
+         Path dataFolder = levelStorage.getDimensionPath(level.dimension()).resolve("data");
+         this.fullChunksNonSync = new org.dreeam.leaf.world.ChunkCache<>(mainThread); // Leaf - thread unsafe chunk map
+ 
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index a794e79984e935310d05d13dcbe24321cc898d8e..620c5ac751fb35e2e32241cb0277735308037a67 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -945,7 +945,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         this.dimensionTypeRegistration = dimensionTypeRegistration;
+         this.dimension = dimension;
+         this.isClientSide = isClientSide;
+-        this.thread = Thread.currentThread();
++        this.thread = io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread(); // FastPaper - async plugin enabling
+         this.biomeManager = new BiomeManager(this, biomeZoomSeed);
+         this.isDebug = isDebug;
+         this.neighborUpdater = new CollectingNeighborUpdater(this, maxChainedNeighborUpdates);
+@@ -2372,7 +2372,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     // Leaves start - Lithium Sleeping Block Entity
+     public BlockEntity lithium$getLoadedExistingBlockEntity(final BlockPos pos) {
+         if (!this.isOutsideBuildHeight(pos)) {
+-            if (this.isClientSide || Thread.currentThread() == this.thread) {
++            if (this.isClientSide || io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() == this.thread) { // FastPaper - async plugin enabling
+                 ChunkAccess chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()), ChunkStatus.FULL, false);
+                 if (chunk != null) {
+                     return chunk.getBlockEntity(pos);
