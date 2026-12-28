@@ -1231,6 +1231,34 @@ Chunk packets are built per player while the feature is on, because each player 
 **Code:** `io.papermc.paper.fastpaper.visibility`, config `VisibilityAntiXray`. **Tests:** unit tests of the
 calculation in the same package, and the network test `gametests/bots/visibility-check`.
 
+## 0119-0120: cheaper fluid and village searches (FastPaper)
+
+Found in a spark profile of a quiet server (1 player, 458 entities, about 2 ms per tick), where flowing fluids took 10%
+of the main thread, 7.3% of it in the search for the nearest drop.
+
+| Patch | What | Switch (`-D`) | Measured |
+|---|---|---|---|
+| 0119 | Flowing water and lava look up to 4 blocks around for the nearest drop. The search checks each block once instead of once per direction it is reached from, and stops when a direction can no longer beat the best one | `fastpaper.fluidSlopeSearch` | One spread is 1.2 to 1.8x faster: 14.0 to 7.6 us on an open floor, 6.9 to 5.9 us between many walls |
+| 0120 | `MoveThroughVillageGoal` (zombies) picks random spots and only uses those in a village. It checks that before the water and path type checks | `fastpaper.villageCheckFirst` | One search with no village in reach is 3.4x faster: 1.84 to 0.55 us |
+
+The figures are from `bench_fluid_village_search` (one run, median of 8 rounds). The effect on a real server is not
+measured yet.
+
+**Why the result is the same**
+
+- **0119:** the first time the search reaches a block is over its shortest path. The only direction it leaves out from
+  there leads back to a block it already checked, so reaching the block again finds nothing new. A direction further from
+  a drop than the best one so far was never used.
+- **0120:** a spot outside a village has the lowest possible weight and is never picked. The random rolls are the same.
+  The path type check can load a chunk next to the spot; that no longer happens for a spot outside a village.
+
+Both are also in `config/fastpaper-global.yml` as `optimizations.fluid-slope-search` and
+`optimizations.village-check-first`.
+
+**Tests:** `fluid_slope_differential` (800 spreads of water and lava over random walls, stairs, slabs, fluids and holes,
+switch on and off), `village_spot_differential` (600 searches with the same random seed, switch on and off). A planted
+bug in each is caught. Shadow verify covers 0119.
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
