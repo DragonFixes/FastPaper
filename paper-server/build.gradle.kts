@@ -234,9 +234,9 @@ tasks.named<JavaCompile>(log4jPlugins.compileJavaTaskName) {
     )
 }
 
-// Bump compile tasks to 1GB memory to avoid OOMs
+// Compile tasks need more than the default memory to avoid OOMs
 tasks.withType<JavaCompile>().configureEach {
-    options.forkOptions.memoryMaximumSize = "1G"
+    options.forkOptions.memoryMaximumSize = "2G"
 }
 
 val scanJarForBadCalls = tasks.register<io.papermc.paperweight.tasks.ScanJarForBadCalls>("scanJarForBadCalls") {

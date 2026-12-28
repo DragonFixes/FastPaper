@@ -31,10 +31,18 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Write-Host '> gradlew applyPatches' -ForegroundColor Cyan
 if ($DryRun) { exit 0 }
 
+. (Join-Path $PSScriptRoot 'lib\PatchState.ps1')
+
+$lock = $null
 Push-Location $root
 try {
+    $lock = Enter-BuildLock $root
+    Clear-PatchStamp $root
     & (Join-Path $root 'gradlew.bat') applyPatches
-    exit $LASTEXITCODE
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { Save-PatchStamp $root }
+    exit $code
 } finally {
+    if ($lock) { $lock.Dispose() }
     Pop-Location
 }

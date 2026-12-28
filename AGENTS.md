@@ -94,6 +94,7 @@ repository root.
 | `rebuild-patches` | `gradlew rebuildPatches` (after committing in `src/minecraft`); `-Fixup` runs `fixupSourcePatches` first |
 | `run-server` | Runs the jar from `deploy\` in a server folder |
 | `sync-upstream` | Fetches `paper` and `upstream`, reports ahead/behind, optionally merges a ref (`-NoFetch` skips the fetch; never pushes) |
+| `fast-build-dirs` | Moves the generated folders (`src/minecraft` and the `build` folders) to a faster drive and leaves links; `-Undo` reverses it. The repository stays in place |
 | `clean` | Removes build output (and optionally `deploy\`) |
 | `build-loader` | Builds and tests `fastpaper-loader`, copies the jar to `deploy\loader\` |
 | `publish-jar` | Uploads a jar to `api.drak.gg` (`POST /api/v1/software/<project>/builds`); token from `DRAKGG_API_TOKEN` (process env, else the stored user/machine value), never printed |
@@ -103,8 +104,13 @@ repository root.
 ```powershell
 scripts\build-deploy.bat                 # full build into deploy\
 scripts\build-deploy.bat -SkipPatches    # patches already applied
+scripts\build-deploy.bat -ForcePatches   # apply the patches even when nothing changed
 scripts\build-deploy.bat -Clean          # gradle clean first
 scripts\build-deploy.bat -DryRun         # show what would happen
+
+scripts\fast-build-dirs.bat -DryRun      # which folders would move to %LOCALAPPDATA%\FastPaper\build-dirs
+scripts\fast-build-dirs.bat -Force
+scripts\fast-build-dirs.bat -Undo
 
 scripts\apply-patches.bat
 scripts\rebuild-patches.bat
@@ -134,6 +140,10 @@ scripts\publish-server.bat -Build -Force                 # build-deploy, then pu
 scripts\publish-loader.bat -DryRun
 scripts\publish-loader.bat -Build -Force                 # build-loader (with tests), then publish
 ```
+
+`build-deploy` skips `applyPatches` when the committed patches and the generated tree are exactly as the last apply left
+them (`scripts\lib\PatchState.ps1`), and refuses to run beside another build of the same repository. The repository on
+`D:` is on a USB hard drive, where applying patches takes many minutes, so its generated folders are links to `C:`.
 
 Published loaders are served at
 `https://api.drak.gg/v1/software/server/fastpaper/loader/latest` (302 to the newest

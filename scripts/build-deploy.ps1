@@ -11,8 +11,15 @@
     created when missing. Exits non-zero when the build fails or no jar is
     produced.
 
+    Applying the patches is skipped when the committed patches and the generated
+    Minecraft tree are both exactly as the last apply left them. Only one build
+    can run per repository at a time.
+
 .PARAMETER SkipPatches
     Skip the applyPatches step and build from the current working tree.
+
+.PARAMETER ForcePatches
+    Apply the patches even when nothing has changed since the last apply.
 
 .PARAMETER Clean
     Run "gradlew clean" before building.
@@ -35,6 +42,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipPatches,
+    [switch]$ForcePatches,
     [switch]$Clean,
     [switch]$DryRun
 )
@@ -44,6 +52,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $deploy = Join-Path $root 'deploy'
 $libs = Join-Path $root 'paper-server\build\libs'
 $gradlew = Join-Path $root 'gradlew.bat'
+. (Join-Path $PSScriptRoot 'lib\PatchState.ps1')
 
 function Invoke-Gradle([string[]]$GradleArgs) {
     Write-Host "> gradlew $($GradleArgs -join ' ')" -ForegroundColor Cyan
@@ -57,7 +66,9 @@ function Invoke-Gradle([string[]]$GradleArgs) {
     }
 }
 
+$lock = $null
 try {
+    if (-not $DryRun) { $lock = Enter-BuildLock $root }
     if (-not (Test-Path $deploy)) {
         Write-Host "Creating $deploy"
         if (-not $DryRun) { New-Item -ItemType Directory -Path $deploy | Out-Null }
@@ -72,7 +83,15 @@ try {
 
     $buildStart = Get-Date
     if ($Clean) { Invoke-Gradle @('clean') }
-    if (-not $SkipPatches) { Invoke-Gradle @('applyPatches') }
+    if ($SkipPatches) {
+        Write-Host 'Skipping the patches (-SkipPatches).'
+    } elseif (-not $ForcePatches -and (Test-PatchesApplied $root)) {
+        Write-Host 'The patches are already applied and unchanged; skipping applyPatches.' -ForegroundColor Cyan
+    } else {
+        if (-not $DryRun) { Clear-PatchStamp $root }
+        Invoke-Gradle @('applyPatches')
+        if (-not $DryRun) { Save-PatchStamp $root }
+    }
     Invoke-Gradle @('createPaperclipJar')
 
     if ($DryRun) {
@@ -92,6 +111,8 @@ try {
     Write-Host "Deployed $(Join-Path $deploy $jar.Name)" -ForegroundColor Green
     exit 0
 } catch {
-    Write-Error $_
+    Write-Error $_ -ErrorAction Continue
     exit 1
+} finally {
+    if ($lock) { $lock.Dispose() }
 }
