@@ -15,7 +15,7 @@ Every change has a switch to turn it off (`-D` flag on the java command line, or
 
 **Every optimisation is on by default**, including the few that do not keep gameplay identical: 0045 (parallel
 entity ticking: tick order), 0051 (async pathfinding: mobs react a tick later), 0071 (async locate: answers
-arrive ticks later), and the Leaf/Gale options marked "changes gameplay" in
+arrive ticks later), async plugin enabling (startup only: plugins enable in no fixed order), and the Leaf/Gale options marked "changes gameplay" in
 [Defaults of the Leaf and Gale options](#defaults-of-the-leaf-and-gale-options). Those are the exceptions to the
 rule above; each says what differs, and each can be turned off on its own. Defaults only fill in keys that are
 missing from a settings file: a server whose file already has `enabled: false` keeps it.
@@ -57,6 +57,7 @@ Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further 
 | 0113 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
 | 0114 | Secure seed fixes; structure randoms stay vanilla while only gameplay uses the faster random generator | `misc.secure-seed.enabled` (off), `performance.faster-random-generator.enable-for-worldgen` (off) in `leaf-global.yml` |
 | 0118 | Blocks no player can see are sent as stone, so X-ray packs and freecam show nothing | `misc.visibility-anti-xray.enabled` (off) in `leaf-global.yml` |
+| 0121 and plugin loading | Plugins enable on several threads (**changes enable order**); libraries and jars prepared in parallel; converted classes cached | `fastpaper.plugins.*` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -1258,6 +1259,58 @@ Both are also in `config/fastpaper-global.yml` as `optimizations.fluid-slope-sea
 **Tests:** `fluid_slope_differential` (800 spreads of water and lava over random walls, stairs, slabs, fluids and holes,
 switch on and off), `village_spot_differential` (600 searches with the same random seed, switch on and off). A planted
 bug in each is caught. Shadow verify covers 0119.
+
+## 0121 and plugin loading: faster startup with many plugins (FastPaper)
+
+Only server startup is affected. `/reload` and plugins loaded at runtime enable one by one on the main thread.
+
+| Key in `config/fastpaper-global.yml` | What | Switch (`-D`) |
+|---|---|---|
+| `plugins.async.try-all` | Enables plugins on several threads. **Changes the order in which unrelated plugins enable** | `fastpaper.plugins.async.tryAll` |
+| `plugins.async.sync-plugins` | Plugins that always enable on the main thread | `fastpaper.plugins.async.syncPlugins` |
+| `plugins.async.threads` | Threads for it; 0 = cores - 1, at most 8 | `fastpaper.plugins.async.threads` |
+| `plugins.parallel-prepare` | Opens plugin jars and resolves `libraries:` on several threads, while the server boots | `fastpaper.plugins.parallelPrepare` |
+| `plugins.class-cache` | Keeps the converted classes of Bukkit plugins in `cache/fastpaper-plugins` | `fastpaper.plugins.classCache` |
+| `plugins.timings` | Logs the slowest plugins after startup | `fastpaper.plugins.timings` |
+
+### How async enabling works
+
+Plugins are still created and `onLoad` still runs on the main thread, in load order. For `onEnable`:
+
+- **Dependencies:** a plugin starts once every plugin it depends on (`depend`, `softdepend`, `loadbefore` and the Paper
+  plugin equivalents) is enabled.
+- **Main thread API:** there is one server lock. A plugin takes it at its first call that needs the main thread
+  (`isPrimaryThread`, sync events, worlds, recipes, scoreboards, services, the command map) and keeps it until it is
+  enabled, so these plugins take turns.
+- **Undeclared dependencies:** `getPlugin("X")` waits for X if X comes earlier in load order. `getPlugins()` and service
+  lookups wait for all earlier plugins.
+- **Listeners** of equal priority are put back in load order afterwards.
+- **Worlds** created in `onEnable` belong to the main thread (patch 0121).
+
+### What can differ
+
+- Log lines, `PluginEnableEvent` and scheduler tasks follow the order in which plugins finish.
+- Commands and permissions in `plugin.yml` are registered before the first `onEnable`, so they win over a command of the
+  same name that an earlier plugin registers from code.
+- Services of equal priority are ranked by which was registered first.
+- A plugin can break if it remembers the thread `onEnable` runs on as the main thread, changes server internals without
+  any main thread check, or uses another plugin's static fields without declaring or looking it up. List it in
+  `sync-plugins`.
+- A wait that never ends is given up after 2 minutes with a warning that names the plugins.
+
+### Class cache
+
+A cache file is used only if the jar, the plugin's name and api-version, the server build, the Java version and the active
+compatibilities are the same; otherwise it is replaced. Signed jars and Paper plugins are not cached. Deleting the folder
+is safe.
+
+### Measured
+
+Only with the 43 test plugins of `gametests/plugins`, several of which sleep in `onEnable`: enabling took 2.5 to 3.9 s
+instead of 8.2 to 12.1 s. The gain on real servers, and that of the class cache, is not measured.
+
+**Tests:** `gametests/plugins/plugin-loading-check` (async and serial starts must give the same results),
+`PluginEnableSchedulerTest`, `PluginPrepareTest`, `PluginClassCacheFileTest`.
 
 ## How the changes are tested
 

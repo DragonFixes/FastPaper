@@ -232,6 +232,17 @@ gametests\bots\visibility-check.bat -Mode walk -Sites 6      # normal terrain an
 gametests\bots\visibility-check.bat -Mode stats              # bytes of chunk data
 gametests\bots\visibility-check.bat -Port 25605 -WorkDir <dir>   # a second run beside the first
 ```
+
+Plugin loading (`io.papermc.paper.fastpaper.plugins`, `io.papermc.paper.plugin`, patch 0121) has its own check, which boots
+the newest jar in `deploy\` with 43 small plugins. Code that compares or stores `Thread.currentThread()` as the main thread
+must use `PluginEnableThread.actingThread()`, since plugins enable on other threads:
+
+```powershell
+gametests\plugins\plugin-loading-check.bat                          # async and serial starts must agree
+gametests\plugins\plugin-loading-check.bat -Mode async -Repeat 10   # look for races
+gametests\plugins\plugin-loading-check.bat -Jar <jar> -DryRun       # another jar; show what would run
+```
+
 Results go to `paper-server/build/gametest/report.xml` and `result.txt`. Run
 the whole suite (and a shadow-verify run) before calling a performance change
 done; run parallel-ticking modes several times, since races are probabilistic.
