@@ -66,6 +66,35 @@ packet") through the version translation, hence raw clients that only confirm te
 chunk batches and send chat commands. Animals spawned during chunk generation made two runs create
 different entities, so different entity ids and a different `limit=` pick; the void biome fixes that.
 
+### Visibility anti-xray (`visibility-check`)
+
+Joins a real server as a client and checks what `misc.visibility-anti-xray` sends it:
+
+```powershell
+gametests\bots\visibility-check.bat                          # scenes, with the newest deploy\*-server.jar
+gametests\bots\visibility-check.bat -FeatureOff              # same scenes, everything must be real: tests the test
+gametests\bots\visibility-check.bat -Mode walk -Sites 20     # fly through caves and count ghost blocks
+gametests\bots\visibility-check.bat -Mode stats              # bytes of chunk data; again with -FeatureOff to compare
+node gametests\bots\visibility-selftest.mjs                  # decoders and rules, no server needed
+```
+
+The script starts the jar on 127.0.0.1 in `paper-server/build/visibility-check` (2 GB heap; `-Jar`, `-Port`,
+`-Memory`, `-WorkDir` change that) and always stops it. The exit code is 0 for passed, 1 for a failed check and 2 when
+the test could not run. The server's output is in `server.log` in that folder.
+
+- The client (`visibility-protocol.mjs`) speaks 26.3 itself and needs no npm packages or Via plugins: translating to an
+  older version would rewrite the chunk data under test. Its packet ids are positions in `GameProtocols`; the self-test
+  compares them with the patched sources, so run it first after a Minecraft update.
+- `scenes` builds ores, sealed rooms, a tunnel with a corner, a cave, a tree and a house in a flat world over RCON and
+  records every block itself. That record is the truth. State ids are learned by placing each block in the open.
+- After each step every loaded cell must be the real block or the replacement, the surface must be real, and every
+  cell that 8000 rays from the eye reach must be real. Chunk packets must not list hidden blocks in a palette, count,
+  block entity or light array.
+- `walk` has no such record, so a datapack function asks the server which cells around the player are open. A ghost
+  block is an open cell in sight that is still the replacement once the client has settled. "Late" cells are the same
+  while moving; they are reported, not failed.
+- The test server hides again after 5 seconds (`-RehideSeconds`) instead of the default 30.
+
 ## Shadow verify
 
 `-Dswift.verify=true` makes optimisations that support it (so far the flattened brain loop) run the

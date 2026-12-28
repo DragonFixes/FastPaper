@@ -184,6 +184,12 @@ The essentials (on Windows use `.\gradlew.bat`):
 5. Always commit the regenerated patch files; `src/minecraft` itself is not
    tracked.
 
+New packets sent to a player go through `VisibilityHooks.filterOutgoing` in `ServerCommonPacketListenerImpl.send`. A
+packet that tells the position of a block or entity needs a case in `PacketFilter`, or it shows hidden places.
+
+Console colors come from `paper-server/src/log4jPlugins` (`highlightTime`, `highlightLevel`) and `log4j2.xml`. They match
+NeoFastPaper's; keep the two the same.
+
 Every performance change should keep gameplay identical where it can, must
 have a `-Dswift.*` (or FastPaper/Leaf/Gale config) switch to turn it off, and
 must be documented in `CHANGES.md`. Every optimization is on by default; each
@@ -214,6 +220,18 @@ vanilla; `-PgameTestJvmArgs` overrides the Swift ones, and
 `-PgameTestDir=<name>` with `-PgameTestPort=<port>` gives a run its own folder
 under `paper-server/build/`, so runs can go side by side (about 3 GB RAM each).
 
+The visibility anti-xray (`io.papermc.paper.fastpaper.visibility`, patch 0118) has its own network test, which boots
+the newest jar in `deploy\` on 127.0.0.1 and checks what a client receives. Run it after any change to that package,
+patch 0118, or how chunks, blocks, light or entities are sent; `walk` finds what the built scenes do not:
+
+```powershell
+node gametests\bots\visibility-selftest.mjs                  # packet ids and decoders, no server
+gametests\bots\visibility-check.bat                          # built scenes, feature on
+gametests\bots\visibility-check.bat -FeatureOff              # same scenes, everything must be real
+gametests\bots\visibility-check.bat -Mode walk -Sites 6      # normal terrain and caves
+gametests\bots\visibility-check.bat -Mode stats              # bytes of chunk data
+gametests\bots\visibility-check.bat -Port 25605 -WorkDir <dir>   # a second run beside the first
+```
 Results go to `paper-server/build/gametest/report.xml` and `result.txt`. Run
 the whole suite (and a shadow-verify run) before calling a performance change
 done; run parallel-ticking modes several times, since races are probabilistic.

@@ -32,6 +32,7 @@ The server does less work to reach the same result.
 - **Faster selectors.** `@e[type=...]`, `@e[tag=...]` and `nbt=` checks go straight to the entities that can match.
 - **Leaner mob AI.** Brains, sensors and villager POI searches skip lookups that cannot change the outcome.
 - **Native region compression.** Chunk, entity and POI files are deflated by libdeflate, in the same zlib format.
+- **Anti-xray that hides everything (off by default).** Ores, caves, structures and bases below the surface are sent as stone until a player can see them, so X-ray packs and freecam find nothing. Turn it on with `misc.visibility-anti-xray.enabled` in `config/leaf-global.yml`; see [CHANGES.md](CHANGES.md) for its settings and limits.
 - **Every change has an off switch.** Each one is a `-D` flag or a config key (`config/fastpaper-global.yml`, `config/leaf-global.yml`, Gale's files), so it can be disabled without a rebuild.
 - **Parallelism on by default.** Parallel entity ticking, async tracking, async pathfinding and async locate run on worker threads; ticking order and some timings differ from vanilla, so each has a switch to turn it off.
 - **Built on [Swift](https://github.com/Swift-ality/SwiftPaper), [Leaf](https://github.com/Winds-Studio/Leaf) and [Purpur](https://github.com/PurpurMC/Purpur)** patches, with a gameplay-parity test suite behind them.
