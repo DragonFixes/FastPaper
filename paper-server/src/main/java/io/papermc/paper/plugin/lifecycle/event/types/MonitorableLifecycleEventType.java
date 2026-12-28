@@ -56,6 +56,16 @@ public class MonitorableLifecycleEventType<O extends LifecycleEventOwner, E exte
         }
     }
 
+    // FastPaper start - async plugin enabling
+    @Override
+    public void sortHandlers(final java.util.function.ToIntFunction<? super LifecycleEventOwner> order) {
+        final java.util.Comparator<RegisteredHandler<O, E>> comparator = java.util.Comparator.comparingInt(handler -> order.applyAsInt(handler.owner()));
+        final int monitorIdx = Math.min(this.nonMonitorIdx, this.handlers.size());
+        this.handlers.subList(0, monitorIdx).sort(comparator);
+        this.handlers.subList(monitorIdx, this.handlers.size()).sort(comparator);
+    }
+    // FastPaper end - async plugin enabling
+
     @Override
     public void removeMatching(final Predicate<RegisteredHandler<O, E>> predicate) {
         this.handlers.removeIf(predicate);

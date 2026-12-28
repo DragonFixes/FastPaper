@@ -4,6 +4,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.graph.GraphBuilder;
 import com.google.common.graph.MutableGraph;
 import io.papermc.paper.FeatureHooks;
+import io.papermc.paper.fastpaper.plugins.PluginEnabler;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.entrypoint.Entrypoint;
 import io.papermc.paper.plugin.entrypoint.dependency.MetaDependencyTree;
@@ -47,8 +48,8 @@ class PaperPluginInstanceManager {
 
     private static final FileProviderSource FILE_PROVIDER_SOURCE = new FileProviderSource("File '%s'"::formatted);
 
-    private final List<Plugin> plugins = new ArrayList<>();
-    private final Map<String, Plugin> lookupNames = new HashMap<>();
+    private final List<Plugin> plugins = java.util.Collections.synchronizedList(new ArrayList<>()); // FastPaper - read from several threads
+    private final Map<String, Plugin> lookupNames = java.util.Collections.synchronizedMap(new HashMap<>()); // FastPaper - read from several threads
 
     private final PluginManager pluginManager;
     private final CommandMap commandMap;
@@ -63,10 +64,19 @@ class PaperPluginInstanceManager {
     }
 
     public @Nullable Plugin getPlugin(@NotNull String name) {
+        // FastPaper start - async plugin enabling
+        final Plugin plugin = this.findPlugin(name);
+        PluginEnabler.awaitPlugin(plugin);
+        return plugin;
+    }
+
+    private @Nullable Plugin findPlugin(@NotNull String name) {
+        // FastPaper end - async plugin enabling
         return this.lookupNames.get(name.replace(' ', '_').toLowerCase(java.util.Locale.ENGLISH)); // Paper
     }
 
     public @NotNull Plugin[] getPlugins() {
+        PluginEnabler.awaitEarlierPlugins(); // FastPaper - async plugin enabling
         return this.plugins.toArray(new Plugin[0]);
     }
 
@@ -76,7 +86,8 @@ class PaperPluginInstanceManager {
         return this.isPluginEnabled(plugin);
     }
 
-    public synchronized boolean isPluginEnabled(@Nullable Plugin plugin) {
+    public boolean isPluginEnabled(@Nullable Plugin plugin) { // FastPaper - not synchronized: may wait for the plugin to be enabled
+        PluginEnabler.awaitPlugin(plugin); // FastPaper - async plugin enabling
         if ((plugin != null) && (this.plugins.contains(plugin))) {
             return plugin.isEnabled();
         } else {
@@ -169,11 +180,29 @@ class PaperPluginInstanceManager {
         }
     }
 
-    public synchronized void enablePlugin(@NotNull Plugin plugin) {
-        if (plugin.isEnabled()) {
+    // FastPaper start - async plugin enabling
+    public void enablePlugin(@NotNull Plugin plugin) {
+        if (PluginEnabler.isEnabling()) {
+            // No monitor here: this thread may wait for a plugin that needs the same monitor. The server lock takes its place.
+            if (!PluginEnabler.enableNow(plugin) && !plugin.isEnabled()) {
+                PluginEnabler.takeServer();
+                this.registerCommands(plugin);
+                this.enableRegisteredPlugin(plugin);
+            }
             return;
         }
+        synchronized (this) {
+            if (plugin.isEnabled()) {
+                return;
+            }
+            this.registerCommands(plugin);
+            this.enableRegisteredPlugin(plugin);
+        }
+    }
 
+    /** Registers the commands from the plugin's {@code plugin.yml}. */
+    void registerCommands(@NotNull Plugin plugin) {
+        // FastPaper end - async plugin enabling
         if (plugin.getPluginMeta() instanceof PluginDescriptionFile) {
             List<Command> bukkitCommands = PluginCommandYamlParser.parse(plugin);
 
@@ -181,7 +210,12 @@ class PaperPluginInstanceManager {
                 this.commandMap.registerAll(plugin.getPluginMeta().getName(), bukkitCommands);
             }
         }
+    // FastPaper start - async plugin enabling
+    }
 
+    /** Enables a plugin whose commands are registered. */
+    void enableRegisteredPlugin(@NotNull Plugin plugin) {
+        // FastPaper end - async plugin enabling
         try {
             String enableMsg = "Enabling " + plugin.getPluginMeta().getDisplayName();
             if (plugin.getPluginMeta() instanceof PluginDescriptionFile descriptionFile && CraftMagicNumbers.isLegacy(descriptionFile)) {
@@ -218,7 +252,22 @@ class PaperPluginInstanceManager {
         HandlerList.bakeAll();
     }
 
-    public synchronized void disablePlugin(@NotNull Plugin plugin) {
+    // FastPaper start - async plugin enabling
+    public void disablePlugin(@NotNull Plugin plugin) {
+        if (PluginEnabler.isEnabling()) {
+            // Same as in enablePlugin: the server lock takes the place of the monitor.
+            PluginEnabler.awaitPlugin(plugin);
+            PluginEnabler.takeServer();
+            this.disablePlugin0(plugin);
+            return;
+        }
+        synchronized (this) {
+            this.disablePlugin0(plugin);
+        }
+    }
+
+    private void disablePlugin0(@NotNull Plugin plugin) {
+        // FastPaper end - async plugin enabling
         if (!(plugin instanceof JavaPlugin javaPlugin)) {
             throw new IllegalArgumentException("Only expects java plugins.");
         }
@@ -335,7 +384,7 @@ class PaperPluginInstanceManager {
     }
 
     public boolean hasDependency(String pluginIdentifier) {
-        return this.getPlugin(pluginIdentifier) != null;
+        return this.findPlugin(pluginIdentifier) != null; // FastPaper - asked during class loading, where waiting for a plugin could deadlock
     }
 
     // Debug only

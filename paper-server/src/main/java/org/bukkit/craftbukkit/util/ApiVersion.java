@@ -1,8 +1,8 @@
 package org.bukkit.craftbukkit.util;
 
 import java.io.Serializable;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jetbrains.annotations.NotNull;
 
 public final class ApiVersion implements Comparable<ApiVersion>, Serializable {
@@ -17,7 +17,7 @@ public final class ApiVersion implements Comparable<ApiVersion>, Serializable {
     private static final Map<String, ApiVersion> versions;
 
     static {
-        versions = new HashMap<>();
+        versions = new ConcurrentHashMap<>(); // FastPaper - plugins load and enable on several threads
         CURRENT = getOrCreateVersion(Versioning.getCurrentApiVersion());
         FLATTENING = getOrCreateVersion("1.13");
         FIELD_NAME_PARITY = getOrCreateVersion("1.20.5");

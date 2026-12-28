@@ -207,14 +207,14 @@ public final class ChunkCache<V> {
     ///
     /// @implNote This method does not perform synchronization
     public void setThread() {
-        this.thread = Thread.currentThread();
+        this.thread = io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread(); // FastPaper - async plugin enabling
     }
 
     /// Returns whether the current thread is the same as the owning thread.
     ///
     /// @return The current thread owns this map
     public boolean isSameThread() {
-        return Thread.currentThread() == this.thread;
+        return io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() == this.thread; // FastPaper - async plugin enabling
     }
 
     /// Ensure that the current thread is the owning thread,

@@ -119,7 +119,14 @@ public class TickThread extends Thread {
     }
 
     public static boolean isTickThread() {
-        return Thread.currentThread() instanceof TickThread;
+        // FastPaper start - async plugin enabling: a thread that enables a plugin is the main thread while it holds the server lock
+        final Thread thread = Thread.currentThread();
+        if (thread instanceof io.papermc.paper.fastpaper.plugins.PluginEnableThread enableThread) {
+            enableThread.takeServer();
+            return true;
+        }
+        return thread instanceof TickThread;
+        // FastPaper end - async plugin enabling
     }
 
     public static boolean isShutdownThread() {

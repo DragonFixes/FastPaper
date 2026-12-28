@@ -1,6 +1,8 @@
 package io.papermc.paper.plugin.provider.source;
 
 import com.mojang.logging.LogUtils;
+import io.papermc.paper.fastpaper.plugins.PluginLoading;
+import io.papermc.paper.fastpaper.plugins.PluginPrepare;
 import io.papermc.paper.plugin.entrypoint.EntrypointHandler;
 import java.io.IOException;
 import java.nio.file.FileVisitOption;
@@ -39,9 +41,10 @@ public class DirectoryProviderSource implements ProviderSource<Path, List<Path>>
         }
 
         final List<Path> files = new ArrayList<>();
+        final FileProviderSource.UpdateFolder updates = PluginLoading.PARALLEL_PREPARE ? new FileProviderSource.UpdateFolder() : null;
         this.walkFiles(context, path -> {
             try {
-                files.add(FILE_PROVIDER_SOURCE.prepareContext(path));
+                files.add(FILE_PROVIDER_SOURCE.prepareContext(path, updates));
             } catch (IllegalArgumentException ignored) {
                 // Ignore illegal argument exceptions from jar checking
             } catch (final Exception e) {
@@ -53,9 +56,17 @@ public class DirectoryProviderSource implements ProviderSource<Path, List<Path>>
 
     @Override
     public void registerProviders(EntrypointHandler entrypointHandler, List<Path> context) {
-        for (Path path : context) {
+        // Jars are opened and read on several threads; everything visible, errors included, happens here in file order.
+        final List<PluginPrepare.Outcome<FileProviderSource.OpenedJar>> opened = PluginLoading.PARALLEL_PREPARE
+            ? PluginPrepare.inOrder(context, FILE_PROVIDER_SOURCE::open)
+            : null;
+        for (int i = 0; i < context.size(); i++) {
             try {
-                FILE_PROVIDER_SOURCE.registerProviders(entrypointHandler, path);
+                if (opened != null) {
+                    FILE_PROVIDER_SOURCE.registerProviders(entrypointHandler, context.get(i), opened.get(i).get());
+                } else {
+                    FILE_PROVIDER_SOURCE.registerProviders(entrypointHandler, context.get(i));
+                }
             } catch (IllegalArgumentException ignored) {
                 // Ignore illegal argument exceptions from jar checking
             } catch (Exception e) {

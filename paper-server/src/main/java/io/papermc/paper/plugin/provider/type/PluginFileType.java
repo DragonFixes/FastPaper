@@ -68,7 +68,13 @@ public abstract class PluginFileType<T, C extends PluginMeta> {
     }
 
     public T register(EntrypointHandler entrypointHandler, JarFile file, Path context) throws Exception {
-        C config = this.getConfig(file);
+        return this.register(entrypointHandler, file, this.getConfig(file), context);
+    }
+
+    /**
+     * Registers the plugin in {@code file} with a config that {@link #getConfig(JarFile)} already returned for it.
+     */
+    public T register(EntrypointHandler entrypointHandler, JarFile file, C config, Path context) throws Exception {
         T provider = this.factory.build(file, config, context);
         this.register(entrypointHandler, provider);
         return provider;

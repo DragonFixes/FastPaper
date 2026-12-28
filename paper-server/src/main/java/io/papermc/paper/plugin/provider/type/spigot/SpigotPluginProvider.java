@@ -2,6 +2,8 @@ package io.papermc.paper.plugin.provider.type.spigot;
 
 import com.destroystokyo.paper.util.SneakyThrow;
 import com.destroystokyo.paper.utils.PaperPluginLogger;
+import io.papermc.paper.fastpaper.plugins.PluginPrepareLibraries;
+import io.papermc.paper.fastpaper.plugins.PluginTimings;
 import io.papermc.paper.plugin.manager.PaperPluginManagerImpl;
 import io.papermc.paper.plugin.provider.configuration.LoadOrderConfiguration;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
@@ -28,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -44,6 +47,7 @@ public class SpigotPluginProvider implements PluginProvider<JavaPlugin>, Provide
     private final ComponentLogger componentLogger;
     private ProviderStatus status;
     private DependencyContext dependencyContext;
+    private PluginPrepareLibraries preparedLibraries;
 
     SpigotPluginProvider(Path path, JarFile file, PluginDescriptionFile description, List<Path> paperLibraryPaths) {
         this.path = path;
@@ -64,8 +68,34 @@ public class SpigotPluginProvider implements PluginProvider<JavaPlugin>, Provide
         return this.jarFile;
     }
 
+    /**
+     * Starts resolving this plugin's libraries on {@code executor}, for {@link #createInstance()} to pick up.
+     */
+    public void prepareLibraries(final Executor executor) {
+        this.preparedLibraries = PluginPrepareLibraries.start(LIBRARY_LOADER, this.description, executor);
+    }
+
+    private ClassLoader createLibraryLoader() {
+        final PluginPrepareLibraries prepared = this.preparedLibraries;
+        this.preparedLibraries = null;
+        return LIBRARY_LOADER.createLoader(this.description, this.paperLibraryPaths, () -> prepared == null ? null : prepared.await());
+    }
+
     @Override
     public JavaPlugin createInstance() {
+        final String name = this.description.getName();
+        final long start = System.nanoTime();
+        final long[] libraryNanos = new long[1];
+        try {
+            return this.createInstance0(libraryNanos);
+        } finally {
+            final long createNanos = System.nanoTime() - start - libraryNanos[0];
+            PluginTimings.add(name, PluginTimings.Phase.CREATE, createNanos);
+            PluginTimings.addWall(PluginTimings.Phase.CREATE, createNanos);
+        }
+    }
+
+    private JavaPlugin createInstance0(final long[] libraryNanos) {
         Server server = Bukkit.getServer();
         try {
 
@@ -122,7 +152,19 @@ public class SpigotPluginProvider implements PluginProvider<JavaPlugin>, Provide
 
             final PluginClassLoader loader;
             try {
-                loader = new PluginClassLoader(this.getClass().getClassLoader(), this.description, dataFolder, this.path.toFile(), LIBRARY_LOADER.createLoader(this.description, this.paperLibraryPaths), this.jarFile, this.dependencyContext); // Paper
+                final PluginPrepareLibraries prepared = this.preparedLibraries;
+                final long libraryStart = System.nanoTime();
+                final ClassLoader libraryLoader;
+                try {
+                    libraryLoader = this.createLibraryLoader();
+                } finally {
+                    libraryNanos[0] = System.nanoTime() - libraryStart;
+                    // A plugin whose libraries were resolved in the background is charged for that work, not for the wait here.
+                    final long resolveNanos = prepared == null ? -1L : prepared.resolveNanos();
+                    PluginTimings.add(this.description.getName(), PluginTimings.Phase.LIBRARIES, resolveNanos < 0L ? libraryNanos[0] : resolveNanos);
+                    PluginTimings.addWall(PluginTimings.Phase.LIBRARIES, libraryNanos[0]);
+                }
+                loader = new PluginClassLoader(this.getClass().getClassLoader(), this.description, dataFolder, this.path.toFile(), libraryLoader, this.jarFile, this.dependencyContext); // Paper
             } catch (InvalidPluginException ex) {
                 throw ex;
             } catch (Throwable ex) {

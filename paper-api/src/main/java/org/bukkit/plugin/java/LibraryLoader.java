@@ -89,8 +89,91 @@ public class LibraryLoader {
         return this.createLoader(desc, null);
     }
 
+    // FastPaper start - resolve plugin libraries ahead of time
+    /**
+     * The library files of one plugin, resolved before its class loader is created.
+     *
+     * @param files the resolved files, in class path order
+     * @param downloads the resources that were downloaded, for the log
+     * @hidden
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @org.jspecify.annotations.NullMarked
+    public record ResolvedLibraries(List<java.nio.file.Path> files, List<String> downloads) {
+    }
+
+    /**
+     * Resolves the libraries of a plugin without logging or creating a class loader. Safe to call from several
+     * threads: the resolver locks each artifact while it reads or downloads it, and moves finished downloads into
+     * place.
+     *
+     * @param desc the plugin
+     * @return the resolved libraries
+     * @hidden
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public @NotNull ResolvedLibraries resolveLibraries(@NotNull PluginDescriptionFile desc) {
+        // Downloads are collected instead of logged, because the settings that silence them may not be loaded yet.
+        // The transfer threads belong to the resolver, so each call needs its own listener and therefore its own session.
+        final List<String> downloads = java.util.Collections.synchronizedList(new ArrayList<>());
+        final DefaultRepositorySystemSession quietSession = new DefaultRepositorySystemSession(this.session);
+        quietSession.setTransferListener(new AbstractTransferListener() {
+            @Override
+            public void transferStarted(@NotNull TransferEvent event) {
+                downloads.add(event.getResource().getRepositoryUrl() + event.getResource().getResourceName());
+            }
+        });
+        quietSession.setReadOnly();
+        final List<java.nio.file.Path> files = this.resolve(quietSession, desc);
+        return new ResolvedLibraries(files, List.copyOf(downloads));
+    }
+
+    private List<java.nio.file.Path> resolve(DefaultRepositorySystemSession session, PluginDescriptionFile desc) {
+        List<Dependency> dependencies = new ArrayList<>();
+        for (String library : desc.getLibraries()) {
+            Artifact artifact = new DefaultArtifact(library);
+            Dependency dependency = new Dependency(artifact, null);
+
+            dependencies.add(dependency);
+        }
+        if (dependencies.isEmpty()) {
+            return List.of();
+        }
+
+        DependencyResult result;
+        try {
+            result = repository.resolveDependencies(session, new DependencyRequest(new CollectRequest((Dependency) null, dependencies, repositories), null));
+        } catch (DependencyResolutionException ex) {
+            throw new RuntimeException("Error resolving libraries", ex);
+        }
+
+        List<java.nio.file.Path> files = new ArrayList<>();
+        for (ArtifactResult artifact : result.getArtifactResults()) {
+            files.add(artifact.getArtifact().getFile().toPath());
+        }
+        return files;
+    }
+    // FastPaper end - resolve plugin libraries ahead of time
+
     @Nullable
     public ClassLoader createLoader(@NotNull PluginDescriptionFile desc, java.util.@Nullable List<java.nio.file.Path> paperLibraryPaths) {
+        // FastPaper start - resolve plugin libraries ahead of time
+        return this.createLoader(desc, paperLibraryPaths, () -> null);
+    }
+
+    /**
+     * Creates the library class loader of a plugin.
+     *
+     * @param desc the plugin
+     * @param paperLibraryPaths extra library files, or {@code null}
+     * @param prepared gives the result of {@link #resolveLibraries}, or {@code null} to resolve the libraries here
+     * @return the class loader, or {@code null} when the plugin has no libraries
+     * @hidden
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @Nullable
+    public ClassLoader createLoader(@NotNull PluginDescriptionFile desc, java.util.@Nullable List<java.nio.file.Path> paperLibraryPaths, java.util.function.@NotNull Supplier<@Nullable ResolvedLibraries> prepared) {
+        // FastPaper end - resolve plugin libraries ahead of time
         if (desc.getLibraries().isEmpty() && paperLibraryPaths == null) {
             // Paper end - plugin loader api
             return null;
@@ -101,38 +184,28 @@ public class LibraryLoader {
                 java.util.Objects.requireNonNullElseGet(desc.getPrefix(), desc::getName), desc.getLibraries().size() // Paper - use configured log prefix
             });
 
-        List<Dependency> dependencies = new ArrayList<>();
-        for (String library : desc.getLibraries()) {
-            Artifact artifact = new DefaultArtifact(library);
-            Dependency dependency = new Dependency(artifact, null);
-
-            dependencies.add(dependency);
-        }
-
-        DependencyResult result;
-        if (!dependencies.isEmpty()) {
-            // Paper - plugin loader api
-            try
-            {
-                result = repository.resolveDependencies(session, new DependencyRequest(new CollectRequest((Dependency) null, dependencies, repositories), null));
-            } catch (DependencyResolutionException ex) {
-                throw new RuntimeException("Error resolving libraries", ex);
+        // FastPaper start - resolve plugin libraries ahead of time
+        final List<java.nio.file.Path> resolvedFiles;
+        final ResolvedLibraries resolved = desc.getLibraries().isEmpty() ? null : prepared.get();
+        if (resolved != null) {
+            if (JavaPluginLoader.logDownloads && !JavaPluginLoader.SuppressLibraryLoaderLogger) { // Gale - Purpur - do not log plugin library loads
+                for (final String download : resolved.downloads()) {
+                    logger.log(Level.INFO, "Downloading {0}", download);
+                }
             }
+            resolvedFiles = resolved.files();
         } else {
-            result = null; // Paper - plugin loader api
+            resolvedFiles = this.resolve(this.session, desc);
         }
+        // FastPaper end - resolve plugin libraries ahead of time
 
         List<URL> jarFiles = new ArrayList<>();
         List<java.nio.file.Path> jarPaths = new ArrayList<>(); // Paper - remap libraries
         // Paper start - plugin loader api
         if (paperLibraryPaths != null) jarPaths.addAll(paperLibraryPaths);
-        if (result != null) {
-            for (ArtifactResult artifact : result.getArtifactResults()) {
-                // Paper end - plugin loader api
-                // Paper start - remap libraries
-                jarPaths.add(artifact.getArtifact().getFile().toPath());
-            }
-        }
+        jarPaths.addAll(resolvedFiles); // FastPaper - resolve plugin libraries ahead of time
+        // Paper end - plugin loader api
+        // Paper start - remap libraries
         for (java.nio.file.Path path : jarPaths) {
             File file = path.toFile();
             // Paper end - remap libraries

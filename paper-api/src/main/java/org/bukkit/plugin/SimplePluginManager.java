@@ -470,14 +470,14 @@ public final class SimplePluginManager implements PluginManager {
      */
     @Override
     @Nullable
-    public synchronized Plugin getPlugin(@NotNull String name) {
+    public Plugin getPlugin(@NotNull String name) { // FastPaper - not synchronized: may wait for the plugin to be enabled
         if (true) {return this.paperPluginManager.getPlugin(name);} // Paper
         return lookupNames.get(name.replace(' ', '_').toLowerCase(java.util.Locale.ENGLISH)); // Paper
     }
 
     @Override
     @NotNull
-    public synchronized Plugin[] getPlugins() {
+    public Plugin[] getPlugins() { // FastPaper - not synchronized: may wait for other plugins to be enabled
         if (true) {return this.paperPluginManager.getPlugins();} // Paper
         return plugins.toArray(new Plugin[plugins.size()]);
     }

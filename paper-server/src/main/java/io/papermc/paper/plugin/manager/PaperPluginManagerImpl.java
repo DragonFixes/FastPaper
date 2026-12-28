@@ -1,6 +1,7 @@
 package io.papermc.paper.plugin.manager;
 
 import com.google.common.graph.MutableGraph;
+import io.papermc.paper.fastpaper.plugins.PluginEnabler;
 import io.papermc.paper.plugin.PermissionManager;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
@@ -73,22 +74,37 @@ public class PaperPluginManagerImpl implements PluginManager, DependencyContext 
         return this.instanceManager.isPluginEnabled(plugin);
     }
 
+    // FastPaper start - async plugin enabling
+    /** Registers the commands from the plugin's {@code plugin.yml}, ahead of {@link #enableRegisteredPlugin}. */
+    public void registerCommands(final Plugin plugin) {
+        this.instanceManager.registerCommands(plugin);
+    }
+
+    /** Enables a plugin whose commands are registered. */
+    public void enableRegisteredPlugin(final Plugin plugin) {
+        this.instanceManager.enableRegisteredPlugin(plugin);
+    }
+    // FastPaper end - async plugin enabling
+
     public void loadPlugin(Plugin plugin) {
         this.instanceManager.loadPlugin(plugin);
     }
 
     @Override
     public @Nullable Plugin loadPlugin(@NotNull File file) throws InvalidPluginException, InvalidDescriptionException, UnknownDependencyException {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.instanceManager.loadPlugin(file.toPath());
     }
 
     @Override
     public @NotNull Plugin[] loadPlugins(@NotNull File directory) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.instanceManager.loadPlugins(directory.toPath());
     }
 
     @Override
     public @NotNull Plugin[] loadPlugins(final @NotNull File[] files) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.instanceManager.loadPlugins(files);
     }
 
@@ -150,81 +166,97 @@ public class PaperPluginManagerImpl implements PluginManager, DependencyContext 
 
     @Override
     public @Nullable Permission getPermission(@NotNull String name) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.permissionManager.getPermission(name);
     }
 
     @Override
     public void addPermission(@NotNull Permission perm) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.addPermission(perm);
     }
 
     @Override
     public void removePermission(@NotNull Permission perm) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.removePermission(perm);
     }
 
     @Override
     public void removePermission(@NotNull String name) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.removePermission(name);
     }
 
     @Override
     public @NotNull Set<Permission> getDefaultPermissions(boolean op) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.permissionManager.getDefaultPermissions(op);
     }
 
     @Override
     public void recalculatePermissionDefaults(@NotNull Permission perm) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.recalculatePermissionDefaults(perm);
     }
 
     @Override
     public void subscribeToPermission(@NotNull String permission, @NotNull Permissible permissible) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.subscribeToPermission(permission, permissible);
     }
 
     @Override
     public void unsubscribeFromPermission(@NotNull String permission, @NotNull Permissible permissible) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.unsubscribeFromPermission(permission, permissible);
     }
 
     @Override
     public @NotNull Set<Permissible> getPermissionSubscriptions(@NotNull String permission) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.permissionManager.getPermissionSubscriptions(permission);
     }
 
     @Override
     public void subscribeToDefaultPerms(boolean op, @NotNull Permissible permissible) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.subscribeToDefaultPerms(op, permissible);
     }
 
     @Override
     public void unsubscribeFromDefaultPerms(boolean op, @NotNull Permissible permissible) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.unsubscribeFromDefaultPerms(op, permissible);
     }
 
     @Override
     public @NotNull Set<Permissible> getDefaultPermSubscriptions(boolean op) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.permissionManager.getDefaultPermSubscriptions(op);
     }
 
     @Override
     public @NotNull Set<Permission> getPermissions() {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.permissionManager.getPermissions();
     }
 
     @Override
     public void addPermissions(@NotNull List<Permission> perm) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.addPermissions(perm);
     }
 
     @Override
     public void clearPermissions() {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager.clearPermissions();
     }
 
     @Override
     public void overridePermissionManager(@NotNull Plugin plugin, @Nullable PermissionManager permissionManager) {
+        PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.permissionManager = permissionManager;
     }
 

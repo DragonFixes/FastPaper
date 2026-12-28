@@ -1,6 +1,7 @@
 package io.papermc.paper.plugin.storage;
 
 import com.mojang.logging.LogUtils;
+import io.papermc.paper.fastpaper.plugins.PluginTimings;
 import io.papermc.paper.plugin.provider.entrypoint.DependencyContext;
 import io.papermc.paper.plugin.entrypoint.dependency.DependencyContextHolder;
 import io.papermc.paper.plugin.entrypoint.strategy.ProviderConfiguration;
@@ -54,6 +55,7 @@ public class ServerPluginProviderStorage extends ConfiguredProviderStorage<JavaP
     // We need to call the load methods AFTER all plugins are constructed
     @Override
     public void processProvided(PluginProvider<JavaPlugin> provider, JavaPlugin provided) {
+        final long start = System.nanoTime(); // FastPaper - plugin timings
         try {
             provided.getLogger().info(String.format("Loading server plugin %s", provided.getPluginMeta().getDisplayName()));
             provided.onLoad();
@@ -61,6 +63,11 @@ public class ServerPluginProviderStorage extends ConfiguredProviderStorage<JavaP
             // Don't mark that provider as ERRORED, as this apparently still needs to run the onEnable logic.
             provided.getSLF4JLogger().error("Error initializing plugin '%s' in folder '%s' (Is it up to date?)".formatted(provider.getFileName(), provider.getParentSource()), ex);
         }
+        // FastPaper start - plugin timings
+        final long time = System.nanoTime() - start;
+        PluginTimings.add(provider.getMeta().getName(), PluginTimings.Phase.LOAD, time);
+        PluginTimings.addWall(PluginTimings.Phase.LOAD, time);
+        // FastPaper end - plugin timings
     }
 
     @Override

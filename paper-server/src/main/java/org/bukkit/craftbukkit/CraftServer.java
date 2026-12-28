@@ -116,6 +116,7 @@ import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.level.storage.PrimaryLevelData;
 import net.minecraft.world.level.storage.SavedDataStorage;
 import org.apache.commons.lang3.StringUtils;
+import io.papermc.paper.fastpaper.plugins.PluginTimings; // FastPaper - plugin timings
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -227,7 +228,6 @@ import org.bukkit.plugin.PluginLoadOrder;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.ServicesManager;
 import org.bukkit.plugin.SimplePluginManager;
-import org.bukkit.plugin.SimpleServicesManager;
 import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.profile.PlayerProfile;
@@ -249,7 +249,7 @@ public final class CraftServer implements Server {
     private final String serverVersion;
     private final String bukkitVersion = Versioning.getBukkitVersion();
     private final Logger logger = Logger.getLogger("Minecraft");
-    private final ServicesManager servicesManager = new SimpleServicesManager();
+    private final ServicesManager servicesManager = new io.papermc.paper.fastpaper.plugins.PluginEnableServicesManager(); // FastPaper - async plugin enabling
     private final CraftScheduler scheduler = new CraftScheduler();
     private final CraftCommandMap commandMap; // Paper - Move down
     private final SimpleHelpMap helpMap = new SimpleHelpMap(this);
@@ -586,11 +586,25 @@ public final class CraftServer implements Server {
 
         Plugin[] plugins = this.pluginManager.getPlugins();
 
+        // FastPaper start - async plugin enabling, plugin timings
+        final long start = System.nanoTime();
+        final List<Plugin> toEnable = new ArrayList<>();
         for (Plugin plugin : plugins) {
             if ((!plugin.isEnabled()) && (plugin.getDescription().getLoad() == type)) {
-                this.enablePlugin(plugin);
+                toEnable.add(plugin);
             }
         }
+        if (io.papermc.paper.fastpaper.plugins.PluginLoading.ASYNC_TRY_ALL && !this.startupPluginsEnabled && toEnable.size() > 1) {
+            this.enablePluginsAsync(List.of(plugins), toEnable);
+        } else {
+            for (Plugin plugin : toEnable) {
+                if (!plugin.isEnabled()) { // an earlier plugin may have enabled it
+                    this.enablePlugin(plugin);
+                }
+            }
+        }
+        PluginTimings.addWall(PluginTimings.Phase.ENABLE, System.nanoTime() - start);
+        // FastPaper end - async plugin enabling, plugin timings
 
         if (type == PluginLoadOrder.POSTWORLD) {
             // Spigot start - Allow vanilla commands to be forced to be the main command
@@ -600,11 +614,17 @@ public final class CraftServer implements Server {
             CraftDefaultPermissions.registerCorePermissions();
             if (!io.papermc.paper.configuration.GlobalConfiguration.get().misc.loadPermissionsYmlBeforePlugins) this.loadCustomPermissions(); // Paper
             this.syncCommands();
+            // FastPaper start - async plugin enabling, plugin timings
+            this.startupPluginsEnabled = true;
+            PluginTimings.report();
+            // FastPaper end - async plugin enabling, plugin timings
             io.papermc.paper.swift.gametest.SwiftGameTests.start(this.console); // Swift - gameplay-parity tests (inert unless -Dswift.gametest)
+            io.papermc.paper.fastpaper.plugins.PluginClassCache.saveLater(); // FastPaper - converted class cache
         }
     }
 
     public void disablePlugins() {
+        io.papermc.paper.fastpaper.plugins.PluginClassCache.save(); // FastPaper - a server that stops early still keeps its converted classes
         this.pluginManager.disablePlugins();
     }
 
@@ -617,26 +637,67 @@ public final class CraftServer implements Server {
         }
     }
 
-    private void enablePlugin(Plugin plugin) {
-        try {
-            List<Permission> perms = plugin.getDescription().getPermissions();
-            List<Permission> permsToLoad = new ArrayList<>(); // Paper
-            for (Permission perm : perms) {
-                // Paper start
-                if (this.paperPluginManager.getPermission(perm.getName()) == null) {
-                    permsToLoad.add(perm);
-                } else {
-                    this.getLogger().log(Level.WARNING, "Plugin " + plugin.getDescription().getFullName() + " tried to register permission '" + perm.getName() + "' but it's already registered");
-                // Paper end
-                }
-            }
-            this.paperPluginManager.addPermissions(permsToLoad); // Paper
+    // FastPaper start - async plugin enabling
+    /** Whether the plugins were enabled once. Plugins enabled again by /reload take turns on the main thread. */
+    private boolean startupPluginsEnabled;
 
-            this.pluginManager.enablePlugin(plugin);
-        } catch (Throwable ex) {
-            Logger.getLogger(CraftServer.class.getName()).log(Level.SEVERE, ex.getMessage() + " loading " + plugin.getDescription().getFullName() + " (Is it up to date?)", ex);
+    private void enablePluginsAsync(List<Plugin> installed, List<Plugin> toEnable) {
+        // Permissions and plugin.yml commands go first and in load order, so which plugin gets a name stays the same.
+        final List<Plugin> registered = new ArrayList<>();
+        for (Plugin plugin : toEnable) {
+            try {
+                this.registerPermissions(plugin);
+                this.paperPluginManager.registerCommands(plugin);
+                registered.add(plugin);
+            } catch (Throwable ex) {
+                this.logEnableFailure(plugin, ex);
+            }
         }
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.enableAll(installed, registered, this.commandMap, plugin -> {
+            if (!plugin.isEnabled()) {
+                this.enablePlugin(plugin, this.paperPluginManager::enableRegisteredPlugin);
+            }
+        });
     }
+
+    private void enablePlugin(Plugin plugin) {
+        this.enablePlugin(plugin, toEnable -> {
+            this.registerPermissions(toEnable);
+            this.pluginManager.enablePlugin(toEnable);
+        });
+    }
+
+    private void enablePlugin(Plugin plugin, java.util.function.Consumer<Plugin> enable) {
+        final long start = System.nanoTime();
+        final long waited = io.papermc.paper.fastpaper.plugins.PluginEnabler.waitedNanos();
+        try {
+            enable.accept(plugin);
+        } catch (Throwable ex) {
+            this.logEnableFailure(plugin, ex);
+        }
+        final long waiting = io.papermc.paper.fastpaper.plugins.PluginEnabler.waitedNanos() - waited;
+        PluginTimings.add(plugin.getName(), PluginTimings.Phase.ENABLE, System.nanoTime() - start - waiting);
+    }
+
+    private void logEnableFailure(Plugin plugin, Throwable ex) {
+        Logger.getLogger(CraftServer.class.getName()).log(Level.SEVERE, ex.getMessage() + " loading " + plugin.getDescription().getFullName() + " (Is it up to date?)", ex);
+    }
+
+    private void registerPermissions(Plugin plugin) {
+        List<Permission> perms = plugin.getDescription().getPermissions();
+        List<Permission> permsToLoad = new ArrayList<>(); // Paper
+        for (Permission perm : perms) {
+            // Paper start
+            if (this.paperPluginManager.getPermission(perm.getName()) == null) {
+                permsToLoad.add(perm);
+            } else {
+                this.getLogger().log(Level.WARNING, "Plugin " + plugin.getDescription().getFullName() + " tried to register permission '" + perm.getName() + "' but it's already registered");
+            // Paper end
+            }
+        }
+        this.paperPluginManager.addPermissions(permsToLoad); // Paper
+    }
+    // FastPaper end - async plugin enabling
 
     @Override
     public String getName() {
@@ -741,6 +802,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setMaxPlayers(int maxPlayers) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(maxPlayers >= 0, "maxPlayers must be >= 0");
 
         this.console.setMaxPlayers(maxPlayers);
@@ -902,6 +964,7 @@ public final class CraftServer implements Server {
 
     @Override
     public List<World> getWorlds() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return new it.unimi.dsi.fastutil.objects.ObjectArrayList<World>(this.worlds.values()); // Leaf - Faster CraftServer#getWorlds list creation
     }
 
@@ -1098,17 +1161,20 @@ public final class CraftServer implements Server {
 
     @Override
     public void reloadData() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         ReloadCommand.reload(this.console);
     }
 
     // Paper start - API for updating recipes on clients
     @Override
     public void updateResources() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.playerList.reloadResources();
     }
 
     @Override
     public void updateRecipes() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.playerList.reloadRecipes();
     }
     // Paper end - API for updating recipes on clients
@@ -1178,6 +1244,7 @@ public final class CraftServer implements Server {
 
     @Override
     public World createWorld(WorldCreator creator) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkState(this.console.getAllLevels().iterator().hasNext(), "Cannot create additional worlds on STARTUP");
         //Preconditions.checkState(!this.console.isIteratingOverLevels, "Cannot create a world while worlds are being ticked"); // Paper - Cat - Temp disable. We'll see how this goes.
         Preconditions.checkArgument(creator != null, "WorldCreator cannot be null");
@@ -1339,6 +1406,7 @@ public final class CraftServer implements Server {
 
     @Override
     public boolean unloadWorld(World world, boolean save) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         //Preconditions.checkState(!this.console.isIteratingOverLevels, "Cannot unload a world while worlds are being ticked"); // Paper - Cat - Temp disable. We'll see how this goes.
         if (world == null) {
             return false;
@@ -1387,6 +1455,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setRespawnWorld(final World world) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(world != null, "world cannot be null");
 
         ((PrimaryLevelData) this.console.getWorldData()).respawnDimension = ((CraftWorld) world).getHandle().dimension();
@@ -1400,12 +1469,21 @@ public final class CraftServer implements Server {
     @Override
     public World getWorld(String name) {
         Preconditions.checkArgument(name != null, "name cannot be null");
-
+        // FastPaper start - async plugin enabling
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer();
+        final World world = this.worlds.get(name.toLowerCase(Locale.ROOT));
+        if (world != null || !io.papermc.paper.fastpaper.plugins.PluginEnabler.isEnabling()) {
+            return world;
+        }
+        // A plugin earlier in load order may still be creating this world.
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.awaitEarlierPlugins();
+        // FastPaper end - async plugin enabling
         return this.worlds.get(name.toLowerCase(Locale.ROOT));
     }
 
     @Override
     public World getWorld(UUID uid) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.worldsByUUID.get(uid); // Gale - MultiPaper - CraftBukkit UUID to world map
     }
 
@@ -1417,6 +1495,7 @@ public final class CraftServer implements Server {
     }
 
     public void addWorld(World world) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         // Check if a World already exists with the UID.
         if (this.getWorld(world.getUID()) != null) {
             System.out.println("World " + world.key().asString() + " is a duplicate of another world and has been prevented from loading. Please remove or change the duplicated Paper world metadata before loading it again.");
@@ -1441,7 +1520,12 @@ public final class CraftServer implements Server {
     @Override
     @ApiStatus.Obsolete
     public PluginCommand getPluginCommand(String name) {
-        Command command = this.commandMap.getCommand(name);
+        // FastPaper start - async plugin enabling
+        Command command = io.papermc.paper.fastpaper.plugins.PluginEnabler.findCommand(name);
+        if (command == null) {
+            command = this.commandMap.getCommand(name);
+        }
+        // FastPaper end - async plugin enabling
 
         if (command instanceof PluginCommand) {
             return (PluginCommand) command;
@@ -1685,11 +1769,13 @@ public final class CraftServer implements Server {
 
     @Override
     public void clearRecipes() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.getRecipeManager().clearRecipes();
     }
 
     @Override
     public void resetRecipes() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.reloadData(); // Not ideal but hard to reload a subset of a resource pack
     }
 
@@ -1702,6 +1788,7 @@ public final class CraftServer implements Server {
 
     @Override
     public boolean removeRecipe(NamespacedKey recipeKey) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(recipeKey != null, "recipeKey cannot be null");
         final ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> id = CraftNamespacedKey.toResourceKey(Registries.RECIPE, recipeKey);
         return this.getServer().getRecipeManager().removeRecipe(id);
@@ -1765,6 +1852,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setSpawnRadius(int value) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.getServer().setSpawnProtectionRadius(value);
     }
 
@@ -1877,6 +1965,7 @@ public final class CraftServer implements Server {
 
     @Override
     public CraftMapView getMap(int id) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         final net.minecraft.world.level.Level overworld = this.console.overworld();
         if (overworld == null) return null;
 
@@ -1888,6 +1977,7 @@ public final class CraftServer implements Server {
 
     @Override
     public CraftMapView createMap(World world) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(world != null, "World cannot be null");
 
         ServerLevel level = ((CraftWorld) world).getHandle();
@@ -2142,6 +2232,7 @@ public final class CraftServer implements Server {
 
     @Override
     public <T extends BanList<?>> T getBanList(BanList.Type type) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(type != null, "BanList.Type cannot be null");
 
         return switch (type) {
@@ -2153,6 +2244,7 @@ public final class CraftServer implements Server {
     @SuppressWarnings("unchecked")
     @Override
     public <B extends BanList<E>, E> B getBanList(final io.papermc.paper.ban.BanListType<B> type) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(type != null, "BanList.BanType cannot be null");
        if (type == io.papermc.paper.ban.BanListType.IP) {
            return (B) new CraftIpBanList(this.playerList.getIpBans());
@@ -2165,6 +2257,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setWhitelist(boolean value) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.setUsingWhitelist(value);
     }
 
@@ -2175,6 +2268,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setWhitelistEnforced(boolean value) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.setEnforceWhitelist(value);
     }
 
@@ -2202,6 +2296,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void reloadWhitelist() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.playerList.reloadWhiteList();
     }
 
@@ -2216,6 +2311,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void setDefaultGameMode(final GameMode mode) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(mode != null, "GameMode cannot be null");
 
         for (final World world : this.getWorlds()) {
@@ -2366,6 +2462,7 @@ public final class CraftServer implements Server {
 
     @Override
     public HelpMap getHelpMap() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.helpMap;
     }
 
@@ -2398,6 +2495,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void motd(final net.kyori.adventure.text.Component motd) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.motd(motd);
     }
 
@@ -2408,11 +2506,13 @@ public final class CraftServer implements Server {
 
     @Override
     public void setMotd(String motd) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.setMotd(motd);
     }
 
     @Override
     public ServerLinks getServerLinks() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.serverLinks;
     }
 
@@ -2515,6 +2615,7 @@ public final class CraftServer implements Server {
 
     @Override
     public KeyedBossBar createBossBar(NamespacedKey key, String title, BarColor barColor, BarStyle barStyle, BarFlag... barFlags) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(key != null, "NamespacedKey key cannot be null");
         Preconditions.checkArgument(barColor != null, "BarColor key cannot be null");
         Preconditions.checkArgument(barStyle != null, "BarStyle key cannot be null");
@@ -2535,6 +2636,7 @@ public final class CraftServer implements Server {
 
     @Override
     public Iterator<KeyedBossBar> getBossBars() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return Iterators.unmodifiableIterator(Iterators.transform(
             this.getServer().getCustomBossEvents().getEvents().iterator(), CustomBossEvent::getBukkitEntity)
         );
@@ -2542,6 +2644,7 @@ public final class CraftServer implements Server {
 
     @Override
     public KeyedBossBar getBossBar(NamespacedKey key) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(key != null, "key cannot be null");
         net.minecraft.server.bossevents.CustomBossEvent bossBattleCustom = this.getServer().getCustomBossEvents().get(CraftNamespacedKey.toMinecraft(key));
 
@@ -2550,6 +2653,7 @@ public final class CraftServer implements Server {
 
     @Override
     public boolean removeBossBar(NamespacedKey key) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Preconditions.checkArgument(key != null, "key cannot be null");
         net.minecraft.server.bossevents.CustomBossEvents bossBattleCustomData = this.getServer().getCustomBossEvents();
         net.minecraft.server.bossevents.CustomBossEvent bossBattleCustom = bossBattleCustomData.get(CraftNamespacedKey.toMinecraft(key));
@@ -2758,6 +2862,7 @@ public final class CraftServer implements Server {
 
     @Override
     public StructureManager getStructureManager() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return this.structureManager;
     }
 
@@ -2974,6 +3079,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void reloadPermissions() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         pluginManager.clearPermissions();
         if (io.papermc.paper.configuration.GlobalConfiguration.get().misc.loadPermissionsYmlBeforePlugins) loadCustomPermissions();
         for (Plugin plugin : pluginManager.getPlugins()) {
@@ -2992,6 +3098,7 @@ public final class CraftServer implements Server {
 
     @Override
     public boolean reloadCommandAliases() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         Set<String> removals = getCommandAliases().keySet().stream()
                 .map(key -> key.toLowerCase(java.util.Locale.ENGLISH))
                 .collect(java.util.stream.Collectors.toSet());
@@ -3072,11 +3179,13 @@ public final class CraftServer implements Server {
 
     @Override
     public com.destroystokyo.paper.entity.ai.MobGoals getMobGoals() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return mobGoals;
     }
 
     @Override
     public io.papermc.paper.datapack.PaperDatapackManager getDatapackManager() {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         return datapackManager;
     }
 
@@ -3092,6 +3201,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void allowPausing(final Plugin plugin, final boolean value) {
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         this.console.addPluginAllowingSleep(plugin.getName(), value);
     }
 

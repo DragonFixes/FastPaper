@@ -45,10 +45,13 @@ public abstract class AbstractLifecycleEventType<O extends LifecycleEventOwner, 
 
     public abstract void removeMatching(Predicate<RegisteredHandler<O, E>> predicate);
 
+    public abstract void sortHandlers(java.util.function.ToIntFunction<? super LifecycleEventOwner> order); // FastPaper - async plugin enabling
+
     protected abstract void register(O owner, AbstractLifecycleEventHandlerConfiguration<O, E> config);
 
     public final void tryRegister(final O owner, final AbstractLifecycleEventHandlerConfiguration<O, E> config) {
         this.verifyOwner(owner);
+        io.papermc.paper.fastpaper.plugins.PluginEnabler.takeServer(); // FastPaper - async plugin enabling
         LifecycleEventRunner.INSTANCE.checkRegisteredHandler(owner, this);
         this.register(owner, config);
     }

@@ -53,6 +53,29 @@ public class HandlerList {
         }
     }
 
+    // FastPaper start - async plugin enabling
+    /**
+     * Sorts the listeners of every handler list by {@code order} of their plugin, within each priority. Listeners with the
+     * same order keep their positions.
+     *
+     * @param order position of a plugin, lowest first
+     */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static void sortHandlers(final java.util.function.@NotNull ToIntFunction<? super Plugin> order) {
+        synchronized (allLists) {
+            for (HandlerList h : allLists) {
+                synchronized (h) {
+                    for (List<RegisteredListener> list : h.handlerslots.values()) {
+                        list.sort(java.util.Comparator.comparingInt(listener -> order.applyAsInt(listener.getPlugin())));
+                    }
+                    h.handlers = null;
+                    h.bake();
+                }
+            }
+        }
+    }
+    // FastPaper end - async plugin enabling
+
     /**
      * Unregister all listeners from all handler lists.
      */

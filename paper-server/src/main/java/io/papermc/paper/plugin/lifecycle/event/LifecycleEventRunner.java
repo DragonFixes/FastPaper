@@ -7,7 +7,6 @@ import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEven
 import io.papermc.paper.plugin.lifecycle.event.types.AbstractLifecycleEventType;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEventType;
 import io.papermc.paper.plugin.lifecycle.event.types.OwnerAwareLifecycleEvent;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import org.bukkit.plugin.Plugin;
@@ -20,7 +19,7 @@ public class LifecycleEventRunner {
 
     public static final LifecycleEventRunner INSTANCE = new LifecycleEventRunner();
 
-    private final List<LifecycleEventType<?, ?, ?>> lifecycleEventTypes = new ArrayList<>();
+    private final List<LifecycleEventType<?, ?, ?>> lifecycleEventTypes = new java.util.concurrent.CopyOnWriteArrayList<>(); // FastPaper - event types can be created while plugins are enabled on several threads
     private boolean blockPluginReloading = false;
 
     public <O extends LifecycleEventOwner> void checkRegisteredHandler(final O owner, final AbstractLifecycleEventType<O, ?, ?> eventType) {
@@ -94,6 +93,15 @@ public class LifecycleEventRunner {
     public <O extends LifecycleEventOwner, R extends PaperRegistrar<? super O>> void callReloadableRegistrarEvent(final LifecycleEventType<O, ? extends ReloadableRegistrarEvent<? super R>, ?> lifecycleEventType, final R registrar, final Class<? extends O> ownerClass, final ReloadableRegistrarEvent.Cause cause) {
         this.callEvent((LifecycleEventType<O, ReloadableRegistrarEvent<? super R>, ?>) lifecycleEventType, new RegistrarEventImpl.ReloadableImpl<>(registrar, ownerClass, cause), ownerClass::isInstance);
     }
+
+    // FastPaper start - async plugin enabling
+    /** Sorts handlers of equal priority by {@code order} of their owner; equal ones keep their positions. */
+    public void sortHandlers(final java.util.function.ToIntFunction<? super LifecycleEventOwner> order) {
+        for (final LifecycleEventType<?, ?, ?> lifecycleEventType : this.lifecycleEventTypes) {
+            ((AbstractLifecycleEventType<?, ?, ?>) lifecycleEventType).sortHandlers(order);
+        }
+    }
+    // FastPaper end - async plugin enabling
 
     private LifecycleEventRunner() {
     }

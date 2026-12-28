@@ -61,6 +61,14 @@ public abstract class PrioritizableLifecycleEventType<
         }
     }
 
+    // FastPaper start - async plugin enabling
+    @Override
+    public void sortHandlers(final java.util.function.ToIntFunction<? super LifecycleEventOwner> order) {
+        this.handlers.sort(Comparator.comparingInt(handler -> order.applyAsInt(handler.owner())));
+        this.handlers.sort(COMPARATOR);
+    }
+    // FastPaper end - async plugin enabling
+
     @Override
     public void removeMatching(final Predicate<RegisteredHandler<O, E>> predicate) {
         this.handlers.removeIf(predicate);

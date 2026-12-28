@@ -50,6 +50,12 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
     private java.util.logging.Logger logger; // Paper - add field
     private io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup classLoaderGroup; // Paper
     public io.papermc.paper.plugin.provider.entrypoint.DependencyContext dependencyContext; // Paper
+    // FastPaper start - converted class cache
+    /** Finds the cache of a plugin jar. The server sets this while plugins load at startup. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static volatile java.util.function.@Nullable Function<File, @Nullable ConvertedClassCache> CLASS_CACHE_FACTORY;
+    private final ConvertedClassCache classCache;
+    // FastPaper end - converted class cache
 
     static {
         ClassLoader.registerAsParallelCapable();
@@ -70,6 +76,10 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
         this.manifest = jar.getManifest();
         this.url = file.toURI().toURL();
         this.libraryLoader = libraryLoader;
+        // FastPaper start - converted class cache
+        final java.util.function.Function<File, ConvertedClassCache> classCacheFactory = CLASS_CACHE_FACTORY;
+        this.classCache = classCacheFactory == null ? null : classCacheFactory.apply(file);
+        // FastPaper end - converted class cache
 
         this.logger = com.destroystokyo.paper.utils.PaperPluginLogger.getLogger(description); // Paper - Register logger early
         // Paper start
@@ -229,15 +239,26 @@ public final class PluginClassLoader extends URLClassLoader implements io.paperm
             }
 
             if (entry != null) {
-                byte[] classBytes;
+                // FastPaper start - converted class cache
+                byte[] classBytes = this.classCache == null ? null : this.classCache.get(path);
 
+                if (classBytes == null) {
+                // FastPaper end - converted class cache
                 try (InputStream is = jar.getInputStream(entry)) {
                     classBytes = ByteStreams.toByteArray(is);
                 } catch (IOException ex) {
                     throw new ClassNotFoundException(name, ex);
                 }
 
+                // FastPaper start - converted class cache
+                final byte[] jarBytes = classBytes;
                 classBytes = org.bukkit.Bukkit.getServer().getUnsafe().processClass(description, path, classBytes); // Paper
+                // processClass returns its argument when it could not convert the class; the next start should try again.
+                if (this.classCache != null && classBytes != jarBytes) {
+                    this.classCache.put(path, classBytes);
+                }
+                }
+                // FastPaper end - converted class cache
 
                 int dot = name.lastIndexOf('.');
                 if (dot != -1) {

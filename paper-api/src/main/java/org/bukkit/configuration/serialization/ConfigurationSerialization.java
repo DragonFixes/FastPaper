@@ -30,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
 public class ConfigurationSerialization {
     public static final String SERIALIZED_TYPE_KEY = "==";
     private final Class<? extends ConfigurationSerializable> clazz;
-    private static Map<String, Class<? extends ConfigurationSerializable>> aliases = new HashMap<String, Class<? extends ConfigurationSerializable>>();
+    private static Map<String, Class<? extends ConfigurationSerializable>> aliases = java.util.Collections.synchronizedMap(new HashMap<String, Class<? extends ConfigurationSerializable>>()); // FastPaper - plugin classes load on several threads
 
     static {
         registerClass(Vector.class);
