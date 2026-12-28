@@ -397,6 +397,11 @@ async function overworldScenes () {
     check('no packet names a hidden block that changed', told.length === 0, told.slice(0, 8).map(t => `${t.type} ${t.x},${t.y},${t.z}`).join('; '))
   }
   expectEntity('an armour stand summoned out of sight', lateStand, false)
+  // The break effect of a hidden block is rewritten for the player instead of dropped, which must happen only once.
+  await must('setblock 413 45 410 air destroy', /Changed the block/)
+  truth.set(413, 45, 410, ids.air)
+  await sleep(500)
+  check('the server survives the break effect of a hidden block', /players online/.test(await rcon.command('list').catch(() => '')))
   invariants('after the hidden changes')
 
   heading('An ore and a chest round a cave corner')
@@ -617,7 +622,11 @@ async function runWalk () {
   await must(`gamemode creative ${BOT}`, /game mode/i)
   await setRules('minecraft:overworld')
   await teleport(0.5, 220, 0.5)
+  // A section holding nothing but air ignores another kind of air, so a stone keeps this one from being empty.
+  await must('forceload add 3 0', /force load|No chunks were marked/i)
+  await must('setblock 5 220 0 stone', /Changed the block/)
   ids = await learnStates({ stone: 'stone', deepslate: 'deepslate', cave_air: 'cave_air', void_air: 'void_air' }, 3, 220, 0)
+  await must('setblock 5 220 0 air', /Changed the block/)
   names = new Map(Object.entries(ids).map(([name, id]) => [id, name]))
   const air = new Set([ids.air, ids.cave_air, ids.void_air])
   const replacement = y => y < 0 ? ids.deepslate : ids.stone

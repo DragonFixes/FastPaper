@@ -203,6 +203,8 @@ try {
     $err = Join-Path $WorkDir 'server-errors.log'
     $server = Start-Process -FilePath $Java -ArgumentList $javaArgs -WorkingDirectory $WorkDir -NoNewWindow -PassThru `
         -RedirectStandardOutput $out -RedirectStandardError $err
+    # The exit code can only be read later if the process handle was opened while it ran.
+    [void]$server.Handle
     Write-Host "Starting the server (pid $($server.Id), log $out)"
     $deadline = (Get-Date).AddSeconds($bootTimeoutSeconds)
     while ((Read-SharedFile $out) -notmatch 'Done \(') {
@@ -225,6 +227,7 @@ try {
     $exitCode = 2
 } finally {
     if ($server) {
+        if ($server.HasExited) { Write-Host "The server ended on its own, exit code $($server.ExitCode)" }
         if (-not $server.HasExited -and $env:VISIBILITY_RCON_PASSWORD) {
             Write-Host 'Stopping the server'
             try { & node $bot --rcon-port $RconPort --rcon stop 2>&1 | Out-Null } catch { }

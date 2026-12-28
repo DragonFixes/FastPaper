@@ -235,8 +235,9 @@ export function checkChunkPacket (packet, minY, truth, known) {
     if (s.palette && s.bits !== 0) {
       // An entry no cell uses is normal in a section sent as it is. It is a leak when the real section holds that
       // block in a cell the client was sent as the replacement.
-      const real = new Set(truth.section(packet.cx, sy, packet.cz))
-      for (const id of s.palette) if (!used.has(id) && real.has(id)) problems.push(`${where} lists state ${id} in its palette but shows it nowhere`)
+      // Cells whose real state counts as the same as the sent one (leaves, by distance to a log) hide nothing.
+      const hidden = new Set(truth.section(packet.cx, sy, packet.cz).filter((id, i) => !truth.same(id, uniform ? s.cells : s.cells[i])))
+      for (const id of s.palette) if (!used.has(id) && hidden.has(id)) problems.push(`${where} lists state ${id} in its palette but shows it nowhere`)
     }
     if ([...used].every(id => known.has(id))) {
       const filled = uniform ? (s.cells === AIR ? 0 : 4096) : s.cells.reduce((n, id) => n + (id === AIR ? 0 : 1), 0)

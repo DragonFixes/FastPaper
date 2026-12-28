@@ -176,24 +176,26 @@ index 196c01fe5f200ed57e6f23e0939cac616305571a..a8b60d66f5e4648f3af9b9de17c6689e
          // Paper start - PlayerChunkLoadEvent
          if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
 diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-index 07de9a81ae241ae58c5203085677061aad83d5f6..cb683fb80e59986449a6f2d9e82ca8d3f0d63409 100644
+index 07de9a81ae241ae58c5203085677061aad83d5f6..05e46f3af8c1dfe46bb4d6f2fcbd70f2c225bcb5 100644
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -372,6 +372,18 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+@@ -372,6 +372,20 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
              serverGamePacketListener.player.compassTarget = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(defaultSpawnPositionPacket.respawnData().pos(), serverGamePacketListener.getPlayer().level());
          }
          // CraftBukkit end
 +        // FastPaper start - visibility anti-xray
 +        if (io.papermc.paper.fastpaper.visibility.VisibilityHooks.ENABLED && this instanceof ServerGamePacketListenerImpl game && game.player != null) {
 +            final Packet<?> filtered = io.papermc.paper.fastpaper.visibility.VisibilityHooks.filterOutgoing(game.player, packet);
-+            if (filtered == null) {
-+                return;
++            if (filtered != null) {
++                this.fastpaper$sendFiltered(filtered, listener);
 +            }
-+            if (filtered != packet) {
-+                this.send(filtered, listener);
-+                return;
-+            }
++            return;
 +        }
++        this.fastpaper$sendFiltered(packet, listener);
++    }
++
++    /** Sends without filtering, so that a packet the filter replaced is not filtered again. */
++    private void fastpaper$sendFiltered(final Packet<?> packet, final @Nullable ChannelFutureListener listener) {
 +        // FastPaper end - visibility anti-xray
          if (packet.isTerminal()) {
              this.close();
