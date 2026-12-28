@@ -213,6 +213,21 @@ public final class SwiftConfig {
             List.of("Locate threads.")),
         new Option("async-locate.max-queued", "fastpaper.asyncLocate.maxQueued", 64,
             List.of("Searches waiting for a thread; more than this are refused (\"try again\" for /locate).")),
+        // plugin loading
+        new Option("plugins.timings", "fastpaper.plugins.timings", true,
+            List.of("Log which plugins took the longest to load once the server has started.")),
+        new Option("plugins.parallel-prepare", "fastpaper.plugins.parallelPrepare", true,
+            List.of("Read plugin files and resolve plugin libraries on several threads. Load order is unchanged.")),
+        new Option("plugins.class-cache", "fastpaper.plugins.classCache", true,
+            List.of("Keep the converted classes of Bukkit plugins in cache/fastpaper-plugins, so later starts skip that work.")),
+        new Option("plugins.async.try-all", "fastpaper.plugins.async.tryAll", true,
+            List.of("Enable all plugins on several threads at startup. A plugin still waits for the plugins it depends on.",
+                "CHANGES TIMING: plugins that do not depend on each other enable in no fixed order, and a plugin that",
+                "assumes onEnable runs on the main server thread can break. List such plugins in sync-plugins.")),
+        new Option("plugins.async.sync-plugins", "fastpaper.plugins.async.syncPlugins", List.of(),
+            List.of("Plugins that are always enabled on the main thread, e.g. [SomePlugin, AnotherPlugin].")),
+        new Option("plugins.async.threads", "fastpaper.plugins.async.threads", 0,
+            List.of("Threads that enable plugins. 0 = automatic (cores - 1, at most 8).")),
         // debugging
         new Option("debug.shadow-verify", "swift.verify", false,
             List.of("Run the original code next to each optimisation and log any difference. Slow; for testing."))
