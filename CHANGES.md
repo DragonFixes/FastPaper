@@ -1262,7 +1262,7 @@ bug in each is caught. Shadow verify covers 0119.
 
 ## 0121 and plugin loading: faster startup with many plugins (FastPaper)
 
-Only server startup is affected. `/reload` and plugins loaded at runtime enable one by one on the main thread.
+Only server startup is affected. `/bukkit:reload` and plugins loaded at runtime enable one by one on the main thread.
 
 | Key in `config/fastpaper-global.yml` | What | Switch (`-D`) |
 |---|---|---|
