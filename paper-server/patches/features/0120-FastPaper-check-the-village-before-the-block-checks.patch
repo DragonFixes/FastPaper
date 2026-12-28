@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 28 Dec 2026 03:16:49 -0500
+Subject: [PATCH] FastPaper: check the village before the block checks
+
+
+diff --git a/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java b/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java
+index 990a48550fc285dfcbaa536c87be781e3c68195f..3ec71f598b6a8d06accee717e43d57192ca37a3f 100644
+--- a/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java
++++ b/net/minecraft/world/entity/ai/goal/MoveThroughVillageGoal.java
+@@ -45,6 +45,23 @@ public class MoveThroughVillageGoal extends Goal {
+         }
+     }
+ 
++    // FastPaper start - check the village before the block checks
++    public static volatile boolean FASTPAPER_VILLAGE_CHECK_FIRST = Boolean.parseBoolean(System.getProperty("fastpaper.villageCheckFirst", "true")); // not final: tests compare both paths
++
++    private @Nullable Vec3 fastpaper$findLandPos(final ServerLevel level, final BlockPos pos) {
++        if (!FASTPAPER_VILLAGE_CHECK_FIRST) {
++            return LandRandomPos.getPos(this.mob, 15, 7, p -> level.isVillage(p) ? this.fastpaper$villageWeight(level, pos, p) : Double.NEGATIVE_INFINITY);
++        }
++        return LandRandomPos.fastpaper$getPosWhere(this.mob, 15, 7, level::isVillage, p -> this.fastpaper$villageWeight(level, pos, p));
++    }
++
++    private double fastpaper$villageWeight(final ServerLevel level, final BlockPos pos, final BlockPos p) {
++        Optional<BlockPos> newPoiPos = level.getPoiManager()
++            .find(e -> e.is(PoiTypeTags.VILLAGE), this::hasNotVisited, p, 10, PoiManager.Occupancy.IS_OCCUPIED);
++        return newPoiPos.<Double>map(poiPos -> -poiPos.distSqr(pos)).orElse(Double.NEGATIVE_INFINITY);
++    }
++    // FastPaper end - check the village before the block checks
++
+     @Override
+     public boolean canUse() {
+         if (!GoalUtils.hasGroundPathNavigation(this.mob)) {
+@@ -62,20 +79,7 @@ public class MoveThroughVillageGoal extends Goal {
+             return false;
+         }
+ 
+-        Vec3 landPos = LandRandomPos.getPos(
+-            this.mob,
+-            15,
+-            7,
+-            p -> {
+-                if (!level.isVillage(p)) {
+-                    return Double.NEGATIVE_INFINITY;
+-                }
+-
+-                Optional<BlockPos> newPoiPos = level.getPoiManager()
+-                    .find(e -> e.is(PoiTypeTags.VILLAGE), this::hasNotVisited, p, 10, PoiManager.Occupancy.IS_OCCUPIED);
+-                return newPoiPos.<Double>map(poiPos -> -poiPos.distSqr(pos)).orElse(Double.NEGATIVE_INFINITY);
+-            }
+-        );
++        Vec3 landPos = this.fastpaper$findLandPos(level, pos); // FastPaper - check the village before the block checks
+         if (landPos == null) {
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/ai/util/LandRandomPos.java b/net/minecraft/world/entity/ai/util/LandRandomPos.java
+index 890e4aff83a695d9aa4e035355351ec62b48bc17..96788edbe5fbd24c3f2a113f77631839d35156af 100644
+--- a/net/minecraft/world/entity/ai/util/LandRandomPos.java
++++ b/net/minecraft/world/entity/ai/util/LandRandomPos.java
+@@ -22,6 +22,28 @@ public class LandRandomPos {
+         }, positionWeight);
+     }
+ 
++    // FastPaper start - check the village before the block checks
++    /**
++     * {@link #getPos(PathfinderMob, int, int, ToDoubleFunction)} for a weight that is negative infinity wherever
++     * {@code required} is false. Such a position is never picked, so it is dropped before the water and path type checks.
++     */
++    public static @Nullable Vec3 fastpaper$getPosWhere(
++        final PathfinderMob mob, final int horizontalDist, final int verticalDist, final java.util.function.Predicate<BlockPos> required,
++        final ToDoubleFunction<BlockPos> positionWeight
++    ) {
++        final boolean restrict = GoalUtils.mobRestricted(mob, horizontalDist);
++        return RandomPos.generateRandomPos(() -> {
++            final BlockPos direction = RandomPos.generateRandomDirection(mob.getRandom(), horizontalDist, verticalDist);
++            final BlockPos start = generateRandomPosTowardDirection(mob, horizontalDist, restrict, direction);
++            if (start == null) {
++                return null;
++            }
++            final BlockPos pos = RandomPos.moveUpOutOfSolid(start, mob.level().getMaxY(), blockPos -> GoalUtils.isSolid(mob, blockPos));
++            return required.test(pos) && !GoalUtils.isWater(mob, pos) && !GoalUtils.hasMalus(mob, pos) ? pos : null;
++        }, positionWeight);
++    }
++    // FastPaper end - check the village before the block checks
++
+     public static @Nullable Vec3 getPosTowards(final PathfinderMob mob, final int horizontalDist, final int verticalDist, final Vec3 towardsPos) {
+         Vec3 dir = towardsPos.subtract(mob.getX(), mob.getY(), mob.getZ());
+         boolean restrict = GoalUtils.mobRestricted(mob, horizontalDist);

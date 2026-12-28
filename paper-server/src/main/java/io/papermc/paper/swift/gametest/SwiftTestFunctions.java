@@ -151,6 +151,9 @@ public final class SwiftTestFunctions implements TestFunctionLoader {
         register.accept(key("tracker_visibility_parity"), SwiftTrackerVisibilityTests::parity);
         register.accept(key("entity_write_skip_parity"), SwiftEntityWriteTests::entityWriteSkipParity);
         register.accept(key("class_presence_parity"), SwiftClassPresenceTests::parity);
+        register.accept(key("fluid_slope_differential"), FluidAndVillageSearchTests::fluidSlope);
+        register.accept(key("bench_fluid_village_search"), FluidAndVillageSearchTests::bench);
+        register.accept(key("village_spot_differential"), FluidAndVillageSearchTests::villageSpot);
         register.accept(key("lab2_spread_base_block"), SwiftLabBatch2Tests::spreadBaseBlock);
         register.accept(key("lab2_random_tick_light"), SwiftLabBatch2Tests::randomTickLight);
     }

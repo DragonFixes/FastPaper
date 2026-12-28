@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Mon, 28 Dec 2026 03:16:48 -0500
+Subject: [PATCH] FastPaper: fluid slope search visits each block once
+
+
+diff --git a/net/minecraft/world/level/material/FlowingFluid.java b/net/minecraft/world/level/material/FlowingFluid.java
+index 7ebd7c33cac817f1258c26e96729c742de31e3da..1299a0c1ebe2d720d077c46b9436e64bfcad9e9c 100644
+--- a/net/minecraft/world/level/material/FlowingFluid.java
++++ b/net/minecraft/world/level/material/FlowingFluid.java
+@@ -342,6 +342,86 @@ public abstract class FlowingFluid extends Fluid {
+ 
+     protected abstract void beforeDestroyingBlock(LevelAccessor level, BlockPos pos, BlockState state);
+ 
++    // FastPaper start - fluid slope search visits each block once
++    public static volatile boolean FASTPAPER_SLOPE_SEARCH = Boolean.parseBoolean(System.getProperty("fastpaper.fluidSlopeSearch", "true")); // not final: tests compare both paths
++    /** The search reaches this many blocks from the spreading fluid at most, so an offset fits in 4 bits per axis. */
++    private static final int FASTPAPER_MAX_SLOPE_FIND_DISTANCE = 6;
++
++    /**
++     * Same distance as {@link #getSlopeDistance}, or 1000 when it is above {@code limit}, the best distance of the other
++     * directions so far: {@link #getSpread} ignores a direction that is further from a hole than that.
++     * <p>
++     * A block is queued only the first time it is reached. That is its shortest distance, and the one direction left out
++     * from there leads back to a block that was already checked, so reaching it again another way finds nothing new.
++     */
++    private int fastpaper$getSlopeDistance(
++        final ServerLevel level, final BlockPos pos, final Direction from, final BlockState state, final FlowingFluid.SpreadContext context, final int limit
++    ) {
++        if (limit < 1) {
++            return 1000; // the nearest block this search looks at is at distance 1
++        }
++        final int slopeFindDistance = this.getSlopeFindDistance(level);
++        if (slopeFindDistance > FASTPAPER_MAX_SLOPE_FIND_DISTANCE) {
++            return this.getSlopeDistance(level, pos, 1, from, state, context);
++        }
++        final int maxDepth = Math.min(slopeFindDistance, limit);
++
++        final SlopeDistanceNodeDeque queue = level.slopeDistanceCacheQueue;
++        queue.clear();
++        final long[] visited = new long[4]; // 16x16 blocks around the origin
++        this.fastpaper$queueNeighbors(level, pos, state, from, 1, context, visited, queue);
++
++        while (!queue.isEmpty()) {
++            final FlowingFluid.SlopeDistanceNode current = queue.poll();
++            if (context.isHole(current.pos)) {
++                return current.depth;
++            }
++            if (current.depth < maxDepth) {
++                this.fastpaper$queueNeighbors(level, current.pos, current.state, current.excludedDir, current.depth + 1, context, visited, queue);
++            }
++        }
++        return 1000;
++    }
++
++    private void fastpaper$queueNeighbors(
++        final ServerLevel level, final BlockPos pos, final BlockState state, final Direction excludedDir, final int depth,
++        final FlowingFluid.SpreadContext context, final long[] visited, final SlopeDistanceNodeDeque queue
++    ) {
++        for (final Direction dir : Direction.Plane.HORIZONTAL.faces) {
++            if (dir == excludedDir) continue;
++
++            final int index = (pos.getX() + dir.getStepX() - context.origin.getX() + 8 << 4) | (pos.getZ() + dir.getStepZ() - context.origin.getZ() + 8);
++            if ((visited[index >> 6] & 1L << index) != 0L) continue;
++
++            final BlockPos nextPos = pos.relative(dir);
++            final BlockState nextState = context.getBlockStateIfLoaded(nextPos);
++            if (nextState == null || !this.canPassThrough(level, this.getFlowing(), pos, state, dir, nextPos, nextState, nextState.getFluidState())) {
++                continue;
++            }
++            visited[index >> 6] |= 1L << index;
++            queue.add(new FlowingFluid.SlopeDistanceNode(nextPos, depth, dir.getOpposite(), nextState));
++        }
++    }
++
++    private int fastpaper$slopeDistance(
++        final ServerLevel level, final BlockPos pos, final Direction from, final BlockState state, final FlowingFluid.SpreadContext context, final int limit
++    ) {
++        if (!FASTPAPER_SLOPE_SEARCH) {
++            return this.getSlopeDistance(level, pos, 1, from, state, context);
++        }
++        final int distance = this.fastpaper$getSlopeDistance(level, pos, from, state, context, limit);
++        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++            final int original = this.getSlopeDistance(level, pos, 1, from, state, context);
++            io.papermc.paper.swift.SwiftVerify.checked();
++            if (original <= limit ? distance != original : distance <= limit) {
++                io.papermc.paper.swift.SwiftVerify.mismatch("fluidSlopeSearch", pos + " from " + from + ": fast " + distance + " original " + original + " limit " + limit);
++                return original;
++            }
++        }
++        return distance;
++    }
++    // FastPaper end - fluid slope search visits each block once
++
+     protected int getSlopeDistance(
+         final LevelReader level, final BlockPos pos, final int pass, final Direction from, final BlockState state, final FlowingFluid.SpreadContext context
+     ) {
+@@ -539,7 +619,7 @@ public abstract class FlowingFluid extends Fluid {
+                     if (context.isHole(testPos)) {
+                         distance = 0;
+                     } else {
+-                        distance = this.getSlopeDistance(level, testPos, 1, direction.getOpposite(), testState, context);
++                        distance = this.fastpaper$slopeDistance(level, testPos, direction.getOpposite(), testState, context, lowest); // FastPaper - fluid slope search visits each block once
+                     }
+ 
+                     if (distance < lowest) {
