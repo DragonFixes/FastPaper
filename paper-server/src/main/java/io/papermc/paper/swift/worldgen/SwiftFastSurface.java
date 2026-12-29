@@ -12,6 +12,7 @@ package io.papermc.paper.swift.worldgen;
 
 import java.util.Arrays;
 import java.util.Set;
+import ca.spottedleaf.moonrise.patches.collisions.CollisionUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.ChunkPos;
@@ -149,7 +150,9 @@ public final class SwiftFastSurface {
         );
         context.moonrise$setDensityBufferAllocator(allocator);
         // Swift start - surface rules as one flat program (0262)
-        final RuleEvaluator rule = SwiftFlatSurfaceRules.compile(ruleSource, context);
+        final SwiftFlatSurfaceRules.@Nullable Flat flat = SWIFT_SURFACE_DEEP_LAYERS && SwiftFlatSurfaceRules.SWIFT_FLAT_SURFACE_RULES
+            ? SwiftFlatSurfaceRules.compileFlat(ruleSource, context) : null;
+        final RuleEvaluator rule = flat != null ? flat.evaluator : SwiftFlatSurfaceRules.compile(ruleSource, context);
         // Swift end - surface rules as one flat program
         final BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
         final ColumnClasses classes = new ColumnClasses(protoChunk, minY);
@@ -158,6 +161,8 @@ public final class SwiftFastSurface {
         final boolean directWrites = SWIFT_SURFACE_DIRECT_WRITES && protoChunk.getClass() == ProtoChunk.class
             && !protoChunk.getPersistedStatus().isOrAfter(ChunkStatus.INITIALIZE_LIGHT);
         // Swift end
+
+        final @Nullable DeepLayers deep = flat != null && endY == minY ? DeepLayers.create(flat, protoChunk, minY, Math.min(maxY, maxBlockY)) : null;
 
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
@@ -173,7 +178,10 @@ public final class SwiftFastSurface {
                 int nextCeilingStoneY = Integer.MAX_VALUE;
                 int heightmapFloor = directWrites ? heightmapFloor(protoChunk, x, z) : Integer.MIN_VALUE; // Swift
 
-                for (int y = height; y >= endY; y--) {
+                // blocks below the preliminary surface are left to the deep layers, which need no stone or water depth
+                final int walkEndY = deep == null ? endY : Math.max(endY, Math.min(context.getMinSurfaceLevel(), deep.topY + 1));
+
+                for (int y = height; y >= walkEndY; y--) {
                     final int classification = classes.classAt(y, x, z);
                     if (classification == AIR) {
                         stoneAboveDepth = 0;
@@ -222,7 +230,298 @@ public final class SwiftFastSurface {
                         }
                     }
                 }
+                if (deep != null) {
+                    deep.endY[(z << 4) | x] = walkEndY;
+                    deep.floor[(z << 4) | x] = directWrites ? heightmapFloor(protoChunk, x, z) : Integer.MIN_VALUE;
+                }
             }
+        }
+        if (deep != null) {
+            deep.apply(context);
+        }
+    }
+
+    /**
+     * {@code swift.surfaceDeepLayers} - below the preliminary surface the surface rules are resolved per layer, and a
+     * layer's common state (deepslate) is written 16 blocks at a time. Same blocks, heightmaps and counters.
+     */
+    public static volatile boolean SWIFT_SURFACE_DEEP_LAYERS = Boolean.parseBoolean(System.getProperty("swift.surfaceDeepLayers", "true")); // not final: parity tests flip it
+
+    /**
+     * Whether the deep layers may place {@code state}: solid, dry and not randomly ticking. Such a write over another
+     * solid block changes no heightmap, needs no post-processing mark and adds nothing to the ticking list, so it does
+     * not matter that it happens after the walk of every column instead of within its own column.
+     */
+    public static boolean deepState(final BlockState state) {
+        return !state.isAir() && state.getFluidState().isEmpty() && !state.isRandomlyTicking()
+            && Heightmap.Types.WORLD_SURFACE_WG.isOpaque().test(state) && Heightmap.Types.OCEAN_FLOOR_WG.isOpaque().test(state);
+    }
+
+    /**
+     * The part of a chunk below its preliminary surface. The rules left there depend on the block position alone, so
+     * {@link SwiftFlatSurfaceRules.Flat#layer} resolves them once per layer: nothing to do for stone above deepslate,
+     * one state for deepslate, a random test per block in the gradients, and the vein rule inside a column's vein range.
+     * <p>
+     * Every block is read before anything writes to it: the column walk stops above this part and only reads it, and
+     * each block here is visited once.
+     */
+    private static final class DeepLayers {
+
+        private static final long LANES = 0x1111111111111111L;
+
+        private final ChunkAccess chunk;
+        private final int minY;
+        /** The highest layer that resolved, with every layer under it resolved too. */
+        private final int topY;
+        private final SwiftFlatSurfaceRules.Layer[] layers;
+        /** Per column (z, x): the lowest y the walk handled. */
+        private final int[] endY = new int[256];
+        /** Per column (z, x): {@link #heightmapFloor}. */
+        private final int[] floor = new int[256];
+
+        private DeepLayers(final ChunkAccess chunk, final int minY, final int topY, final SwiftFlatSurfaceRules.Layer[] layers) {
+            this.chunk = chunk;
+            this.minY = minY;
+            this.topY = topY;
+            this.layers = layers;
+        }
+
+        private static @Nullable DeepLayers create(final SwiftFlatSurfaceRules.Flat flat, final ChunkAccess chunk, final int minY, final int maxY) {
+            if ((minY & 15) != 0 || maxY < minY) {
+                return null;
+            }
+            final SwiftFlatSurfaceRules.Layer[] layers = new SwiftFlatSurfaceRules.Layer[maxY - minY + 1];
+            int count = 0;
+            while (count < layers.length) {
+                final SwiftFlatSurfaceRules.Layer layer = flat.layer(minY + count);
+                if (layer == null) {
+                    break;
+                }
+                layers[count++] = layer;
+            }
+            if (count < 16) { // the nether resolves only its lowest bedrock layer
+                return null;
+            }
+            // replacing a randomly ticking solid block edits the ticking list, whose order the walk's write order decides
+            final LevelChunkSection[] sections = chunk.getSections();
+            for (int s = 0; s <= (count - 1) >> 4; s++) {
+                final Palette<BlockState> palette = sections[s].getStates().data.palette();
+                for (int id = 0; id < palette.getSize(); id++) {
+                    final BlockState state = palette.valueFor(id);
+                    if (state.isRandomlyTicking() && SectionClasses.classify(state) == SOLID) {
+                        return null;
+                    }
+                }
+            }
+            return new DeepLayers(chunk, minY, minY + count - 1, layers);
+        }
+
+        private void apply(final MaterialRuleContext context) {
+            int lowestEnd = Integer.MAX_VALUE;
+            int highestEnd = Integer.MIN_VALUE;
+            int lowestFloor = Integer.MAX_VALUE;
+            for (int column = 0; column < 256; column++) {
+                lowestEnd = Math.min(lowestEnd, this.endY[column]);
+                highestEnd = Math.max(highestEnd, this.endY[column]);
+                lowestFloor = Math.min(lowestFloor, this.floor[column]);
+            }
+            final LevelChunkSection[] sections = this.chunk.getSections();
+            final long[] done = new long[256];
+            for (int s = (highestEnd - 1 - this.minY) >> 4; s >= 0; s--) {
+                final LevelChunkSection section = sections[s];
+                if (section.hasOnlyAir()) {
+                    continue;
+                }
+                final int baseY = this.minY + (s << 4);
+                final int layerCount = Math.min(16, this.layers.length - (s << 4));
+                final boolean wroteSteps = this.applySteps(context, section, s, layerCount, done);
+                for (int y = 0; y < layerCount && this.layers[(s << 4) + y] != null; y++) {
+                    final BlockState state = this.layers[(s << 4) + y].otherwise;
+                    if (state != null && baseY + y < highestEnd) {
+                        this.fillLayer(section, baseY + y, state, done, baseY + y < lowestEnd, baseY + y < lowestFloor);
+                    }
+                }
+                if (wroteSteps) {
+                    Arrays.fill(done, 0L);
+                }
+            }
+        }
+
+        /** Runs the positional steps of a section; blocks they place are marked in {@code done}, four bits per block. */
+        private boolean applySteps(final MaterialRuleContext context, final LevelChunkSection section, final int s, final int layerCount, final long[] done) {
+            final RuleEvaluator[] rules = new RuleEvaluator[8];
+            int ruleCount = 0;
+            boolean allBlocks = false;
+            boolean any = false;
+            for (int y = 0; y < layerCount; y++) {
+                final SwiftFlatSurfaceRules.Layer layer = this.layers[(s << 4) + y];
+                if (layer == null) {
+                    break;
+                }
+                next:
+                for (final RuleEvaluator rule : layer.rules) {
+                    any = true;
+                    if (rule == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < ruleCount; i++) {
+                        if (rules[i] == rule) {
+                            continue next;
+                        }
+                    }
+                    if (ruleCount == rules.length) {
+                        allBlocks = true;
+                    } else {
+                        rules[ruleCount++] = rule;
+                    }
+                }
+            }
+            if (!any) {
+                return false;
+            }
+            // the snapshot stays right for blocks not visited yet, also after a write replaced the storage
+            final SectionClasses classes = SectionClasses.create(section.getStates().data);
+            final int baseY = this.minY + (s << 4);
+            final int minBlockX = this.chunk.getPos().getMinBlockX();
+            final int minBlockZ = this.chunk.getPos().getMinBlockZ();
+            boolean wrote = false;
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    final int blockX = minBlockX + x;
+                    final int blockZ = minBlockZ + z;
+                    int lowest = allBlocks ? Integer.MIN_VALUE : Integer.MAX_VALUE;
+                    int highest = allBlocks ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+                    for (int i = 0; i < ruleCount; i++) {
+                        lowest = Math.min(lowest, rules[i].swift$columnMinY(blockX, blockZ));
+                        highest = Math.max(highest, rules[i].swift$columnMaxY(blockX, blockZ));
+                    }
+                    final int columnEnd = this.endY[(z << 4) | x];
+                    for (int y = layerCount - 1; y >= 0; y--) {
+                        final int blockY = baseY + y;
+                        final SwiftFlatSurfaceRules.Layer layer = this.layers[(s << 4) + y];
+                        if (blockY >= columnEnd || layer == null || layer.rules.length == 0
+                            || !layer.hasConditions && (blockY < lowest || blockY > highest)) {
+                            continue;
+                        }
+                        if (classes.classAt(classes.idAt(x, y, z)) != SOLID) {
+                            continue;
+                        }
+                        context.swift$moveTo(blockX, blockY, blockZ);
+                        final BlockState state = layer.apply(blockX, blockY, blockZ);
+                        if (state != layer.otherwise) {
+                            this.write(section, x, blockY, z, state);
+                            done[(y << 4) | z] |= 0xFL << (x << 2);
+                            wrote = true;
+                        }
+                    }
+                }
+            }
+            return wrote;
+        }
+
+        /** Sets the layer's solid blocks that no step placed to {@code state}. */
+        private void fillLayer(final LevelChunkSection section, final int blockY, final BlockState state, final long[] done,
+                               final boolean wholeLayer, final boolean belowHeightmaps) {
+            final int y = blockY & 15;
+            final PalettedContainer<BlockState> container = section.getStates();
+            PalettedContainer.Data<BlockState> data = container.data;
+            SectionFill fill = SectionFill.create(data, state);
+            for (int z = 0; z < 16; z++) {
+                if (belowHeightmaps && fill.wordWrites) {
+                    final long[] raw = data.storage().getRaw();
+                    final int row = (y << 4) | z;
+                    final long word = raw[row];
+                    long lanes = fill.solidLanes(word) & ~done[row];
+                    if (!wholeLayer) {
+                        for (int x = 0; x < 16; x++) {
+                            if (blockY >= this.endY[(z << 4) | x]) {
+                                lanes &= ~(1L << (x << 2));
+                            }
+                        }
+                    }
+                    if (lanes == 0L) {
+                        continue;
+                    }
+                    if (fill.stateId < 0) {
+                        final int id = container.data.palette().idFor(state, container);
+                        if (container.data != data) {
+                            // the palette was full: the storage was replaced by a wider one, start the row over
+                            data = container.data;
+                            fill = SectionFill.create(data, state);
+                            z--;
+                            continue;
+                        }
+                        fill.stateId = id;
+                    }
+                    final long mask = lanes * 0xFL;
+                    raw[row] = word & ~mask | lanes * fill.stateId;
+                    continue;
+                }
+                for (int x = 0; x < 16; x++) {
+                    if (blockY >= this.endY[(z << 4) | x] || (done[(y << 4) | z] >>> (x << 2) & 1L) != 0L) {
+                        continue;
+                    }
+                    if (SectionClasses.classify(section.getBlockState(x, y, z)) == SOLID) {
+                        this.write(section, x, blockY, z, state);
+                    }
+                }
+            }
+        }
+
+        private void write(final LevelChunkSection section, final int x, final int blockY, final int z, final BlockState state) {
+            if (blockY < this.floor[(z << 4) | x]) {
+                section.setBlockState(x, blockY & 15, z, state);
+            } else {
+                final ChunkPos pos = this.chunk.getPos();
+                this.chunk.setBlockState(new BlockPos(pos.getMinBlockX() + x, blockY, pos.getMinBlockZ() + z), state);
+            }
+        }
+    }
+
+    /** How one section's packed words take a layer state. */
+    private static final class SectionFill {
+
+        /**
+         * The storage has four bits per block and replacing any of its solid blocks with the state leaves every section
+         * counter alone: both are not air, dry, not randomly ticking and alike in Moonrise's special-collision count.
+         */
+        private boolean wordWrites;
+        /** The palette ids that are solid, and how many there are. */
+        private final int[] solidIds = new int[16];
+        private int solidCount;
+        private int stateId = -1;
+
+        private static SectionFill create(final PalettedContainer.Data<BlockState> data, final BlockState state) {
+            final SectionFill fill = new SectionFill();
+            if (data.storage().getBits() != 4 || data.palette().getSize() > 16) {
+                return fill;
+            }
+            fill.wordWrites = true;
+            final boolean special = CollisionUtil.isSpecialCollidingBlock(state);
+            final Palette<BlockState> palette = data.palette();
+            for (int id = 0; id < palette.getSize(); id++) {
+                final BlockState old = palette.valueFor(id);
+                if (old == state) {
+                    fill.stateId = id; // already the state: nothing to write
+                } else if (SectionClasses.classify(old) == SOLID) {
+                    fill.solidIds[fill.solidCount++] = id;
+                    if (old.isRandomlyTicking() || CollisionUtil.isSpecialCollidingBlock(old) != special) {
+                        fill.wordWrites = false;
+                    }
+                }
+            }
+            return fill;
+        }
+
+        /** The low bit of every four-bit lane that holds one of the solid ids. */
+        private long solidLanes(final long word) {
+            long lanes = 0L;
+            for (int i = 0; i < this.solidCount; i++) {
+                final long difference = word ^ (DeepLayers.LANES * this.solidIds[i]);
+                final long folded = difference | difference >>> 2;
+                lanes |= ~(folded | folded >>> 1) & DeepLayers.LANES;
+            }
+            return lanes;
         }
     }
 

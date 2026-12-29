@@ -25,6 +25,13 @@ public final class SwiftAquifer {
      */
     public static volatile boolean TOP2_LAZY = Boolean.parseBoolean(System.getProperty("swift.aquiferTop2Lazy", "true"));
 
+    /**
+     * {@code swift.aquiferColumnRun} - a block well inside one aquifer cell answers for the blocks below it, down to
+     * where another cell gets close. Exact: with the 12 locations fixed, the difference between two squared distances
+     * is linear in y, so the last y at which the second nearest is still too far to matter follows from the first block.
+     */
+    public static volatile boolean COLUMN_RUN = Boolean.parseBoolean(System.getProperty("swift.aquiferColumnRun", "true"));
+
     private SwiftAquifer() {
     }
 }

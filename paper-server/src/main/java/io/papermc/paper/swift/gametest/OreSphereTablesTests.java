@@ -1,5 +1,6 @@
 package io.papermc.paper.swift.gametest;
 
+import io.papermc.paper.swift.feature.SwiftFeatures;
 import io.papermc.paper.swift.worldgen.SwiftOreHeight;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,34 +41,55 @@ public final class OreSphereTablesTests {
     /** Half width of the box: the largest vein (size 64) reaches about 13 blocks from its origin. */
     private static final int HALF = 16;
     private static final int SEEDS = Integer.getInteger("swift.oreTest.seeds", 4);
-    /** The SwiftOreHeight switch compared off vs on: {@code -Dswift.oreTest.field=AIR_FAST_PATH} etc. */
-    private static final String FIELD = System.getProperty("swift.oreTest.field", "SPHERE_TABLES");
+    /** The switches compared off vs on, one after the other: fields of SwiftOreHeight or SwiftFeatures. */
+    private static final String[] FIELDS = System.getProperty("swift.oreTest.field", "ORE_FAST_PLACE,SPHERE_TABLES").split(",");
 
-    private static java.lang.reflect.Field field() {
+    private static java.lang.reflect.Field field(final String name) {
         try {
-            return SwiftOreHeight.class.getDeclaredField(FIELD);
+            return SwiftOreHeight.class.getDeclaredField(name);
         } catch (final NoSuchFieldException exception) {
-            throw new AssertionError("no SwiftOreHeight switch " + FIELD, exception);
+            try {
+                return SwiftFeatures.class.getDeclaredField(name);
+            } catch (final NoSuchFieldException missing) {
+                throw new AssertionError("no ore switch " + name, missing);
+            }
         }
     }
 
-    private static boolean get() {
+    private static boolean get(final String name) {
         try {
-            return field().getBoolean(null);
+            return field(name).getBoolean(null);
         } catch (final IllegalAccessException exception) {
             throw new AssertionError(exception);
         }
     }
 
-    private static void set(final boolean value) {
+    private static void set(final String name, final boolean value) {
         try {
-            field().setBoolean(null, value);
+            field(name).setBoolean(null, value);
         } catch (final IllegalAccessException exception) {
             throw new AssertionError(exception);
         }
     }
 
+    /** SPHERE_TABLES only acts on the slow path, so ORE_FAST_PLACE is off while it is compared. */
     static void parity(final GameTestHelper helper) {
+        final boolean fast = SwiftFeatures.ORE_FAST_PLACE;
+        try {
+            for (final String name : FIELDS) {
+                if (!name.equals("ORE_FAST_PLACE")) {
+                    SwiftFeatures.ORE_FAST_PLACE = false;
+                }
+                parity(helper, name);
+                SwiftFeatures.ORE_FAST_PLACE = fast;
+            }
+        } finally {
+            SwiftFeatures.ORE_FAST_PLACE = fast;
+        }
+        helper.succeed();
+    }
+
+    private static void parity(final GameTestHelper helper, final String name) {
         final ServerLevel level = helper.getLevel();
         final ChunkGenerator generator = level.getChunkSource().getGenerator();
         final List<Holder.Reference<Feature>> ores = new ArrayList<>();
@@ -79,7 +101,7 @@ public final class OreSphereTablesTests {
         final BlockState[] off = new BlockState[side * side * side];
         final BlockState[] saved = new BlockState[side * side * side];
         snapshot(level, saved);
-        final boolean previous = get();
+        final boolean previous = get(name);
         final StringBuilder detail = new StringBuilder();
         int mismatches = 0;
         long changedBlocks = 0;
@@ -93,18 +115,18 @@ public final class OreSphereTablesTests {
                     final BlockPos origin = new BlockPos(AREA_X, AREA_Y, AREA_Z);
 
                     fill(level);
-                    set(false);
+                    set(name, false);
                     long t0 = System.nanoTime();
                     ore.value().place(level, generator, RandomSource.create(seed), origin);
                     offNanos += System.nanoTime() - t0;
                     snapshot(level, off);
 
                     fill(level);
-                    set(true);
+                    set(name, true);
                     t0 = System.nanoTime();
                     ore.value().place(level, generator, RandomSource.create(seed), origin);
                     onNanos += System.nanoTime() - t0;
-                    set(previous);
+                    set(name, previous);
 
                     int i = 0;
                     for (int dy = -HALF; dy <= HALF; dy++) {
@@ -130,10 +152,10 @@ public final class OreSphereTablesTests {
                 }
             }
         } finally {
-            set(previous);
+            set(name, previous);
             restore(level, saved);
         }
-        final String line = "ore parity (" + FIELD + "): " + ores.size() + " ore features, " + veins + " veins, "
+        final String line = "ore parity (" + name + "): " + ores.size() + " ore features, " + veins + " veins, "
             + changedBlocks + " blocks placed by the veins, " + mismatches + " mismatches; place() time off "
             + offNanos / 1000 + " us, on " + onNanos / 1000 + " us (direction only)";
         LOG.info("[SwiftGameTests] {} {}", line, detail);
@@ -141,7 +163,6 @@ public final class OreSphereTablesTests {
             throw new AssertionError(line + ": " + detail);
         }
         level.getServer().sendSystemMessage(net.minecraft.network.chat.Component.literal("[OreSphereTables] " + line));
-        helper.succeed();
     }
 
     /** The box contents: a fixed hash per position, so both runs start from the same blocks. */

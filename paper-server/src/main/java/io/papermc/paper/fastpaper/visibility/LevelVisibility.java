@@ -1,9 +1,13 @@
 package io.papermc.paper.fastpaper.visibility;
 
+import ca.spottedleaf.moonrise.common.PlatformHooks;
 import ca.spottedleaf.moonrise.common.util.CoordinateUtils;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongLists;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,6 +28,17 @@ public final class LevelVisibility {
     /** The same for players who would otherwise stand inside blocks: after joining, teleporting or falling behind. */
     private static final long URGENT_SYNC_BUDGET_NANOS = 15_000_000L;
 
+    /**
+     * {@code swift.lazyVisibilityMasks}: chunks that load away from every player are not read until a player comes near.
+     * An unread chunk counts as missing, which hides more and never less.
+     */
+    private static final boolean LAZY_MASKS = Boolean.parseBoolean(System.getProperty("swift.lazyVisibilityMasks", "true"));
+    /**
+     * Chunks read around a player beyond the send distance. A sweep looks 2 chunks beyond it and ground heights depend on
+     * one more; the last one covers movement within a tick.
+     */
+    private static final int READ_MARGIN = 4;
+
     final ServerLevel level;
     final WorldVisibility world;
     final int minSectionY;
@@ -37,6 +52,9 @@ public final class LevelVisibility {
     private LongArrayList closed = new LongArrayList();
     private LongArrayList loaded = new LongArrayList();
     private boolean overflow;
+
+    /** Loaded chunks that were not read yet, by chunk key. Guarded by itself. */
+    private final Long2ObjectOpenHashMap<LevelChunk> unread = new Long2ObjectOpenHashMap<>();
 
     LevelVisibility(final ServerLevel level) {
         this.level = level;
@@ -62,6 +80,76 @@ public final class LevelVisibility {
     }
 
     void chunkLoaded(final LevelChunk chunk) {
+        final int cx = chunk.getPos().x();
+        final int cz = chunk.getPos().z();
+        if (LAZY_MASKS) {
+            synchronized (this.unread) {
+                if (!this.world.hasChunk(cx, cz) && !this.isNearPlayer(cx, cz)) {
+                    this.unread.put(CoordinateUtils.getChunkKey(cx, cz), chunk);
+                    return;
+                }
+                this.unread.remove(CoordinateUtils.getChunkKey(cx, cz));
+            }
+        }
+        this.readChunk(chunk);
+    }
+
+    void chunkUnloaded(final LevelChunk chunk) {
+        synchronized (this.unread) {
+            this.unread.remove(CoordinateUtils.getChunkKey(chunk.getPos().x(), chunk.getPos().z()), chunk);
+        }
+        this.world.chunkUnloaded(chunk);
+    }
+
+    private static int readRadius(final ServerPlayer player) {
+        return Math.clamp(PlatformHooks.get().getSendViewDistance(player), 2, 32) + READ_MARGIN;
+    }
+
+    private boolean isNearPlayer(final int cx, final int cz) {
+        for (final ServerPlayer player : this.level.players()) {
+            final int radius = readRadius(player);
+            if (Math.abs((player.getBlockX() >> 4) - cx) <= radius && Math.abs((player.getBlockZ() >> 4) - cz) <= radius) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Reads the unread chunks around a player. Does nothing unless the player changed chunk or view distance. */
+    void readAround(final PlayerVisibility state) {
+        if (!LAZY_MASKS) {
+            return;
+        }
+        final int centerX = state.player.getBlockX() >> 4;
+        final int centerZ = state.player.getBlockZ() >> 4;
+        final int radius = readRadius(state.player);
+        if (state.readRadius == radius && state.readX == centerX && state.readZ == centerZ) {
+            return;
+        }
+        state.readRadius = radius;
+        state.readX = centerX;
+        state.readZ = centerZ;
+
+        final List<LevelChunk> chunks = new ArrayList<>();
+        synchronized (this.unread) {
+            if (this.unread.isEmpty()) {
+                return;
+            }
+            for (int cz = centerZ - radius; cz <= centerZ + radius; cz++) {
+                for (int cx = centerX - radius; cx <= centerX + radius; cx++) {
+                    final LevelChunk chunk = this.unread.remove(CoordinateUtils.getChunkKey(cx, cz));
+                    if (chunk != null) {
+                        chunks.add(chunk);
+                    }
+                }
+            }
+        }
+        for (final LevelChunk chunk : chunks) {
+            this.readChunk(chunk);
+        }
+    }
+
+    private void readChunk(final LevelChunk chunk) {
         final int before = this.world.changeCount();
         this.world.chunkLoaded(chunk);
         if (this.world.changeCount() != before) {
@@ -114,6 +202,7 @@ public final class LevelVisibility {
         for (final ServerPlayer player : this.level.players()) {
             final PlayerVisibility state = player.fastpaper$visibility;
             if (state != null && state.level == this && player.connection != null) {
+                this.readAround(state);
                 state.tick(changes);
             }
         }

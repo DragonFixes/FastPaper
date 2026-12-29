@@ -54,6 +54,10 @@ public final class SwiftNativeDeflate {
     /** Per-thread scratch buffers above this size are not kept after use. */
     private static final int MAX_RETAINED_SCRATCH = 4 << 20;
 
+    private static final int INITIAL_BUFFER = 16384;
+    /** {@code swift.deflateBufferReuse}: each thread keeps the buffer that collects a chunk before it is compressed. */
+    private static final boolean REUSE_BUFFER = Boolean.parseBoolean(System.getProperty("swift.deflateBufferReuse", "true"));
+
     public static final int LEVEL = Math.clamp(Integer.getInteger("swift.nativeDeflate.level", 6), 0, 12);
 
     private static final @Nullable Natives NATIVES = Boolean.parseBoolean(System.getProperty("swift.nativeDeflate", "true")) ? Natives.load() : null;
@@ -241,8 +245,16 @@ public final class SwiftNativeDeflate {
         private boolean closed;
 
         DeflatingOutputStream(final OutputStream target) {
-            super(16384);
+            super(0);
             this.target = target;
+            final ThreadState state = REUSE_BUFFER ? STATE.get() : null;
+            final byte[] kept = state == null ? null : state.raw;
+            if (kept != null) {
+                state.raw = null; // a second stream opened on this thread before this one closes gets its own buffer
+                this.buf = kept;
+            } else {
+                this.buf = new byte[INITIAL_BUFFER];
+            }
         }
 
         @Override
@@ -259,6 +271,20 @@ public final class SwiftNativeDeflate {
             this.closed = true;
             try (this.target) {
                 deflate(this.buf, this.count, this.target);
+            } finally {
+                this.releaseBuffer();
+            }
+        }
+
+        private void releaseBuffer() {
+            final byte[] buffer = this.buf;
+            this.buf = new byte[0];
+            this.count = 0;
+            if (REUSE_BUFFER && buffer.length <= MAX_RETAINED_SCRATCH) {
+                final ThreadState state = STATE.get();
+                if (state.raw == null || state.raw.length < buffer.length) {
+                    state.raw = buffer;
+                }
             }
         }
     }
@@ -269,6 +295,8 @@ public final class SwiftNativeDeflate {
         private @Nullable Handles handles;
         byte[] out = new byte[0];
         byte[] comp = new byte[0];
+        /** Buffer of the last closed {@link DeflatingOutputStream}; null while a stream uses it. */
+        byte @Nullable [] raw;
         final long[] sizeOut = new long[1];
 
         MemorySegment decompressor(final Natives n) throws Throwable {

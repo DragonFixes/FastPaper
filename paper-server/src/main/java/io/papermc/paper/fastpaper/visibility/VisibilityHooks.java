@@ -69,7 +69,7 @@ public final class VisibilityHooks {
         }
         final LevelVisibility visibility = level.fastpaper$visibility;
         if (visibility != null) {
-            visibility.world.chunkUnloaded(chunk);
+            visibility.chunkUnloaded(chunk);
         }
     }
 

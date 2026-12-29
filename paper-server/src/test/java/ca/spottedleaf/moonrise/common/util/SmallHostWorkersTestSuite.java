@@ -6,10 +6,10 @@ import org.junit.platform.suite.api.SuiteDisplayName;
 
 /**
  * Swift - small-host chunk workers: {@code paper-server:test} only discovers {@code **}{@code /**TestSuite.class}, so
- * this suite is what runs {@link SmallHostWorkersTest}.
+ * this suite is what runs {@link SmallHostWorkersTest} and {@link AdaptiveChunkWorkersTest}.
  */
 @Suite(failIfNoTests = true)
-@SuiteDisplayName("Swift small-host chunk workers")
-@SelectClasses({SmallHostWorkersTest.class})
+@SuiteDisplayName("Swift chunk worker counts")
+@SelectClasses({SmallHostWorkersTest.class, AdaptiveChunkWorkersTest.class})
 public class SmallHostWorkersTestSuite {
 }

@@ -80,6 +80,11 @@ public final class PlayerVisibility {
     final ServerPlayer player;
     final LevelVisibility level;
 
+    /** Where {@link LevelVisibility#readAround} last ran for this player, and how far. */
+    int readRadius = -1;
+    int readX;
+    int readZ;
+
     /** By chunk key. Read from any thread. */
     private final ConcurrentChainedLong2ReferenceHashTable<ChunkView> views = new ConcurrentChainedLong2ReferenceHashTable<>();
     private final ArrayList<ChunkView> viewList = new ArrayList<>();
@@ -167,6 +172,7 @@ public final class PlayerVisibility {
             return null;
         }
         final WorldVisibility world = this.level.world;
+        this.level.readAround(this);
         if (!world.hasChunk(cx, cz)) {
             world.chunkLoaded(chunk);
         }

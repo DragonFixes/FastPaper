@@ -70,9 +70,129 @@ public final class SwiftFlatSurfaceRules {
         if (!SWIFT_FLAT_SURFACE_RULES) {
             return ruleSource.compile(context);
         }
+        return compileFlat(ruleSource, context).evaluator;
+    }
+
+    /** The flat program with its instructions, for {@link Flat#layer}. */
+    static Flat compileFlat(final MaterialRule ruleSource, final MaterialRuleContext context) {
         final Builder builder = new Builder(context);
         builder.rule(ruleSource, 0);
         return builder.finish();
+    }
+
+    /**
+     * What is left of the program for one layer below the preliminary surface: the steps that depend on the block's
+     * position, in program order, then the state (or null) every other block of the layer gets.
+     */
+    static final class Layer {
+        /** Per step: a condition with the state it yields when true, or a nested rule when the condition is null. */
+        final @Nullable ConditionEvaluator[] conditions;
+        final @Nullable BlockState[] conditionStates;
+        final @Nullable RuleEvaluator[] rules;
+        final boolean hasConditions;
+        final @Nullable BlockState otherwise;
+
+        private Layer(final List<ConditionEvaluator> conditions, final List<BlockState> conditionStates, final List<RuleEvaluator> rules,
+                      final boolean hasConditions, final @Nullable BlockState otherwise) {
+            this.conditions = conditions.toArray(new ConditionEvaluator[0]);
+            this.conditionStates = conditionStates.toArray(new BlockState[0]);
+            this.rules = rules.toArray(new RuleEvaluator[0]);
+            this.hasConditions = hasConditions;
+            this.otherwise = otherwise;
+        }
+
+        /** The program's answer for one block of this layer; the context has to be at the block. */
+        @Nullable BlockState apply(final int blockX, final int blockY, final int blockZ) {
+            for (int i = 0; i < this.rules.length; i++) {
+                final ConditionEvaluator condition = this.conditions[i];
+                if (condition != null) {
+                    if (condition.swift$testOnce()) {
+                        return this.conditionStates[i];
+                    }
+                } else {
+                    final BlockState state = this.rules[i].tryApply(blockX, blockY, blockZ);
+                    if (state != null) {
+                        return state;
+                    }
+                }
+            }
+            return this.otherwise;
+        }
+    }
+
+    static final class Flat {
+        final RuleEvaluator evaluator;
+        private final byte[] ops;
+        private final int[] args;
+        private final int[] jumps;
+        private final ConditionEvaluator[] conditions;
+        private final BlockState[] states;
+        private final RuleEvaluator[] evaluators;
+
+        private Flat(final RuleEvaluator evaluator, final byte[] ops, final int[] args, final int[] jumps,
+                     final ConditionEvaluator[] conditions, final BlockState[] states, final RuleEvaluator[] evaluators) {
+            this.evaluator = evaluator;
+            this.ops = ops;
+            this.args = args;
+            this.jumps = jumps;
+            this.conditions = conditions;
+            this.states = states;
+            this.evaluators = evaluators;
+        }
+
+        /**
+         * Runs the program for a whole layer, in columns whose preliminary surface is above it: instructions with a
+         * known answer are followed, positional ones are kept as steps. Null when an instruction needs more than the
+         * position, or a state is not {@link SwiftFastSurface#deepState}.
+         */
+        @Nullable Layer layer(final int blockY) {
+            final List<ConditionEvaluator> stepConditions = new ArrayList<>(2);
+            final List<BlockState> stepStates = new ArrayList<>(2);
+            final List<RuleEvaluator> stepRules = new ArrayList<>(2);
+            boolean hasConditions = false;
+            int pc = 0;
+            while (true) {
+                switch (this.ops[pc]) {
+                    case TEST -> {
+                        final ConditionEvaluator condition = this.conditions[this.args[pc]];
+                        final byte result = condition.swift$deepResult(blockY);
+                        if (result == ConditionEvaluator.SWIFT_TRUE) {
+                            pc++;
+                        } else if (result == ConditionEvaluator.SWIFT_FALSE) {
+                            pc = this.jumps[pc];
+                        } else if (result == ConditionEvaluator.SWIFT_POSITIONAL && this.ops[pc + 1] == BLOCK && this.jumps[pc] == pc + 2
+                            && SwiftFastSurface.deepState(this.states[this.args[pc + 1]])) {
+                            stepConditions.add(condition);
+                            stepStates.add(this.states[this.args[pc + 1]]);
+                            stepRules.add(null);
+                            hasConditions = true;
+                            pc = this.jumps[pc];
+                        } else {
+                            return null;
+                        }
+                    }
+                    case BLOCK -> {
+                        final BlockState state = this.states[this.args[pc]];
+                        return SwiftFastSurface.deepState(state) ? new Layer(stepConditions, stepStates, stepRules, hasConditions, state) : null;
+                    }
+                    case CALL -> {
+                        final RuleEvaluator rule = this.evaluators[this.args[pc]];
+                        final byte result = rule.swift$deepResult(blockY);
+                        if (result == RuleEvaluator.SWIFT_POSITIONAL) {
+                            stepConditions.add(null);
+                            stepStates.add(null);
+                            stepRules.add(rule);
+                        } else if (result != RuleEvaluator.SWIFT_NULL) {
+                            return null;
+                        }
+                        pc++;
+                    }
+                    default -> {
+                        return new Layer(stepConditions, stepStates, stepRules, hasConditions, null); // END
+                    }
+                }
+            }
+        }
     }
 
     /** Emits instructions; one instance per compiled rule (its condition/evaluator lists are the program's). */
@@ -154,7 +274,7 @@ public final class SwiftFlatSurfaceRules {
             return this.size++;
         }
 
-        private RuleEvaluator finish() {
+        private Flat finish() {
             this.emit(END);
             final byte[] ops = java.util.Arrays.copyOf(this.ops, this.size);
             final int[] args = java.util.Arrays.copyOf(this.args, this.size);
@@ -164,7 +284,8 @@ public final class SwiftFlatSurfaceRules {
             final RuleEvaluator[] evaluators = this.evaluators.toArray(new RuleEvaluator[0]);
             // Swift - the same program as straight-line bytecode, one call site per instruction (SwiftSurfaceRuleBytecode)
             final RuleEvaluator compiled = SwiftSurfaceRuleBytecode.instantiate(ops, args, jumps, conditions, states, evaluators);
-            return compiled != null ? compiled : new Program(ops, args, jumps, conditions, states, evaluators);
+            return new Flat(compiled != null ? compiled : new Program(ops, args, jumps, conditions, states, evaluators),
+                ops, args, jumps, conditions, states, evaluators);
         }
     }
 

@@ -70,6 +70,10 @@ public final class MoonriseCommon {
         IO_POOL.adjustThreadCount(ioThreads);
 
         LOGGER.info(PlatformHooks.get().getBrand() + " is using " + workerThreads + " worker threads, " + ioThreads + " I/O threads");
+        // Swift start - adaptive chunk workers: only when nobody named a worker count
+        final boolean automatic = configWorkerThreads <= 0 && Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount") == null;
+        AdaptiveChunkWorkers.restart(automatic, workerThreads, OSNuma.getNativeInstance().getTotalCores());
+        // Swift end - adaptive chunk workers
     }
 
     // Swift start - small-host chunk workers
@@ -140,6 +144,7 @@ public final class MoonriseCommon {
     public static final BalancedPrioritisedThreadPool.OrderedStreamGroup SERVER_IO_GROUP = IO_POOL.createOrderedStreamGroup();
 
     public static void haltExecutors() {
+        AdaptiveChunkWorkers.stop(); // Swift - adaptive chunk workers
         MoonriseCommon.WORKER_POOL.shutdown(false);
         LOGGER.info("Awaiting termination of worker pool for up to 60s...");
         if (!MoonriseCommon.WORKER_POOL.join(TimeUnit.SECONDS.toMillis(60L))) {

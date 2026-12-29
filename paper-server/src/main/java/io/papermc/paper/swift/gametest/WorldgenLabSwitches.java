@@ -23,19 +23,27 @@ final class WorldgenLabSwitches {
         {"io.papermc.paper.swift.worldgen.SwiftLazyDensity", "ENABLED"},
         {"io.papermc.paper.swift.worldgen.SwiftLazyDensity$CornerShare", "ENABLED"},
         {"io.papermc.paper.swift.worldgen.SwiftAquifer", "TOP2_LAZY"},
+        {"io.papermc.paper.swift.worldgen.SwiftAquifer", "COLUMN_RUN"},
+        {"net.minecraft.world.level.levelgen.densityfunction.op.InterpolatedFunction", "SWIFT_INTERPOLATE_COLUMNS"},
         // biomes
         {"io.papermc.paper.swift.worldgen.SwiftClimateTree", "FLAT_BOUNDS"},
         {"io.papermc.paper.swift.worldgen.SwiftClimateTree", "HOIST_STATE"},
         // surface
         {"io.papermc.paper.swift.worldgen.SwiftSurfaceRuleBytecode", "SWIFT_SURFACE_RULE_BYTECODE"},
         {"io.papermc.paper.swift.worldgen.SwiftFastSurface", "SWIFT_SURFACE_DIRECT_WRITES"},
+        {"io.papermc.paper.swift.worldgen.SwiftFastSurface", "SWIFT_SURFACE_DEEP_LAYERS"},
         {"net.minecraft.world.level.levelgen.material.MaterialRuleContext", "SWIFT_ORE_VEIN_SECTIONS"},
         {"net.minecraft.world.level.levelgen.material.MaterialRuleContext", "SWIFT_ORE_VEIN_COLUMNS"},
+        {"net.minecraft.world.level.levelgen.material.MaterialRuleContext", "SWIFT_ORE_VEIN_LAZY_RICHNESS"},
         {"net.minecraft.world.level.levelgen.material.MaterialRuleContext", "SWIFT_SURFACE_TEST_ONCE"},
         {"io.papermc.paper.swift.worldgen.SwiftPositionalRandom", "ENABLED"},
         // structures and features (their own parity tests use structures; harmless elsewhere)
         {"net.minecraft.world.level.levelgen.Beardifier", "SWIFT_BEARD_CULL"},
         {"io.papermc.paper.swift.worldgen.SwiftOreHeight", "SPHERE_TABLES"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "ORE_FAST_PLACE"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "BIOME_FILTER_SKIP"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "FEATURE_INDEX_CACHE"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "MULTIFACE_LOOPS"},
     };
 
     private static List<Field> fields() {

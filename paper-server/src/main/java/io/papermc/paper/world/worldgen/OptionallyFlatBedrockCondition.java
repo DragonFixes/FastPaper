@@ -55,6 +55,13 @@ public record OptionallyFlatBedrockCondition(Identifier randomName, VerticalAnch
 
         final PositionalRandomFactory randomFactory = ruleContext.getOrCreateRandomFactory(this.randomName);
         return new MaterialRuleContext.LazyYCondition(ruleContext) {
+            // Swift start - deep surface layers
+            @Override
+            public byte swift$deepResult(final int blockY) {
+                return blockY <= trueAtAndBelowY ? SWIFT_TRUE : blockY >= falseAtAndAboveY ? SWIFT_FALSE : SWIFT_POSITIONAL;
+            }
+            // Swift end - deep surface layers
+
             @Override
             protected boolean compute() {
                 final int blockY = this.context.blockY();

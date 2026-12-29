@@ -1,0 +1,1251 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Tue, 29 Dec 2026 17:58:43 -0500
+Subject: [PATCH] FastPaper: faster chunk generation, lighting and saving
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674bb6c160ba 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
+@@ -674,6 +674,9 @@ public final class ChunkTaskScheduler {
+         return this.schedule(chunkX, chunkZ, targetStatus, chunkHolder, allTasks, chunkHolder.getEffectivePriority(Priority.NORMAL));
+     }
+ 
++    /** Swift - {@code swift.scheduleNeighbourReuse}: one holder lookup per neighbour when a generation step is scheduled. */
++    private static final boolean SCHEDULE_NEIGHBOUR_REUSE = Boolean.parseBoolean(System.getProperty("swift.scheduleNeighbourReuse", "true"));
++
+     // rets new task scheduled for the _specified_ chunk
+     // note: this must hold the scheduling lock
+     // minPriority is only used to pass the priority through to neighbours, as priority calculation has not yet been done
+@@ -732,6 +735,12 @@ public final class ChunkTaskScheduler {
+         );
+ 
+         boolean unGeneratedNeighbours = false;
++        // Swift start - reuse the neighbour holders of the status check: the scheduling lock is held from the check to
++        // the gather below, and holders in the locked area are only added or removed under it
++        final int neighbourDiameter = 2 * neighbourReadRadius + 1;
++        final NewChunkHolder[] checkedNeighbours = SCHEDULE_NEIGHBOUR_REUSE && neighbourReadRadius > 0
++            ? new NewChunkHolder[neighbourDiameter * neighbourDiameter] : null;
++        // Swift end - reuse the neighbour holders of the status check
+ 
+         if (neighbourReadRadius > 0) {
+             final ChunkMap chunkMap = this.world.getChunkSource().chunkMap;
+@@ -741,9 +750,15 @@ public final class ChunkTaskScheduler {
+                 final int radius = Math.max(Math.abs(x), Math.abs(z));
+                 final ChunkStatus requiredNeighbourStatus = ((ChunkSystemChunkStep)(Object)chunkStep).moonrise$getRequiredStatusAtRadius(radius);
+ 
++                // Swift start - reuse the neighbour holders of the status check
++                final NewChunkHolder neighbour = this.chunkHolderManager.getChunkHolder(chunkX + x, chunkZ + z);
++                if (checkedNeighbours != null) {
++                    checkedNeighbours[(x + neighbourReadRadius) + (z + neighbourReadRadius) * neighbourDiameter] = neighbour;
++                }
+                 unGeneratedNeighbours |= this.checkNeighbour(
+-                        chunkX + x, chunkZ + z, requiredNeighbourStatus, chunkHolder, allTasks, requestedPriority
++                        chunkX + x, chunkZ + z, neighbour, requiredNeighbourStatus, chunkHolder, allTasks, requestedPriority
+                 );
++                // Swift end - reuse the neighbour holders of the status check
+             }
+         }
+ 
+@@ -760,7 +775,10 @@ public final class ChunkTaskScheduler {
+         final List<NewChunkHolder> chunkHolderNeighbours = new ArrayList<>((2 * neighbourReadRadius + 1) * (2 * neighbourReadRadius + 1));
+         final StaticCache2D<GenerationChunkHolder> neighbours = StaticCache2D
+                 .create(chunkX, chunkZ, neighbourReadRadius, (final int nx, final int nz) -> {
+-                    final NewChunkHolder holder = nx == chunkX && nz == chunkZ ? chunkHolder : this.chunkHolderManager.getChunkHolder(nx, nz);
++                    final NewChunkHolder holder = nx == chunkX && nz == chunkZ ? chunkHolder
++                        // Swift - reuse the neighbour holders of the status check
++                        : checkedNeighbours != null ? checkedNeighbours[(nx - chunkX + neighbourReadRadius) + (nz - chunkZ + neighbourReadRadius) * neighbourDiameter]
++                        : this.chunkHolderManager.getChunkHolder(nx, nz);
+                     chunkHolderNeighbours.add(holder);
+ 
+                     return holder.vanillaChunkHolder;
+@@ -778,10 +796,8 @@ public final class ChunkTaskScheduler {
+     }
+ 
+     // rets true if the neighbour is not at the required status, false otherwise
+-    private boolean checkNeighbour(final int chunkX, final int chunkZ, final ChunkStatus requiredStatus, final NewChunkHolder center,
++    private boolean checkNeighbour(final int chunkX, final int chunkZ, final NewChunkHolder chunkHolder, final ChunkStatus requiredStatus, final NewChunkHolder center, // Swift - reuse the neighbour holders of the status check
+                                    final List<ChunkProgressionTask> tasks, final Priority minPriority) {
+-        final NewChunkHolder chunkHolder = this.chunkHolderManager.getChunkHolder(chunkX, chunkZ);
+-
+         if (chunkHolder == null) {
+             throw new IllegalStateException("Missing chunkholder when required");
+         }
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
+index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afbd785029f 100644
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
+@@ -125,6 +125,23 @@ public final class BlockStarLightEngine extends StarLightEngine {
+     @Override
+     protected int calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
+                                       final int expect) {
++        // Swift start - light edge shortcut
++        if (SWIFT_LIGHT_EDGE_SHORTCUT && expect == 0 && this.swift$staysDark(worldX, worldY, worldZ)) {
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                io.papermc.paper.swift.SwiftVerify.checked();
++                final int full = this.swift$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
++                if (full != 0) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("lightEdgeShortcut", "level " + full + " at " + worldX + " " + worldY + " " + worldZ);
++                }
++            }
++            return 0;
++        }
++        return this.swift$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
++    }
++
++    private int swift$calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
++                                          final int expect) {
++        // Swift end - light edge shortcut
+         this.recalcCenterPos.set(worldX, worldY, worldZ);
+ 
+         final BlockState centerState = this.getBlockState(worldX, worldY, worldZ);
+@@ -186,6 +203,36 @@ public final class BlockStarLightEngine extends StarLightEngine {
+         return level;
+     }
+ 
++    // Swift start - light edge shortcut
++    // section index of the last answer and whether that section has no light source in its palette; valid between
++    // two calls of checkChunkEdge
++    private int swift$sourceSection = -1;
++    private boolean swift$noSources;
++
++    @Override
++    protected void checkChunkEdge(final LightChunkGetter lightAccess, final ChunkAccess chunk, final int chunkX, final int chunkY, final int chunkZ) {
++        this.swift$sourceSection = -1;
++        super.checkChunkEdge(lightAccess, chunk, chunkX, chunkY, chunkZ);
++        this.swift$sourceSection = -1;
++    }
++
++    // true if the block emits no light and none of its neighbours has light left to pass on
++    private boolean swift$staysDark(final int worldX, final int worldY, final int worldZ) {
++        for (final AxisDirection direction : AXIS_DIRECTIONS) {
++            if (this.getLightLevel(worldX + direction.x, worldY + direction.y, worldZ + direction.z) > 1) {
++                return false;
++            }
++        }
++        final int sectionIndex = (worldX >> 4) + 5 * (worldZ >> 4) + (5 * 5) * (worldY >> 4) + this.chunkSectionIndexOffset;
++        if (sectionIndex != this.swift$sourceSection) {
++            final LevelChunkSection section = this.sectionCache[sectionIndex];
++            this.swift$noSources = section == null || section.hasOnlyAir() || !section.maybeHas(PlatformHooks.get().maybeHasLightEmission());
++            this.swift$sourceSection = sectionIndex;
++        }
++        return this.swift$noSources;
++    }
++    // Swift end - light edge shortcut
++
+     @Override
+     protected void propagateBlockChanges(final LightChunkGetter lightAccess, final ChunkAccess atChunk, final Set<BlockPos> positions) {
+         for (final BlockPos pos : positions) {
+@@ -195,6 +242,38 @@ public final class BlockStarLightEngine extends StarLightEngine {
+         this.performLightDecrease(lightAccess);
+     }
+ 
++    // Swift start - light source scan
++    /** {@code swift.lightSourceScan}: light sources are found by palette index instead of looking up every block. */
++    private static final boolean SWIFT_LIGHT_SOURCE_SCAN = Boolean.parseBoolean(System.getProperty("swift.lightSourceScan", "true"));
++
++    /** Adds the section's light sources in index order; false if its values are not palette indices. */
++    private static boolean swift$scanSources(final PalettedContainer.Data<BlockState> data, final int offX, final int offY, final int offZ,
++                                             final List<BlockPos> sources) {
++        final net.minecraft.util.BitStorage storage = data.storage();
++        final int bits = storage.getBits();
++        if (bits == 0 || bits > 8 || data.configuration() instanceof net.minecraft.world.level.chunk.Configuration.Global) {
++            return false;
++        }
++        final net.minecraft.world.level.chunk.Palette<BlockState> palette = data.palette();
++        final boolean[] emits = new boolean[1 << bits];
++        for (int i = 0, len = Math.min(palette.getSize(), emits.length); i < len; ++i) {
++            emits[i] = palette.valueFor(i).getLightEmission() != 0;
++        }
++        final int perLong = Long.SIZE / bits;
++        final int mask = emits.length - 1;
++        int index = 0;
++        for (long packed : storage.getRaw()) {
++            for (int i = 0; i < perLong && index < (16 * 16 * 16); ++i, ++index) {
++                if (emits[(int)packed & mask]) {
++                    sources.add(new BlockPos(offX | (index & 15), offY | (index >>> 8), offZ | ((index >>> 4) & 15)));
++                }
++                packed >>>= bits;
++            }
++        }
++        return true;
++    }
++    // Swift end - light source scan
++
+     protected List<BlockPos> getSources(final LightChunkGetter lightAccess, final ChunkAccess chunk) {
+         final List<BlockPos> sources = new ArrayList<>();
+ 
+@@ -219,6 +298,11 @@ public final class BlockStarLightEngine extends StarLightEngine {
+             final int offY = sectionY << 4;
+ 
+             final BlockPos.MutableBlockPos mutablePos = this.lightEmissionPos;
++            // Swift start - light source scan
++            if (SWIFT_LIGHT_SOURCE_SCAN && swift$scanSources(states.data, offX, offY, offZ, sources)) {
++                continue;
++            }
++            // Swift end - light source scan
+             for (int index = 0; index < (16 * 16 * 16); ++index) {
+                 final BlockState state = states.get(index);
+                 mutablePos.set(offX | (index & 15), offY | (index >>> 8), offZ | ((index >>> 4) & 15));
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
+index d3d1831ff4fabd87d4b18da0b28a0d75d82dfbc7..13ef1792330a3fcda44c9481a70a58a5aec37017 100644
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
+@@ -308,15 +308,11 @@ public final class SkyStarLightEngine extends StarLightEngine {
+         }
+ 
+         final int sectionOffset = this.chunkSectionIndexOffset;
+-        final BlockState centerState = this.getBlockState(worldX, worldY, worldZ);
+-
+-        final BlockState conditionallyOpaqueState;
+-        final int opacity = Math.max(1, centerState.getLightDampening());
+-        if (((StarlightAbstractBlockState)centerState).starlight$isConditionallyFullOpaque()) {
+-            conditionallyOpaqueState = centerState;
+-        } else {
+-            conditionallyOpaqueState = null;
+-        }
++        // Swift start - light edge shortcut
++        // The block itself only matters once a neighbour is bright enough to light it, which no neighbour is
++        // for most positions underground.
++        BlockState centerState = SWIFT_LIGHT_EDGE_SHORTCUT ? null : this.getBlockState(worldX, worldY, worldZ);
++        // Swift end - light edge shortcut
+ 
+         int level = 0;
+ 
+@@ -334,6 +330,14 @@ public final class SkyStarLightEngine extends StarLightEngine {
+                 continue;
+             }
+ 
++            // Swift start - light edge shortcut
++            if (centerState == null) {
++                centerState = this.getBlockState(worldX, worldY, worldZ);
++            }
++            final int opacity = Math.max(1, centerState.getLightDampening());
++            final BlockState conditionallyOpaqueState = ((StarlightAbstractBlockState)centerState).starlight$isConditionallyFullOpaque() ? centerState : null;
++            // Swift end - light edge shortcut
++
+             final BlockState neighbourState = this.getBlockState(offX, offY, offZ);
+ 
+             if (((StarlightAbstractBlockState)neighbourState).starlight$isConditionallyFullOpaque()) {
+diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
+index b7a2ea42eb457cfb28a49094fe8dd1dfd6dbc417..1dd5ba3216ea4b5978330e370c52635ca1aa89c4 100644
+--- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
++++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
+@@ -456,6 +456,11 @@ public abstract class StarLightEngine {
+     protected abstract int calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
+                                                final int expect);
+ 
++    // Swift start - light edge shortcut
++    /** {@code swift.lightEdgeShortcut}: positions that cannot receive light are checked without reading their block. */
++    protected static final boolean SWIFT_LIGHT_EDGE_SHORTCUT = Boolean.parseBoolean(System.getProperty("swift.lightEdgeShortcut", "true"));
++    // Swift end - light edge shortcut
++
+     protected final int[] chunkCheckDelayedUpdatesCenter = new int[16 * 16];
+     protected final int[] chunkCheckDelayedUpdatesNeighbour = new int[16 * 16];
+ 
+diff --git a/net/minecraft/server/level/WorldGenRegion.java b/net/minecraft/server/level/WorldGenRegion.java
+index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..286da7560d3f4968f833f291aac8961c5f109e65 100644
+--- a/net/minecraft/server/level/WorldGenRegion.java
++++ b/net/minecraft/server/level/WorldGenRegion.java
+@@ -565,6 +565,38 @@ public class WorldGenRegion implements WorldGenLevel {
+         return this.getChunk(chunkX, chunkZ).getHeight(type, x & 15, z & 15) + 1;
+     }
+ 
++    // Swift start - fast ore placement (swift.oreFastPlace)
++    /**
++     * Whether {@link #getHeight(Heightmap.Types, int, int)} is at least {@code y} in any column of the box, asked one
++     * chunk at a time: 1 yes, 0 no, -1 when a chunk is outside the write zone, already full or has no such heightmap
++     * yet, which only the per-column call handles.
++     */
++    public int swift$anyColumnReaches(final Heightmap.Types type, final int minX, final int minZ, final int maxX, final int maxZ, final int y) {
++        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
++            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
++                if (!this.isWithinWriteZone(chunkX, chunkZ)) {
++                    return -1;
++                }
++                final ChunkAccess chunk = this.getChunk(chunkX, chunkZ);
++                if (chunk.getClass() != net.minecraft.world.level.chunk.ProtoChunk.class || !chunk.hasPrimedHeightmap(type)) {
++                    return -1;
++                }
++                final Heightmap heightmap = chunk.getOrCreateHeightmapUnprimed(type);
++                final int x1 = Math.min(maxX, (chunkX << 4) | 15);
++                final int z1 = Math.min(maxZ, (chunkZ << 4) | 15);
++                for (int x = Math.max(minX, chunkX << 4); x <= x1; x++) {
++                    for (int z = Math.max(minZ, chunkZ << 4); z <= z1; z++) {
++                        if (y <= heightmap.getFirstAvailable(x & 15, z & 15)) {
++                            return 1;
++                        }
++                    }
++                }
++            }
++        }
++        return 0;
++    }
++    // Swift end - fast ore placement
++
+     @Override
+     public void playSound(
+         final @Nullable Entity except, final BlockPos pos, final SoundEvent sound, final SoundSource source, final float volume, final float pitch
+diff --git a/net/minecraft/world/level/block/MultifaceSpreader.java b/net/minecraft/world/level/block/MultifaceSpreader.java
+index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd2f98e0a3 100644
+--- a/net/minecraft/world/level/block/MultifaceSpreader.java
++++ b/net/minecraft/world/level/block/MultifaceSpreader.java
+@@ -45,6 +45,17 @@ public class MultifaceSpreader {
+     }
+ 
+     public long spreadAll(final BlockState state, final LevelAccessor level, final BlockPos pos, final boolean postProcess) {
++        // Swift start - loops instead of streams (swift.multifaceLoops)
++        if (io.papermc.paper.swift.feature.SwiftFeatures.MULTIFACE_LOOPS) {
++            long spread = 0L;
++            for (final Direction faceDirection : Direction.VALUES) {
++                if (this.config.canSpreadFrom(state, faceDirection)) {
++                    spread += this.spreadFromFaceTowardAllDirections(state, level, pos, faceDirection, postProcess);
++                }
++            }
++            return spread;
++        }
++        // Swift end - loops instead of streams
+         return Direction.stream()
+             .filter(faceDirection -> this.config.canSpreadFrom(state, faceDirection))
+             .map(faceDirection -> this.spreadFromFaceTowardAllDirections(state, level, pos, faceDirection, postProcess))
+@@ -70,6 +81,17 @@ public class MultifaceSpreader {
+     private long spreadFromFaceTowardAllDirections(
+         final BlockState state, final LevelAccessor level, final BlockPos pos, final Direction startingFace, final boolean postProcess
+     ) {
++        // Swift start - loops instead of streams (swift.multifaceLoops)
++        if (io.papermc.paper.swift.feature.SwiftFeatures.MULTIFACE_LOOPS) {
++            long spread = 0L;
++            for (final Direction spreadDirection : Direction.VALUES) {
++                if (this.spreadFromFaceTowardDirection(state, level, pos, startingFace, spreadDirection, postProcess).isPresent()) {
++                    spread++;
++                }
++            }
++            return spread;
++        }
++        // Swift end - loops instead of streams
+         return Direction.stream()
+             .map(spreadDirection -> this.spreadFromFaceTowardDirection(state, level, pos, startingFace, spreadDirection, postProcess))
+             .filter(Optional::isPresent)
+diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
+index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c49af8eea8 100644
+--- a/net/minecraft/world/level/chunk/ChunkGenerator.java
++++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
+@@ -106,6 +106,8 @@ public abstract class ChunkGenerator {
+         );
+     }
+ 
++    private final io.papermc.paper.swift.feature.SwiftFeatureIndex swift$featureIndex = new io.papermc.paper.swift.feature.SwiftFeatureIndex(); // Swift - feature indices once per generator
++
+     public void validate() {
+         this.featuresPerStep.get();
+     }
+@@ -432,8 +434,12 @@ public abstract class ChunkGenerator {
+             SectionPos sectionPos = SectionPos.of(centerPos, level.getMinSectionY());
+             BlockPos origin = sectionPos.origin();
+             Registry<Structure> structuresRegistry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+-            Map<Integer, List<Structure>> structuresByStep = structuresRegistry.stream()
+-                .collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
++            // Swift start - structures by step once per generator (swift.featureIndexCache)
++            final boolean swiftIndexCache = io.papermc.paper.swift.feature.SwiftFeatures.FEATURE_INDEX_CACHE;
++            Map<Integer, List<Structure>> structuresByStep = swiftIndexCache
++                ? this.swift$featureIndex.structuresByStep(structuresRegistry)
++                : structuresRegistry.stream().collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
++            // Swift end - structures by step once per generator
+             List<FeatureSorter.StepFeatureData> featureList = this.featuresPerStep.get();
+             // Leaf start - Matter - Secure Seed
+             WorldgenRandom random = org.dreeam.leaf.config.modules.misc.SecureSeed.enabled
+@@ -459,9 +465,16 @@ public abstract class ChunkGenerator {
+                     // Paper end - optimise chunk generation
+                 }
+             });
++            // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip); every biome found, also those
++            // the biome source does not list
++            @SuppressWarnings("unchecked")
++            final Holder<Biome>[] swiftNearbyBiomes = io.papermc.paper.swift.feature.SwiftFeatures.BIOME_FILTER_SKIP && level instanceof WorldGenRegion
++                ? possibleBiomes.toArray(new Holder[0]) : null;
++            // Swift end - biome filter without a biome lookup
+             possibleBiomes.retainAll(this.biomeSource.possibleBiomes());
+             int featureStepCount = featureList.size();
+             FeaturePlacer placer = new FeaturePlacer(level, this);
++            placer.swift$setNearbyBiomes(swiftNearbyBiomes, origin.getX(), origin.getZ()); // Swift - biome filter without a biome lookup
+ 
+             try {
+                 Registry<PlacedFeature> featureRegistry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
+@@ -491,8 +504,14 @@ public abstract class ChunkGenerator {
+                     }
+ 
+                     if (stepIndex < featureStepCount) {
++                        // Swift start - feature indices once per generator (swift.featureIndexCache)
++                        final int[] swiftIndices = swiftIndexCache
++                            ? this.swift$featureIndex.featuresOfStep(possibleBiomes, stepIndex, featureList, this.generationSettingsGetter)
++                            : null;
+                         IntSet possibleFeaturesThisStep = new IntArraySet();
+ 
++                        if (swiftIndices == null || io.papermc.paper.swift.SwiftVerify.ENABLED)
++                        // Swift end - feature indices once per generator
+                         for (Holder<Biome> biome : possibleBiomes) {
+                             List<HolderSet<PlacedFeature>> featuresInBiome = this.generationSettingsGetter.apply(biome).features();
+                             if (stepIndex < featuresInBiome.size()) {
+@@ -504,9 +523,23 @@ public abstract class ChunkGenerator {
+                             }
+                         }
+ 
+-                        int numberOfFeaturesInStep = possibleFeaturesThisStep.size();
+-                        int[] indexArray = possibleFeaturesThisStep.toIntArray();
+-                        Arrays.sort(indexArray);
++                        // Swift start - feature indices once per generator
++                        int[] indexArray;
++                        if (swiftIndices == null || io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                            indexArray = possibleFeaturesThisStep.toIntArray();
++                            Arrays.sort(indexArray);
++                            if (swiftIndices != null) {
++                                io.papermc.paper.swift.SwiftVerify.checked();
++                                if (!Arrays.equals(indexArray, swiftIndices)) {
++                                    io.papermc.paper.swift.SwiftVerify.mismatch("featureIndexCache", "step " + stepIndex + " in " + centerPos
++                                        + ": cached " + Arrays.toString(swiftIndices) + ", computed " + Arrays.toString(indexArray));
++                                }
++                            }
++                        } else {
++                            indexArray = swiftIndices;
++                        }
++                        int numberOfFeaturesInStep = indexArray.length;
++                        // Swift end - feature indices once per generator
+                         FeatureSorter.StepFeatureData stepFeatureData = featureList.get(stepIndex);
+ 
+                         for (int featureIndex = 0; featureIndex < numberOfFeaturesInStep; featureIndex++) {
+diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+index 8e18feb6a8c0311e12e04067145995a1895cd577..80547efd75203fd096b949d984b288367dd617f5 100644
+--- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
++++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
+@@ -608,8 +608,10 @@ public record SerializableChunkData(
+             CompoundTag sectionTag = new CompoundTag();
+             LevelChunkSection chunkSection = section.chunkSection;
+             if (chunkSection != null) {
+-                sectionTag.store("block_states", blockStatesCodec, chunkSection.getStates());
+-                sectionTag.store("biomes", biomeCodec, chunkSection.getBiomes());
++                // Swift start - section NBT without codecs
++                io.papermc.paper.swift.compression.SwiftSectionNbt.storeBlockStates(sectionTag, chunkSection.getStates(), blockStatesCodec);
++                io.papermc.paper.swift.compression.SwiftSectionNbt.storeBiomes(sectionTag, chunkSection.getBiomes(), biomeCodec);
++                // Swift end - section NBT without codecs
+             }
+ 
+             if (section.blockLight != null) {
+@@ -691,8 +693,10 @@ public record SerializableChunkData(
+     }
+ 
+     private static void saveTicks(final CompoundTag levelData, final ChunkAccess.PackedTicks ticksForSerialization) {
+-        levelData.store("block_ticks", BLOCK_TICKS_CODEC, ticksForSerialization.blocks());
+-        levelData.store("fluid_ticks", FLUID_TICKS_CODEC, ticksForSerialization.fluids());
++        // Swift start - section NBT without codecs
++        io.papermc.paper.swift.compression.SwiftSectionNbt.storeList(levelData, "block_ticks", BLOCK_TICKS_CODEC, ticksForSerialization.blocks());
++        io.papermc.paper.swift.compression.SwiftSectionNbt.storeList(levelData, "fluid_ticks", FLUID_TICKS_CODEC, ticksForSerialization.fluids());
++        // Swift end - section NBT without codecs
+     }
+ 
+     public static ChunkStatus getChunkStatusFromTag(final @Nullable CompoundTag tag) {
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index 5dc9ae11e5075d2059c28438f9afa39598f92219..80b7fca5db0b6564ad6dfbaee71052aaf66f65cc 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -171,6 +171,42 @@ public interface Aquifer {
+         private final int[] swift$anchorLocZ = new int[12];
+         private final int[] swift$keys = new int[12]; // Swift - branch-free nearest four (lab/masked-branches)
+         private int swift$m2; // Swift - lazy nearest four (lab)
++        // Swift start - aquifer column runs (swift.aquiferColumnRun)
++        /** similarity(d1, d2) is below {@link #FLOWING_UPDATE_SIMULARITY} from this difference on: only the nearest status counts. */
++        private static final int SWIFT_ALONE_DISTANCE = Mth.square(12) - Mth.square(10) + 1;
++        private final boolean swift$columnRuns = SwiftAquifer.COLUMN_RUN && !SwiftVerify.ENABLED;
++        private int swift$runX;
++        private int swift$runZ;
++        private int swift$runMinY = Integer.MAX_VALUE;
++        private int swift$runMaxY = Integer.MIN_VALUE;
++        private Aquifer.@Nullable FluidStatus swift$runStatus;
++
++        /**
++         * Records the blocks from {@code blockY} down for which {@code slot} stays nearest by {@link #SWIFT_ALONE_DISTANCE}.
++         * One block down changes {@code d(other) - d(slot)} by {@code -2 * (y(slot) - y(other))}, so only lower locations
++         * catch up. The run ends with the grid anchor, whose 12 locations the distances are for.
++         */
++        private void swift$startRun(final int blockX, final int blockY, final int blockZ, final int yAnchor, final int slot, final int distanceSqr) {
++            int length = blockY - (yAnchor * 12 - 1);
++            final int slotY = this.swift$anchorLocY[slot];
++            for (int other = 0; other < 12; other++) {
++                final int lower = slotY - this.swift$anchorLocY[other];
++                if (lower > 0) {
++                    final int spare = (this.swift$keys[other] >> 4) - distanceSqr - SWIFT_ALONE_DISTANCE;
++                    if (spare < 2 * lower * length) {
++                        length = spare / (2 * lower);
++                    }
++                }
++            }
++            if (length > 0) {
++                this.swift$runX = blockX;
++                this.swift$runZ = blockZ;
++                this.swift$runMinY = blockY - length;
++                this.swift$runMaxY = blockY;
++                this.swift$runStatus = this.getAquiferStatus(this.swift$anchorIndex[slot]);
++            }
++        }
++        // Swift end - aquifer column runs
+         // Swift end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+         private final int skipSamplingAboveY;
+         private final int minGridX;
+@@ -277,6 +313,13 @@ public interface Aquifer {
+                 return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : Blocks.LAVA.defaultBlockState();
+             }
+ 
++            // Swift start - aquifer column runs: what the similarity12 < FLOWING_UPDATE_SIMULARITY branch below answers
++            if (blockY <= this.swift$runMaxY && blockY >= this.swift$runMinY && blockX == this.swift$runX && blockZ == this.swift$runZ) {
++                this.shouldScheduleFluidUpdate = false;
++                return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : this.swift$runStatus.at(blockY);
++            }
++            // Swift end - aquifer column runs
++
+             int xAnchor = gridX(blockX + -5);
+             int yAnchor = gridY(blockY + 1);
+             int zAnchor = gridZ(blockZ + -5);
+@@ -358,6 +401,11 @@ public interface Aquifer {
+                     closestIndex2 = this.swift$anchorIndex[15 - (m2 & 15)];
+                     this.swift$m2 = m2;
+                     swift$lazy34 = true;
++                    // Swift start - aquifer column runs
++                    if (this.swift$columnRuns && distanceSqr2 - distanceSqr1 >= SWIFT_ALONE_DISTANCE) {
++                        this.swift$startRun(blockX, blockY, blockZ, yAnchor, 15 - (m1 & 15), distanceSqr1);
++                    }
++                    // Swift end - aquifer column runs
+                 } else
+                 // Swift end - lazy nearest four
+                 if (SwiftAquifer.TOP4_KEYS) {
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+index 9e4e4381b8083787e2effa757e7bad1c4e13bce5..575c5431fd1e2332664c9ec24562d2b29ce5e598 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+@@ -51,6 +51,9 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+         return CODEC;
+     }
+ 
++    /** {@code swift.interpolateColumns} - a cell's four columns of a row are stepped side by side. Same float operations per column. */
++    public static volatile boolean SWIFT_INTERPOLATE_COLUMNS = Boolean.parseBoolean(System.getProperty("swift.interpolateColumns", "true")); // Swift - not final: parity tests flip it
++
+     private record Sampler(DensitySampler input, int cellSizeXz, int cellSizeY, float cellSizeXzInv, float cellSizeYInv) implements DensitySampler {
+         // Swift - lazy section density
+         @Override
+@@ -189,6 +192,43 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+                 float v10_ = Mth.lerp(alphaZ, v100, v101);
+                 float v11_ = Mth.lerp(alphaZ, v110, v111);
+ 
++                // Swift start - interpolate four columns side by side: each keeps its own running sum, as below
++                if (x0 == 0 && x1 == 3 && SWIFT_INTERPOLATE_COLUMNS) {
++                    final float alpha1 = 1 * this.cellSizeXzInv;
++                    final float alpha2 = 2 * this.cellSizeXzInv;
++                    final float alpha3 = 3 * this.cellSizeXzInv;
++                    final float low0 = Mth.lerp(0 * this.cellSizeXzInv, v00_, v10_);
++                    final float low1 = Mth.lerp(alpha1, v00_, v10_);
++                    final float low2 = Mth.lerp(alpha2, v00_, v10_);
++                    final float low3 = Mth.lerp(alpha3, v00_, v10_);
++                    final float step0 = (Mth.lerp(0 * this.cellSizeXzInv, v01_, v11_) - low0) * this.cellSizeYInv;
++                    final float step1 = (Mth.lerp(alpha1, v01_, v11_) - low1) * this.cellSizeYInv;
++                    final float step2 = (Mth.lerp(alpha2, v01_, v11_) - low2) * this.cellSizeYInv;
++                    final float step3 = (Mth.lerp(alpha3, v01_, v11_) - low3) * this.cellSizeYInv;
++                    float value0 = low0 + step0 * y0;
++                    float value1 = low1 + step1 * y0;
++                    float value2 = low2 + step2 * y0;
++                    float value3 = low3 + step3 * y0;
++                    final float[] values = outputBuffer.values;
++                    final int stride = outputVolume.sizeY();
++                    int index0 = outputVolume.indexUnchecked(cellOutputX, cellOutputY + y0, outputZ);
++                    int index1 = index0 + stride;
++                    int index2 = index1 + stride;
++                    int index3 = index2 + stride;
++                    for (int y = y0; y <= y1; y++) {
++                        values[index0++] = value0;
++                        values[index1++] = value1;
++                        values[index2++] = value2;
++                        values[index3++] = value3;
++                        value0 += step0;
++                        value1 += step1;
++                        value2 += step2;
++                        value3 += step3;
++                    }
++                    continue;
++                }
++                // Swift end - interpolate four columns side by side
++
+                 for (int x = x0; x <= x1; x++) {
+                     int outputX = cellOutputX + x;
+                     float alphaX = x * this.cellSizeXzInv;
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241cc3935bd 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -2,6 +2,8 @@ package net.minecraft.world.level.levelgen.feature;
+ 
+ import com.mojang.serialization.MapCodec;
+ import io.papermc.paper.swift.SwiftVerify; // Swift - shadow verification
++import io.papermc.paper.swift.feature.SwiftFeatures; // Swift - decoration switches
++import io.papermc.paper.swift.feature.SwiftOreBits; // Swift - reused tested bits
+ import io.papermc.paper.swift.worldgen.SwiftOreHeight; // Swift - build height hoist switch (patch 0260)
+ import java.util.BitSet;
+ import java.util.List;
+@@ -22,8 +24,184 @@ public class OreFeature extends AbstractOreFeature {
+ 
+     public OreFeature(final List<BlockReplacement> targetStates, final int size, final float discardChanceOnAirExposure) {
+         super(targetStates, size, discardChanceOnAirExposure);
++        // Swift start - fast ore placement
++        this.swift$targets = targetStates.toArray(new BlockReplacement[0]);
++        this.swift$stateOnlyTargets = this.getClass() == OreFeature.class && swift$stateOnly(this.swift$targets);
++        // Swift end - fast ore placement
+     }
+ 
++    // Swift start - fast ore placement (swift.oreFastPlace)
++    private final BlockReplacement[] swift$targets;
++    /** Every target test is a function of the block state alone: no position, no random draw. */
++    private final boolean swift$stateOnlyTargets;
++
++    private static boolean swift$stateOnly(final BlockReplacement[] targets) {
++        if (targets.length > Long.SIZE) {
++            return false;
++        }
++        for (final BlockReplacement target : targets) {
++            final Class<?> type = target.target().getClass();
++            if (type != net.minecraft.world.level.levelgen.structure.templatesystem.TagMatchTest.class
++                && type != net.minecraft.world.level.levelgen.structure.templatesystem.BlockMatchTest.class
++                && type != net.minecraft.world.level.levelgen.structure.templatesystem.BlockStateMatchTest.class
++                && type != net.minecraft.world.level.levelgen.structure.templatesystem.AlwaysTrueTest.class) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    /**
++     * Places the blocks of the vein's spheres: the same blocks in the same order, with the same random draws, as the
++     * loop at the end of {@link #doPlace}.
++     * <ul>
++     * <li>The squared distance along a row falls and then rises, also after rounding, so a row ends at the first block
++     * outside the sphere after one inside it.</li>
++     * <li>Whether a block may be written, and its section, only change within a row where z enters another chunk.</li>
++     * <li>The target tests only read the block state, so their answer for the last hit and the last miss is kept.</li>
++     * </ul>
++     */
++    private boolean swift$placeSpheres(
++        final WorldGenLevel level, final RandomSource random, final double[] data,
++        final int xStart, final int yStart, final int zStart, final int sizeXZ, final int sizeY
++    ) {
++        final BlockReplacement[] targets = this.swift$targets;
++        final float discard = this.discardChanceOnAirExposure;
++        final int minY = level.getMinY();
++        final int maxY = level.getMaxY();
++        final int strideZ = sizeXZ * sizeY;
++        final BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
++        final SwiftOreBits bits = SwiftOreBits.acquire();
++        double[] ysq = new double[32];
++        double[] zsq = new double[32];
++        BlockState miss = null;
++        BlockState hit = null;
++        long hitTargets = 0L;
++        boolean placed = false;
++
++        try (BulkSectionAccess sections = new BulkSectionAccess(level)) {
++            final java.util.function.Function<BlockPos, BlockState> getter = sections::getBlockState;
++            for (int i = 0; i < this.size; i++) {
++                final double r = data[i * 4 + 3];
++                if (r < 0.0) {
++                    continue;
++                }
++                final double xx = data[i * 4 + 0];
++                final double yy = data[i * 4 + 1];
++                final double zz = data[i * 4 + 2];
++                final int xMin = Math.max(Mth.floor(xx - r), xStart);
++                final int yMin = Math.max(Mth.floor(yy - r), yStart);
++                final int zMin = Math.max(Mth.floor(zz - r), zStart);
++                final int xMax = Math.max(Mth.floor(xx + r), xMin);
++                final int yMax = Math.max(Mth.floor(yy + r), yMin);
++                final int zMax = Math.max(Mth.floor(zz + r), zMin);
++                if (ysq.length <= yMax - yMin) {
++                    ysq = new double[yMax - yMin + 1];
++                }
++                if (zsq.length <= zMax - zMin) {
++                    zsq = new double[zMax - zMin + 1];
++                }
++                for (int y = yMin; y <= yMax; y++) {
++                    final double yd = (y + 0.5 - yy) / r;
++                    ysq[y - yMin] = yd * yd;
++                }
++                for (int z = zMin; z <= zMax; z++) {
++                    final double zd = (z + 0.5 - zz) / r;
++                    zsq[z - zMin] = zd * zd;
++                }
++                final long[] tested = bits.ensure(xMax - xStart + (yMax - yStart) * sizeXZ + (zMax - zStart) * strideZ);
++
++                for (int x = xMin; x <= xMax; x++) {
++                    final double xd = (x + 0.5 - xx) / r;
++                    final double xsq = xd * xd;
++                    if (!(xsq < 1.0)) {
++                        continue;
++                    }
++                    for (int y = Math.max(yMin, minY), yEnd = Math.min(yMax, maxY); y <= yEnd; y++) {
++                        final double xysq = xsq + ysq[y - yMin];
++                        if (!(xysq < 1.0)) {
++                            continue;
++                        }
++                        final int rowIndex = x - xStart + (y - yStart) * sizeXZ;
++                        boolean inside = false;
++                        boolean sectionKnown = false;
++                        int sectionZ = 0;
++                        LevelChunkSection section = null;
++                        for (int z = zMin; z <= zMax; z++) {
++                            if (!(xysq + zsq[z - zMin] < 1.0)) {
++                                if (inside) {
++                                    break;
++                                }
++                                continue;
++                            }
++                            inside = true;
++                            final int index = rowIndex + (z - zStart) * strideZ;
++                            final long bit = 1L << index;
++                            if ((tested[index >>> 6] & bit) != 0L) {
++                                continue;
++                            }
++                            tested[index >>> 6] |= bit;
++                            if (!sectionKnown || sectionZ != z >> 4) {
++                                sectionKnown = true;
++                                sectionZ = z >> 4;
++                                orePos.set(x, y, z);
++                                section = level.ensureCanWrite(orePos) ? sections.getSection(orePos) : null;
++                            }
++                            if (section == null) {
++                                continue;
++                            }
++                            final BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
++                            if (state == miss) {
++                                continue;
++                            }
++                            if (state != hit) {
++                                orePos.set(x, y, z);
++                                long matching = 0L;
++                                for (int t = 0; t < targets.length; t++) {
++                                    if (targets[t].target().test(state, orePos, random)) {
++                                        matching |= 1L << t;
++                                    }
++                                }
++                                if (matching == 0L) {
++                                    miss = state;
++                                    continue;
++                                }
++                                hit = state;
++                                hitTargets = matching;
++                            }
++                            for (long left = hitTargets; left != 0L; left &= left - 1L) {
++                                if (discard <= 0.0F || !(discard >= 1.0F) && random.nextFloat() >= discard
++                                    || !swift$adjacentToAir(section, getter, orePos, x, y, z)) {
++                                    section.setBlockState(x & 15, y & 15, z & 15, targets[Long.numberOfTrailingZeros(left)].state(), false);
++                                    placed = true;
++                                    break;
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        return placed;
++    }
++
++    private static boolean swift$adjacentToAir(
++        final LevelChunkSection section, final java.util.function.Function<BlockPos, BlockState> getter,
++        final BlockPos.MutableBlockPos orePos, final int x, final int y, final int z
++    ) {
++        final int lx = x & 15;
++        final int ly = y & 15;
++        final int lz = z & 15;
++        if (lx > 0 && lx < 15 && ly > 0 && ly < 15 && lz > 0 && lz < 15) {
++            return section.getBlockState(lx, ly - 1, lz).isAir() || section.getBlockState(lx, ly + 1, lz).isAir()
++                || section.getBlockState(lx, ly, lz - 1).isAir() || section.getBlockState(lx, ly, lz + 1).isAir()
++                || section.getBlockState(lx - 1, ly, lz).isAir() || section.getBlockState(lx + 1, ly, lz).isAir();
++        }
++        return isAdjacentToAir(getter, orePos.set(x, y, z));
++    }
++    // Swift end - fast ore placement
++
+     public OreFeature(final List<BlockReplacement> targetStates, final int size) {
+         this(targetStates, size, 0.0F);
+     }
+@@ -55,6 +233,14 @@ public class OreFeature extends AbstractOreFeature {
+         int sizeXZ = 2 * (Mth.ceil(spreadXY) + maxRadius);
+         int sizeY = 2 * (2 + maxRadius);
+ 
++        // Swift start - fast ore placement: test the columns chunk by chunk
++        if (SwiftFeatures.ORE_FAST_PLACE && level instanceof net.minecraft.server.level.WorldGenRegion region) {
++            final int reached = region.swift$anyColumnReaches(Heightmap.Types.OCEAN_FLOOR_WG, xStart, zStart, xStart + sizeXZ, zStart + sizeXZ, yStart);
++            if (reached >= 0) {
++                return reached == 1 && this.doPlace(level, random, x0, x1, z0, z1, y0, y1, xStart, yStart, zStart, sizeXZ, sizeY);
++            }
++        }
++        // Swift end - fast ore placement
+         for (int xprobe = xStart; xprobe <= xStart + sizeXZ; xprobe++) {
+             for (int zprobe = zStart; zprobe <= zStart + sizeXZ; zprobe++) {
+                 if (yStart <= level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, xprobe, zprobe)) {
+@@ -82,7 +268,11 @@ public class OreFeature extends AbstractOreFeature {
+         final int sizeY
+     ) {
+         int placed = 0;
+-        BitSet tested = org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
++        // Swift start - fast ore placement: the levels whose write check only depends on the chunk and y
++        final boolean swiftFast = SwiftFeatures.ORE_FAST_PLACE && this.swift$stateOnlyTargets
++            && (level instanceof net.minecraft.server.level.WorldGenRegion || level instanceof net.minecraft.server.level.ServerLevel);
++        // Swift end - fast ore placement
++        BitSet tested = swiftFast ? null : org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
+         BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
+         double[] data = new double[this.size * 4];
+         // Swift start - read the build height once per vein (patch 0260)
+@@ -139,6 +329,11 @@ public class OreFeature extends AbstractOreFeature {
+             }
+         }
+ 
++        // Swift start - fast ore placement
++        if (swiftFast) {
++            return this.swift$placeSpheres(level, random, data, xStart, yStart, zStart, sizeXZ, sizeY);
++        }
++        // Swift end - fast ore placement
+         double[] swiftYsqBuffer = new double[16]; // Swift - sphere tables, grown on demand
+         double[] swiftZsqBuffer = new double[16]; // Swift - sphere tables
+         try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b66ced08b 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -128,6 +128,21 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         this.stoneDepthAbove = stoneDepthAbove;
+     }
+ 
++    // Swift start - deep surface layers
++    /**
++     * Moves the context to a block whose remaining rules read the position alone. Column values (surface depth,
++     * gradients) and stone and water depths keep those of the last {@link #updateXZ} and {@link #updateY}.
++     */
++    public void swift$moveTo(final int blockX, final int blockY, final int blockZ) {
++        this.lastUpdateXZ++;
++        this.lastUpdateY++;
++        this.biome = null;
++        this.blockX = blockX;
++        this.blockY = blockY;
++        this.blockZ = blockZ;
++    }
++    // Swift end - deep surface layers
++
+     public double getSurfaceSecondary() {
+         if (this.lastSurfaceDepth2Update != this.lastUpdateXZ) {
+             this.lastSurfaceDepth2Update = this.lastUpdateXZ;
+@@ -266,6 +281,34 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     }
+     private static final java.util.concurrent.atomic.AtomicBoolean SWIFT_ORE_VEIN_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
+ 
++    // Swift start - lazy ore richness
++    /** {@code swift.oreVeinLazyRichness} - a vein's richness volume is sampled on the first block that reads it. */
++    public static volatile boolean SWIFT_ORE_VEIN_LAZY_RICHNESS = Boolean.parseBoolean(System.getProperty("swift.oreVeinLazyRichness", "true")); // not final: tests flip it
++
++    /**
++     * {@link #swift$getDensitiesInSections}, sampled when a block first asks. The rule reads richness only where a vein's
++     * density is positive, which most chunks have nowhere. The volume and the samplers are fixed for the lifetime of
++     * this context, so the time of sampling does not change a value.
++     */
++    public MaterialRules.DensityGetter swift$getDensitiesInSectionsLazily(final DensityFunction function, final boolean[] skip) {
++        if (!SWIFT_ORE_VEIN_LAZY_RICHNESS) {
++            return this.swift$getDensitiesInSections(function, skip);
++        }
++        return new MaterialRules.DensityGetter() {
++            private MaterialRules.@Nullable DensityGetter sampled;
++
++            @Override
++            public float get() {
++                MaterialRules.DensityGetter getter = this.sampled;
++                if (getter == null) {
++                    this.sampled = getter = MaterialRuleContext.this.swift$getDensitiesInSections(function, skip);
++                }
++                return getter.get();
++            }
++        };
++    }
++    // Swift end - lazy ore richness
++
+     /** The prefill getter, sampled only over the sections not marked in {@code skip} (16-aligned sub-volumes). */
+     public MaterialRules.DensityGetter swift$getDensitiesInSections(final DensityFunction function, final boolean[] skip) {
+         final DensitySampler.Bound sampler = this.densitySamplers.get(function);
+@@ -362,6 +405,38 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+             return y < this.lastLo || y > this.lastHi;
+         }
+ 
++        // Swift start - deep surface layers: the block y range outside which swift$nonPositive() holds in live sections
++        public int swift$columnMinY(final int blockX, final int blockZ) {
++            final int column = this.column(blockX, blockZ);
++            if (column < 0) {
++                return Integer.MIN_VALUE;
++            }
++            return this.lo[column] == Integer.MAX_VALUE ? Integer.MAX_VALUE : this.lo[column] + this.volume.minBlockY();
++        }
++
++        public int swift$columnMaxY(final int blockX, final int blockZ) {
++            final int column = this.column(blockX, blockZ);
++            if (column < 0) {
++                return Integer.MAX_VALUE;
++            }
++            return this.hi[column] < 0 ? Integer.MIN_VALUE : this.hi[column] + this.volume.minBlockY();
++        }
++
++        /** The column's index, scanned, or -1 outside the volume. */
++        private int column(final int blockX, final int blockZ) {
++            final int x = blockX - this.volume.minBlockX();
++            final int z = blockZ - this.volume.minBlockZ();
++            if (x < 0 || z < 0 || x >= this.volume.sizeX() || z >= this.volume.sizeZ()) {
++                return -1;
++            }
++            final int column = x + z * this.volume.sizeX();
++            if (this.lo[column] == Integer.MIN_VALUE) {
++                this.scan(column);
++            }
++            return column;
++        }
++        // Swift end - deep surface layers
++
+         private void scan(final int column) {
+             final float[] values = this.buffer.values;
+             final int sizeY = this.volume.sizeY();
+diff --git a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
+index 0ed8d7fbab99b6a2936f3857946b79b116f5610b..2ecfb1f0d934456a900850e9e9a0c71814ac2fa0 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
+@@ -15,6 +15,18 @@ public enum AbovePreliminarySurfaceCondition implements MaterialCondition {
+ 
+     @Override
+     public ConditionEvaluator compile(final MaterialRuleContext context) {
+-        return () -> context.blockY() >= context.getMinSurfaceLevel();
++        // Swift start - deep surface layers
++        return new ConditionEvaluator() {
++            @Override
++            public boolean test() {
++                return context.blockY() >= context.getMinSurfaceLevel();
++            }
++
++            @Override
++            public byte swift$deepResult(final int blockY) {
++                return SWIFT_FALSE;
++            }
++        };
++        // Swift end - deep surface layers
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+index 8da4604be7c0715fee6eaeb5e39a12393c70890c..0a46529bb4418fe4cf6ca931491f66c3d4f67191 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
+@@ -25,11 +25,11 @@ public record BiomeCondition(HolderSet<Biome> biomes) implements MaterialConditi
+         Set<Holder<Biome>> possibleBiomes = ruleContext.possibleBiomes();
+         if (possibleBiomes != null) {
+             if (this.canNeverMatch(possibleBiomes)) {
+-                return () -> false;
++                return ConditionEvaluator.swift$constant(false); // Swift - deep surface layers
+             }
+ 
+             if (this.willAlwaysMatch(possibleBiomes)) {
+-                return () -> true;
++                return ConditionEvaluator.swift$constant(true); // Swift - deep surface layers
+             }
+         }
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+index 72c4099d9f941920cf41a4f01db641aab6a59359..bbf78e34f3eb04451d1334c308963f766e307430 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
+@@ -14,4 +14,34 @@ public interface ConditionEvaluator {
+         return this.test();
+     }
+     // Swift end
++
++    // Swift start - deep surface layers (swift.surfaceDeepLayers)
++    byte SWIFT_FALSE = 0;
++    byte SWIFT_TRUE = 1;
++    /** Depends on the block position alone, and testing it has no effect another test can see. */
++    byte SWIFT_POSITIONAL = 2;
++    byte SWIFT_UNKNOWN = -1;
++
++    /**
++     * What {@link #test()} answers for the blocks of layer {@code blockY} in every column whose
++     * {@code getMinSurfaceLevel()} is above {@code blockY}.
++     */
++    default byte swift$deepResult(final int blockY) {
++        return SWIFT_UNKNOWN;
++    }
++
++    static ConditionEvaluator swift$constant(final boolean value) {
++        return new ConditionEvaluator() {
++            @Override
++            public boolean test() {
++                return value;
++            }
++
++            @Override
++            public byte swift$deepResult(final int blockY) {
++                return value ? SWIFT_TRUE : SWIFT_FALSE;
++            }
++        };
++    }
++    // Swift end - deep surface layers
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..9792df50503000dd11ca2b849263a515c86d6879 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
+@@ -17,6 +17,19 @@ public record NotCondition(MaterialCondition target) implements MaterialConditio
+     @Override
+     public ConditionEvaluator compile(final MaterialRuleContext context) {
+         ConditionEvaluator target = this.target.compile(context);
+-        return () -> !target.test();
++        // Swift start - deep surface layers
++        return new ConditionEvaluator() {
++            @Override
++            public boolean test() {
++                return !target.test();
++            }
++
++            @Override
++            public byte swift$deepResult(final int blockY) {
++                final byte result = target.swift$deepResult(blockY);
++                return result == SWIFT_FALSE ? SWIFT_TRUE : result == SWIFT_TRUE ? SWIFT_FALSE : result;
++            }
++        };
++        // Swift end - deep surface layers
+     }
+ }
+diff --git a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+index bc5c7b08a97d747e5b2f0f06ba3a5aa1adc2f510..5afc1f4cb2f75dfed65da496259807b39adb50a6 100644
+--- a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
++++ b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
+@@ -30,6 +30,13 @@ public record VerticalGradientCondition(Identifier randomName, VerticalAnchor tr
+         final int falseAtAndAbove = ruleContext.resolveAnchorY(this.falseAtAndAbove);
+         final PositionalRandomFactory randomFactory = ruleContext.getOrCreateRandomFactory(this.randomName);
+         return new MaterialRuleContext.LazyYCondition(ruleContext) {
++            // Swift start - deep surface layers
++            @Override
++            public byte swift$deepResult(final int blockY) {
++                return blockY <= trueAtAndBelow ? SWIFT_TRUE : blockY >= falseAtAndAbove ? SWIFT_FALSE : SWIFT_POSITIONAL;
++            }
++            // Swift end - deep surface layers
++
+             @Override
+             protected boolean compute() {
+                 int blockY = this.context.blockY();
+diff --git a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+index de92d5b408779c18d9b27eeff07f6effd272c4d2..5aad6d4676ed873ac703fc4998985ffbd4270109 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+@@ -56,14 +56,20 @@ public record OreVeinRule(
+         final boolean[] swift$dead = MaterialRuleContext.SWIFT_ORE_VEIN_SECTIONS ? context.swift$nonPositiveSections(this.density) : null;
+         final int swift$minY = context.swift$volumeMinY();
+         MaterialRules.DensityGetter densitySampler = swift$dead != null ? context.swift$getDensitiesInSections(this.density, swift$dead) : context.getDensitiesInChunk(this.density, true);
+-        MaterialRules.DensityGetter richnessSampler = swift$dead != null ? context.swift$getDensitiesInSections(this.richness, swift$dead) : context.getDensitiesInChunk(this.richness, true);
++        MaterialRules.DensityGetter richnessSampler = swift$dead != null ? context.swift$getDensitiesInSectionsLazily(this.richness, swift$dead) : context.getDensitiesInChunk(this.richness, true);
+         // Swift end - ore vein sections
+         final MaterialRuleContext.SwiftSectionDensity swift$columns = MaterialRuleContext.SWIFT_ORE_VEIN_COLUMNS
+             && densitySampler instanceof MaterialRuleContext.SwiftSectionDensity sectionDensity ? sectionDensity : null; // Swift - ore vein columns
+         MaterialRules.DensityGetter fillerGapSampler = context.getDensitiesInChunk(this.fillerGap, false);
+         PositionalRandomFactory randomFactory = context.getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore"));
+         BlockState fillerBlock = SharedConstants.DEBUG_ORE_VEINS ? Blocks.OAK_BUTTON.defaultBlockState() : this.fillerBlock;
+-        return (blockX, blockY, blockZ) -> {
++        // Swift start - deep surface layers
++        final boolean swift$deepStates = defaultState == null
++            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(this.oreBlock)
++            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(this.rawOreBlock)
++            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(fillerBlock);
++        final RuleEvaluator swift$evaluator = (blockX, blockY, blockZ) -> {
++        // Swift end - deep surface layers
+             if (swift$dead != null) { // Swift - ore vein sections
+                 final int section = (blockY - swift$minY) >> 4;
+                 if (section >= 0 && section < swift$dead.length && swift$dead[section]) {
+@@ -91,6 +97,36 @@ public record OreVeinRule(
+                 }
+             }
+         };
++        // Swift start - deep surface layers
++        if (!swift$deepStates || swift$dead == null) {
++            return swift$evaluator;
++        }
++        return new RuleEvaluator() {
++            @Override
++            public BlockState tryApply(final int blockX, final int blockY, final int blockZ) {
++                return swift$evaluator.tryApply(blockX, blockY, blockZ);
++            }
++
++            @Override
++            public byte swift$deepResult(final int blockY) {
++                final int section = (blockY - swift$minY) >> 4;
++                if (section < 0 || section >= swift$dead.length) {
++                    return SWIFT_UNKNOWN;
++                }
++                return swift$dead[section] ? SWIFT_NULL : SWIFT_POSITIONAL;
++            }
++
++            @Override
++            public int swift$columnMinY(final int blockX, final int blockZ) {
++                return swift$columns == null ? Integer.MIN_VALUE : swift$columns.swift$columnMinY(blockX, blockZ);
++            }
++
++            @Override
++            public int swift$columnMaxY(final int blockX, final int blockZ) {
++                return swift$columns == null ? Integer.MAX_VALUE : swift$columns.swift$columnMaxY(blockX, blockZ);
++            }
++        };
++        // Swift end - deep surface layers
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+index 26ef504c95d06457891badee90d0387d74c1d0cc..42e23cc04a8487d7e0bafe362afeb1cdf69424a4 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
++++ b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
+@@ -6,4 +6,26 @@ import org.jspecify.annotations.Nullable;
+ @FunctionalInterface
+ public interface RuleEvaluator {
+     @Nullable BlockState tryApply(int blockX, int blockY, int blockZ);
++
++    // Swift start - deep surface layers (swift.surfaceDeepLayers)
++    byte SWIFT_NULL = 0;
++    /** Depends on the block position alone, has no visible effect, and only yields states {@code SwiftFastSurface#deepState} accepts. */
++    byte SWIFT_POSITIONAL = 2;
++    byte SWIFT_UNKNOWN = -1;
++
++    /** What {@link #tryApply} answers for the blocks of layer {@code blockY} below the preliminary surface. */
++    default byte swift$deepResult(final int blockY) {
++        return SWIFT_UNKNOWN;
++    }
++
++    /** The lowest block y of a column at which a {@link #SWIFT_POSITIONAL} layer can answer something other than null. */
++    default int swift$columnMinY(final int blockX, final int blockZ) {
++        return Integer.MIN_VALUE;
++    }
++
++    /** The highest block y of a column at which a {@link #SWIFT_POSITIONAL} layer can answer something other than null. */
++    default int swift$columnMaxY(final int blockX, final int blockZ) {
++        return Integer.MAX_VALUE;
++    }
++    // Swift end - deep surface layers
+ }
+diff --git a/net/minecraft/world/level/levelgen/placement/BiomeFilter.java b/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
+index 1345397185b96b42a90a73d07461faefc869733a..85befb30534832664f2c2c75e3ff35a30d52f8cb 100644
+--- a/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
++++ b/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
+@@ -21,6 +21,19 @@ public class BiomeFilter implements PlacementFilter {
+     public boolean shouldPlace(final PlacementContext context, final RandomSource random, final BlockPos origin) {
+         PlacedFeature feature = context.topFeature()
+             .orElseThrow(() -> new IllegalStateException("Tried to biome check an unregistered feature, or a feature that should not restrict the biome"));
++        // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
++        if (context.swift$biomeSurelyHas(feature, origin)) {
++            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                io.papermc.paper.swift.SwiftVerify.checked();
++                final Holder<Biome> actual = context.getLevel().getBiome(origin);
++                if (!context.generator().getBiomeGenerationSettings(actual).hasFeature(feature)) {
++                    io.papermc.paper.swift.SwiftVerify.mismatch("biomeFilterSkip", feature + " is not in " + actual + " at " + origin);
++                    return false;
++                }
++            }
++            return true;
++        }
++        // Swift end - biome filter without a biome lookup
+         Holder<Biome> biome = context.getLevel().getBiome(origin);
+         return context.generator().getBiomeGenerationSettings(biome).hasFeature(feature);
+     }
+diff --git a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+index fcb9c9b04dc73bde3f8f006f6e0046285e7bb150..4b14b82c33de2a043620ee22c607c02403382d98 100644
+--- a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
++++ b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
+@@ -26,6 +26,22 @@ public class FeaturePlacer {
+         this.generator = generator;
+     }
+ 
++    // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
++    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] swift$nearbyBiomes;
++    private int swift$originX;
++    private int swift$originZ;
++
++    /** See {@link PlacementContext#swift$setNearbyBiomes}. */
++    public void swift$setNearbyBiomes(
++        final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] biomes,
++        final int originX, final int originZ
++    ) {
++        this.swift$nearbyBiomes = biomes;
++        this.swift$originX = originX;
++        this.swift$originZ = originZ;
++    }
++    // Swift end - biome filter without a biome lookup
++
+     public boolean place(final PlacedFeature placedFeature, final RandomSource random, final BlockPos origin) {
+         return this.place(placedFeature, random, origin, false);
+     }
+@@ -37,6 +53,7 @@ public class FeaturePlacer {
+     private boolean place(final PlacedFeature placedFeature, final RandomSource random, final BlockPos origin, final boolean biomeCheck) {
+         Optional<PlacedFeature> topFeature = biomeCheck ? Optional.of(placedFeature) : Optional.empty();
+         PlacementContext context = new PlacementContext(this.level, this.generator, topFeature);
++        context.swift$setNearbyBiomes(this.swift$nearbyBiomes, this.swift$originX, this.swift$originZ); // Swift - biome filter without a biome lookup
+         Feature feature = placedFeature.feature().value();
+         List<PlacementModifier> placement = placedFeature.placement();
+         if (placement.isEmpty()) {
+diff --git a/net/minecraft/world/level/levelgen/placement/PlacementContext.java b/net/minecraft/world/level/levelgen/placement/PlacementContext.java
+index 21a65ff27a4b1ec5b66b855782c8707f7929d482..a5f5ceb170bd1d2649aa335fbc81d6e2278b61cd 100644
+--- a/net/minecraft/world/level/levelgen/placement/PlacementContext.java
++++ b/net/minecraft/world/level/levelgen/placement/PlacementContext.java
+@@ -20,6 +20,53 @@ public class PlacementContext extends WorldGenerationContext {
+         this.topFeature = topFeature;
+     }
+ 
++    // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
++    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] swift$nearbyBiomes;
++    private int swift$originX;
++    private int swift$originZ;
++    private boolean swift$everyBiomeChecked;
++    private boolean swift$everyBiomeHasFeature;
++
++    /**
++     * @param biomes every biome of the 3x3 chunks around the decorated chunk (more is allowed), or null when unknown
++     */
++    public void swift$setNearbyBiomes(
++        final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] biomes,
++        final int originX, final int originZ
++    ) {
++        this.swift$nearbyBiomes = biomes;
++        this.swift$originX = originX;
++        this.swift$originZ = originZ;
++    }
++
++    /**
++     * True when the biome at the position has the feature whatever that biome is. The zoomed biome of a block is stored
++     * at most 5 blocks away from it, so positions 11 blocks around the chunk only read the 3x3 chunks.
++     */
++    public boolean swift$biomeSurelyHas(final PlacedFeature feature, final BlockPos pos) {
++        if (this.swift$nearbyBiomes == null) {
++            return false;
++        }
++        final int x = pos.getX() - this.swift$originX;
++        final int z = pos.getZ() - this.swift$originZ;
++        if (x < -11 || x > 26 || z < -11 || z > 26) {
++            return false;
++        }
++        if (!this.swift$everyBiomeChecked) {
++            this.swift$everyBiomeChecked = true;
++            boolean all = true;
++            for (final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome : this.swift$nearbyBiomes) {
++                if (!this.generator.getBiomeGenerationSettings(biome).hasFeature(feature)) {
++                    all = false;
++                    break;
++                }
++            }
++            this.swift$everyBiomeHasFeature = all;
++        }
++        return this.swift$everyBiomeHasFeature;
++    }
++    // Swift end - biome filter without a biome lookup
++
+     public int getHeight(final Heightmap.Types type, final int x, final int z) {
+         return this.level.getHeight(type, x, z);
+     }
