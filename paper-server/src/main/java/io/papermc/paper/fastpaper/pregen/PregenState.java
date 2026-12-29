@@ -44,7 +44,8 @@ record PregenState(
             return new PregenState(
                 required(p, "world"),
                 new PregenArea(Integer.parseInt(required(p, "center-x")), Integer.parseInt(required(p, "center-z")),
-                    Integer.parseInt(required(p, "radius")), "circle".equals(required(p, "shape"))),
+                    Integer.parseInt(required(p, "radius")), "circle".equals(required(p, "shape")),
+                    Integer.parseInt(required(p, "inner-radius"))),
                 Integer.parseInt(required(p, "max-chunks-per-second")),
                 Boolean.parseBoolean(required(p, "paused")),
                 Long.parseLong(required(p, "next-region")),
@@ -71,6 +72,7 @@ record PregenState(
         p.setProperty("center-x", Integer.toString(this.area.centerX()));
         p.setProperty("center-z", Integer.toString(this.area.centerZ()));
         p.setProperty("radius", Integer.toString(this.area.radius()));
+        p.setProperty("inner-radius", Integer.toString(this.area.inner()));
         p.setProperty("shape", this.area.circle() ? "circle" : "square");
         p.setProperty("max-chunks-per-second", Integer.toString(this.limit));
         p.setProperty("paused", Boolean.toString(this.paused));

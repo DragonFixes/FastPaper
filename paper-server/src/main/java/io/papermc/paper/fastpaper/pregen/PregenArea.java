@@ -8,9 +8,12 @@ import org.jspecify.annotations.NullMarked;
  * Regions (32x32 chunks, one region file) are visited in a square spiral around the centre, each next to the one
  * before. Inside a region, chunks go row by row across the direction of travel. Only the row at the front is then
  * half generated at any moment, so few unfinished chunks are saved and read back later.
+ *
+ * @param inner blocks around the centre that are left out, in the same shape; 0 leaves nothing out. A chunk that lies
+ *     partly within this distance is left out as well.
  */
 @NullMarked
-record PregenArea(int centerX, int centerZ, int radius, boolean circle) {
+record PregenArea(int centerX, int centerZ, int radius, boolean circle, int inner) {
     static final int REGION_SHIFT = 5;
     static final int REGION_SIZE = 1 << REGION_SHIFT;
 
@@ -41,7 +44,17 @@ record PregenArea(int centerX, int centerZ, int radius, boolean circle) {
         return (int) ((this.centerX + this.halfWidth(chunkZ)) >> 4);
     }
 
+    /** The part around the centre that is left out; only valid when {@link #inner} is above 0. */
+    private PregenArea hole() {
+        return new PregenArea(this.centerX, this.centerZ, this.inner - 1, this.circle, 0);
+    }
+
     boolean contains(final int chunkX, final int chunkZ) {
+        return this.reaches(chunkX, chunkZ) && (this.inner == 0 || !this.hole().reaches(chunkX, chunkZ));
+    }
+
+    /** Whether the outer shape covers the chunk. */
+    private boolean reaches(final int chunkX, final int chunkZ) {
         return chunkZ >= this.minChunkZ() && chunkZ <= this.maxChunkZ()
             && chunkX >= this.minChunkX(chunkZ) && chunkX <= this.maxChunkX(chunkZ);
     }
@@ -51,7 +64,7 @@ record PregenArea(int centerX, int centerZ, int radius, boolean circle) {
         for (int z = this.minChunkZ(), max = this.maxChunkZ(); z <= max; ++z) {
             total += this.maxChunkX(z) - this.minChunkX(z) + 1L;
         }
-        return total;
+        return this.inner == 0 ? total : total - this.hole().totalChunks();
     }
 
     /** How many positions the spiral has; some of the outer ones can lie outside the area. */

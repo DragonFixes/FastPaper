@@ -20,8 +20,8 @@ import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code /pregen start (<world>) (<center x> <center z>) <radius> (square|circle)} and the commands that control
- * the running tasks.
+ * {@code /pregen start (<world>) (<center x> <center z>) <radius> (square|circle (<inner radius>))} and the commands
+ * that control the running tasks. Nothing closer to the center than the inner radius is generated.
  */
 @NullMarked
 public final class PregenCommand {
@@ -78,12 +78,21 @@ public final class PregenCommand {
         final RequiredArgumentBuilder<CommandSourceStack, Integer> radius, final boolean world, final boolean center
     ) {
         return radius
-            .executes(ctx -> start(ctx, world, center, false))
-            .then(Commands.literal("square").executes(ctx -> start(ctx, world, center, false)))
-            .then(Commands.literal("circle").executes(ctx -> start(ctx, world, center, true)));
+            .executes(ctx -> start(ctx, world, center, false, 0))
+            .then(shape("square", world, center, false))
+            .then(shape("circle", world, center, true));
     }
 
-    private static int start(final CommandContext<CommandSourceStack> ctx, final boolean hasWorld, final boolean hasCenter, final boolean circle) {
+    private static LiteralCommandNode<CommandSourceStack> shape(final String name, final boolean world, final boolean center, final boolean circle) {
+        return Commands.literal(name)
+            .executes(ctx -> start(ctx, world, center, circle, 0))
+            .then(Commands.argument("inner radius", IntegerArgumentType.integer(1, MAX_COORDINATE))
+                .executes(ctx -> start(ctx, world, center, circle, IntegerArgumentType.getInteger(ctx, "inner radius"))))
+            .build();
+    }
+
+    private static int start(final CommandContext<CommandSourceStack> ctx, final boolean hasWorld, final boolean hasCenter, final boolean circle,
+                             final int inner) {
         final World world = hasWorld ? ctx.getArgument("world", World.class) : ctx.getSource().getLocation().getWorld();
         final int radius = IntegerArgumentType.getInteger(ctx, "radius");
         final int centerX;
@@ -99,15 +108,19 @@ public final class PregenCommand {
         if (Math.abs((long) centerX) + radius > MAX_COORDINATE || Math.abs((long) centerZ) + radius > MAX_COORDINATE) {
             return error(ctx, "That area reaches past the edge of the world.");
         }
+        if (inner >= radius) {
+            return error(ctx, "The inner radius must be smaller than the radius.");
+        }
         final String key = world.getKey().toString();
-        final PregenArea area = new PregenArea(centerX, centerZ, radius, circle);
+        final PregenArea area = new PregenArea(centerX, centerZ, radius, circle, inner);
         final PregenTask task = new PregenTask(new PregenState(key, area, Pregen.DEFAULT_LIMIT, false, 0L, List.of(), 0L, 0L));
         if (!Pregen.add(task)) {
             return error(ctx, "There is already a task for " + task.name() + ". Use /pregen cancel " + task.name() + " first.");
         }
         task.persist();
-        reply(ctx, task, String.format(Locale.ROOT, "started, %,d chunks in a %s of radius %,d around %d, %d",
-            task.total, circle ? "circle" : "square", radius, centerX, centerZ));
+        reply(ctx, task, String.format(Locale.ROOT, "started, %,d chunks in a %s of radius %,d around %d, %d%s",
+            task.total, circle ? "circle" : "square", radius, centerX, centerZ,
+            inner == 0 ? "" : String.format(Locale.ROOT, ", leaving out the inner %,d blocks", inner)));
         return 1;
     }
 

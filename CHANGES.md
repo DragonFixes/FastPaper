@@ -57,6 +57,7 @@ Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further 
 | 0113 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
 | 0114 | Secure seed fixes; structure randoms stay vanilla while only gameplay uses the faster random generator | `misc.secure-seed.enabled` (off), `performance.faster-random-generator.enable-for-worldgen` (off) in `leaf-global.yml` |
 | 0118 | Blocks no player can see are sent as stone, so X-ray packs and freecam show nothing | `misc.visibility-anti-xray.enabled` (off) in `leaf-global.yml` |
+| 0122, chunk workers, `/pregen` | Faster terrain, ores, lighting and saving; chunk workers follow tick time; built-in pregeneration | `optimizations.*`, `pregen.*` |
 | 0121 and plugin loading | Plugins enable on several threads (**changes enable order**); libraries and jars prepared in parallel; converted classes cached | `fastpaper.plugins.*` |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
@@ -1312,6 +1313,72 @@ instead of 8.2 to 12.1 s. The gain on real servers, and that of the class cache,
 **Tests:** `gametests/plugins/plugin-loading-check` (async and serial starts must give the same results),
 `PluginEnableSchedulerTest`, `PluginPrepareTest`, `PluginClassCacheFileTest`.
 
+## 0122, chunk workers and /pregen: faster chunk generation (FastPaper)
+
+Patch 0122 and plain source in `io.papermc.paper.swift.{worldgen,feature,compression}`, `MoonriseCommon` and
+`io.papermc.paper.fastpaper.pregen`. The generated chunks are the same; the order of a section's palette entries can
+differ.
+
+| What | Switch (`-D`) |
+|---|---|
+| Below the preliminary surface, surface rules are resolved once per layer, and deepslate is written 16 blocks at a time. Not in the Nether, near possible sulfur caves, or where the fast surface walk is skipped | `swift.surfaceDeepLayers` |
+| Ore vein richness is only sampled in chunks that read it | `swift.oreVeinLazyRichness` |
+| A block well inside one aquifer cell answers for the blocks below it | `swift.aquiferColumnRun` |
+| Interpolated density steps four columns side by side | `swift.interpolateColumns` |
+| Ore blobs look up the section once per row, stop a row at the sphere's edge and test the surface height per chunk | `swift.oreFastPlace` |
+| A feature's biome filter skips the lookup when every biome in the 3x3 chunks has the feature | `swift.biomeFilterSkip` |
+| Feature indices per biome and structures per step are built once per generator | `swift.featureIndexCache` |
+| Glow lichen and sculk veins (also live sculk) loop over directions instead of building streams | `swift.multifaceLoops` |
+| Section block states and biomes are saved without their codecs; stock servers read the same data | `swift.directSectionNbt` |
+| Each thread reuses the buffer that collects a chunk before compression | `swift.deflateBufferReuse` |
+| Light checks at chunk edges skip blocks that cannot receive light | `swift.lightEdgeShortcut` |
+| Light sources of a new chunk are found by palette index | `swift.lightSourceScan` |
+| The visibility anti-xray reads a chunk once a player comes near. An unread chunk counts as opaque, so nothing hidden is shown | `swift.lazyVisibilityMasks` |
+| Scheduling a generation step looks up each neighbour's holder once instead of twice | `swift.scheduleNeighbourReuse` (`-D` only) |
+
+All but the last are also in `config/fastpaper-global.yml` under `optimizations.*`, and all are on by default.
+
+### Adaptive chunk workers
+
+The default worker count has to be safe on a busy server, so it leaves cores idle on a quiet one: with the default
+parallel ticking and pathfinding pools, a 4-core host gets one worker. That count is the floor. While chunk tasks wait
+and ticks use under 40% of their time, one worker is added every 3 seconds, up to 2 on 2-3 cores, cores - 1 on 4-8
+cores, and half the cores (7 to 16) above. When the last 20 ticks average 60% or more, the extra workers are removed and
+none are added for 30 seconds. A container's CPU limit shows up as longer ticks too. Ignored when
+`chunk-system.worker-threads` or `-D<brand>.WorkerThreadCount` is set.
+
+**Switch:** `optimizations.adaptive-chunk-workers` (`-Dswift.adaptiveChunkWorkers`, default on).
+
+### /pregen
+
+`/pregen start (<world>) (<center x> <center z>) <radius> (square|circle (<inner radius>))` generates chunks in advance.
+Radii are in blocks, and nothing closer to the center than the inner radius is generated, so
+`/pregen start minecraft:war 0 0 13000 square 11000` makes a ring. `pause`, `resume`, `cancel`, `status` and `speed`
+control it (permission `fastpaper.command.pregen`).
+
+Regions are visited in a spiral from the center. Complete chunks are recognized from their region file without loading
+them. The task slows down above `pregen.max-mspt` and pauses by itself when disk space or heap runs low. On hosts with a
+disk quota set `pregen.max-server-folder-gb`, because the server cannot see the quota. Progress is kept in
+`fastpaper-pregen/`, and a region only counts as finished once its chunks are complete on disk. Chunks that fail three
+times are logged and skipped. **Settings:** `pregen.*` in `config/fastpaper-global.yml`.
+
+### Measured
+
+Ryzen 7 7800X3D, `gametests\tools\pregen-bench.bat`, one run each of 25 to 30 s, chunks/s:
+
+| Setup | Chunky | `/pregen` |
+|---|---|---|
+| All 16 threads, adaptive workers (12 to 16 s runs) | 554 | 534 |
+| 4 threads, 1 worker, switches off | 89 | |
+| 4 threads, 1 worker | 107 | 96 |
+| 4 threads, 3 workers | 210 | 206 |
+
+`/pregen` is not faster than Chunky; both are limited by generation itself.
+
+**Tests:** all 126 GameTests, also with `-Dswift.verify=true` (235 million checks, 0 mismatches). The FEATURES step
+depends on the order neighbours are decorated in, so two runs of the same build differ too: three worlds with the
+switches off and three with them on had no chunk that differed consistently between the two groups
+(`gametests/tools/compare-worlds.py`). Unit tests: `AdaptiveChunkWorkersTest`, `PregenAreaTest`, `SwiftSectionNbtTest`.
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests

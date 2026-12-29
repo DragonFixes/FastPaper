@@ -253,6 +253,17 @@ gametests\plugins\plugin-loading-check.bat -Mode async -Repeat 10   # look for r
 gametests\plugins\plugin-loading-check.bat -Jar <jar> -DryRun       # another jar; show what would run
 ```
 
+Chunk generation speed and output (runs on this PC, on 127.0.0.1, about a minute each):
+
+```powershell
+gametests\tools\pregen-bench.bat                                   # chunks/s of the newest jar in deploy\, with /pregen
+gametests\tools\pregen-bench.bat -ChunkyJar <Chunky.jar>           # the same area with Chunky
+gametests\tools\pregen-bench.bat -Cpus 4 -WorkerThreads 1          # imitate a small host
+python gametests\tools\compare-worlds.py <region dir> <region dir> # compare two worlds of the same seed
+```
+
+Two worlds of the same build differ where neighbouring chunks were decorated in another order, so compare several runs
+of each side.
 Results go to `paper-server/build/gametest/report.xml` and `result.txt`. Run
 the whole suite (and a shadow-verify run) before calling a performance change
 done; run parallel-ticking modes several times, since races are probabilistic.
