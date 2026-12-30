@@ -1,0 +1,571 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Wed, 30 Dec 2026 16:02:04 -0500
+Subject: [PATCH] Paper: fixes backported from 26.4
+
+
+diff --git a/ca/spottedleaf/moonrise/paper/PaperHooks.java b/ca/spottedleaf/moonrise/paper/PaperHooks.java
+index 26e252d229dd1a63afa70b41299bc92fc367afdf..66dc947e281005b654ca80b7eb73e9110f90dfb6 100644
+--- a/ca/spottedleaf/moonrise/paper/PaperHooks.java
++++ b/ca/spottedleaf/moonrise/paper/PaperHooks.java
+@@ -215,7 +215,7 @@ public final class PaperHooks extends BaseChunkSystemHooks implements PlatformHo
+ 
+     @Override
+     public int configMaxAutoSavePerTick(final ServerLevel world) {
+-        return world.paperConfig().chunks.maxAutoSaveChunksPerTick;
++        return world.paperConfig().chunks.autoSaveInterval.value() > 0 ? world.paperConfig().chunks.maxAutoSaveChunksPerTick : 0;
+     }
+ 
+     @Override
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+index a32113951adc444fc17b68f44dd7f5fb72f406a1..f47ce56c0931700bd8187afc63db5bb3c28eb4bb 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
+@@ -531,12 +531,6 @@ public final class RegionizedPlayerChunkLoader {
+             }
+         };
+ 
+-        private static boolean wantChunkLoaded(final int centerX, final int centerZ, final int chunkX, final int chunkZ,
+-                                               final int sendRadius) {
+-            // expect sendRadius to be = 1 + target viewable radius
+-            return ChunkTrackingView.isWithinDistance(centerX, centerZ, sendRadius, chunkX, chunkZ, true);
+-        }
+-
+         private static int getClientViewDistance(final ServerPlayer player) {
+             final Integer vd = player.requestedViewDistance();
+             return vd == null ? -1 : Math.max(0, vd.intValue());
+@@ -559,7 +553,7 @@ public final class RegionizedPlayerChunkLoader {
+                                                final int playerSendViewDistance, final int worldSendViewDistance) {
+             return Math.min(
+                 loadViewDistance - 1,
+-                playerSendViewDistance < 0 ? (!PlatformHooks.get().configAutoConfigSendDistance() || clientViewDistance < 0 ? (worldSendViewDistance < 0 ? (loadViewDistance - 1) : worldSendViewDistance) : clientViewDistance + 1) : playerSendViewDistance
++                playerSendViewDistance < 0 ? (!PlatformHooks.get().configAutoConfigSendDistance() || clientViewDistance < 0 ? (worldSendViewDistance < 0 ? (loadViewDistance - 1) : worldSendViewDistance) : Math.max(2, clientViewDistance)) : playerSendViewDistance
+             );
+         }
+ 
+@@ -629,12 +623,14 @@ public final class RegionizedPlayerChunkLoader {
+             return configLimit;
+         }
+ 
++        private static boolean wantChunkSent(final int centerX, final int centerZ, final int chunkX, final int chunkZ,
++                                             final int sendRadius) {
++            // sendRadius is the view distance, includeNeighbors adds the extra ring as Vanilla does
++            return ChunkTrackingView.isWithinDistance(centerX, centerZ, sendRadius, chunkX, chunkZ, true);
++        }
++
+         private boolean wantChunkSent(final int chunkX, final int chunkZ) {
+-            final int dx = this.lastChunkX - chunkX;
+-            final int dz = this.lastChunkZ - chunkZ;
+-            return (Math.max(Math.abs(dx), Math.abs(dz)) <= (this.lastSendDistance + 1)) && wantChunkLoaded(
+-                this.lastChunkX, this.lastChunkZ, chunkX, chunkZ, this.lastSendDistance
+-            );
++            return wantChunkSent(this.lastChunkX, this.lastChunkZ, chunkX, chunkZ, this.lastSendDistance);
+         }
+ 
+         private boolean wantChunkTicked(final int chunkX, final int chunkZ) {
+@@ -1006,14 +1002,9 @@ public final class RegionizedPlayerChunkLoader {
+                 final int chunkZ = dz + currentChunkZ;
+                 final long chunk = CoordinateUtils.getChunkKey(chunkX, chunkZ);
+                 final int squareDistance = Math.max(Math.abs(dx), Math.abs(dz));
+-                final int manhattanDistance = Math.abs(dx) + Math.abs(dz);
+-
+-                // since chunk sending is not by radius alone, we need an extra check here to account for
+-                // everything <= sendDistance
+-                // Note: Vanilla may want to send chunks outside the send view distance, so we do need
+-                // the dist <= view check
+-                final boolean sendChunk = (squareDistance <= (sendViewDistance + 1))
+-                    && wantChunkLoaded(currentChunkX, currentChunkZ, chunkX, chunkZ, sendViewDistance);
++
++                // wantChunkSent already limits the send area to sendViewDistance + 1 (Vanilla's outer ring)
++                final boolean sendChunk = wantChunkSent(currentChunkX, currentChunkZ, chunkX, chunkZ, sendViewDistance);
+                 final boolean sentChunk = sendChunk ? this.sentChunks.contains(chunk) : this.sentChunks.remove(chunk);
+ 
+                 if (!sendChunk && sentChunk) {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index b8788c15072a2342c0590ae9c45535f02b1a7bc0..d286f3ecd5f60896f0a6065726aaa127c9e9e8ea 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -99,6 +99,11 @@ public final class NewChunkHolder {
+                 ret.setTransient(transientChunk);
+ 
+                 ((ChunkSystemServerLevel)this.world).moonrise$getEntityLookup().entitySectionLoad(this.chunkX, this.chunkZ, ret);
++
++                if (transientChunk) {
++                    // no entity data load occurs for transient chunks, so we must check unload here
++                    this.checkUnload();
++                }
+             } else {
+                 // transientChunk = false here
+                 ret = this.entityChunk;
+diff --git a/net/minecraft/core/dispenser/DispenseItemBehavior.java b/net/minecraft/core/dispenser/DispenseItemBehavior.java
+index ca046e44445c68f430ac1936b1f6312386cd5569..2cf0bf9b356caf809089f3c1d5afcadaa3fa8d02 100644
+--- a/net/minecraft/core/dispenser/DispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/DispenseItemBehavior.java
+@@ -152,7 +152,7 @@ public interface DispenseItemBehavior {
+                                         return dispensed;
+                                     }
+                                 }
+-                                slot.set(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()));
++                                if (!slot.set(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()))) continue; // Paper - only consume the item if the chest was equipped
+                                 // CraftBukkit end
+ 
+                                 if (shrink) dispensed.shrink(1); // Paper - actually handle here
+diff --git a/net/minecraft/core/dispenser/SulfurCubeBlockDispenseItemBehavior.java b/net/minecraft/core/dispenser/SulfurCubeBlockDispenseItemBehavior.java
+index 6237daf765cfeb3ff3f7ebd0cf5959899c38245b..b40ae97dfcc7423601ca0a9617bb5c179386c2cd 100644
+--- a/net/minecraft/core/dispenser/SulfurCubeBlockDispenseItemBehavior.java
++++ b/net/minecraft/core/dispenser/SulfurCubeBlockDispenseItemBehavior.java
+@@ -23,7 +23,7 @@ public class SulfurCubeBlockDispenseItemBehavior extends DefaultDispenseItemBeha
+             if (entity.canEquipItem(dispensed)) {
+                 final io.papermc.paper.event.block.PaperBlockDispenseEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEventInspectable(source, pos, dispensed, currentBehavior);
+                 if (event.result.preventBehaviour()) return true; // Pretend that we succeeded this so we do not call the normal flow.
+-                entity.equipItem(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()));
++                if (!entity.equipItem(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()))) continue; // Paper - only consume the item if the cube swallowed it
+             // Paper end - Call BlockDispenseEvent
+                 dispensed.shrink(1);
+                 return true;
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 82fd60a7a1be715d277b42f48a40b7eb9aa6b47d..221aca35c7571fa028b330211a472f402497ccab 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -2473,12 +2473,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+                 this.resources.managers.updateComponentsAndStaticRegistryTags();
+                 this.resources.managers.getRecipeManager().finalizeRecipeLoading(this.worldData.enabledFeatures());
+                 if (io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() != this.serverThread) return; // Paper // FastPaper - async plugin enabling
+-                // Paper start - we don't need to save everything, just advancements
+-                // this.getPlayerList().saveAll();
+-                for (final ServerPlayer player : this.getPlayerList().getPlayers()) {
+-                    player.getAdvancements().save();
+-                }
+-                // Paper end - we don't need to save everything, just advancements
++                // this.getPlayerList().saveAll(); // Paper - only the advancements need saving, reloadResources() does that
+                 this.getPlayerList().reloadResources();
+                 this.functionManager.replaceLibrary(this.resources.managers.getFunctionLibrary());
+                 this.structureTemplateManager.onResourceManagerReload(this.resources.resourceManager);
+diff --git a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+index 05e46f3af8c1dfe46bb4d6f2fcbd70f2c225bcb5..bc11266b769b0b46dc62b62826ac5fbe6870a773 100644
+--- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
+@@ -147,10 +147,8 @@ public abstract class ServerCommonPacketListenerImpl implements ServerCommonPack
+         for (java.util.Iterator<io.papermc.paper.util.KeepAlive.PendingKeepAlive> itr = this.keepAlive.pendingKeepAlives.iterator(); itr.hasNext();) {
+             io.papermc.paper.util.KeepAlive.PendingKeepAlive ka = itr.next();
+             if (ka.challengeId() == packet.getId()) {
++                // Clients may reply out of order (vanilla defers replies while frozen); not sampled, older pending challenges keep their deadline
+                 itr.remove();
+-
+-                LOGGER.info("Disconnecting {} for sending keepalive response ({}) out-of-order!", this.playerProfile().name(), packet.getId());
+-                this.disconnectAsync(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT);
+                 return;
+             }
+         }
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 7ba27f583be53322169c25317e1ff61017d2beb7..e4744d24635f7bba0b2e720e80304df1a71b8872 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -831,6 +831,11 @@ public class ServerGamePacketListenerImpl
+             this.lastGoodZ = this.awaitingPositionFromClient.z;
+             this.player.hasChangedDimension();
+             this.awaitingPositionFromClient = null;
++            // Paper start - match handleMovePlayer initial tick guard
++            if (this.tickCount == 0) {
++                this.resetPosition();
++            }
++            // Paper end - match handleMovePlayer initial tick guard
+             this.handlePlayerPositionChange(packet.x(), packet.y(), packet.z(), packet.yRot(), packet.xRot(), false, false);
+         }
+     }
+diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
+index c545a98357641ba190f4cb43ebdbdfa2d9b68fef..52fac8d113a6ca16165ac4cc45a0fc0c625ea4fd 100644
+--- a/net/minecraft/server/players/PlayerList.java
++++ b/net/minecraft/server/players/PlayerList.java
+@@ -323,6 +323,7 @@ public abstract class PlayerList {
+         // Paper - move loading pearls / parent vehicle up
+         player.initInventoryMenu();
+         this.server.notificationManager().playerJoined(player);
++        playerConnection.resetPosition(); // Paper - ensure initial position is set before client can acknowledge join teleport
+         playerConnection.resumeFlushing();
+         // Paper start - Configurable player collision; Add to collideRule team if needed
+         final net.minecraft.world.scores.Scoreboard scoreboard = this.getServer().getLevel(Level.OVERWORLD).getScoreboard();
+@@ -484,7 +485,7 @@ public abstract class PlayerList {
+         // Paper start - Configurable player collision; Remove from collideRule team if needed
+         if (this.collideRuleTeamName != null) {
+             final net.minecraft.world.scores.Scoreboard scoreBoard = this.server.getLevel(Level.OVERWORLD).getScoreboard();
+-            final PlayerTeam team = scoreBoard.getPlayersTeam(this.collideRuleTeamName);
++            final PlayerTeam team = scoreBoard.getPlayerTeam(this.collideRuleTeamName);
+             if (player.getTeam() == team && team != null) {
+                 scoreBoard.removePlayerFromTeam(player.getScoreboardName(), team);
+             }
+@@ -1212,7 +1213,7 @@ public abstract class PlayerList {
+         // Paper start - Configurable player collision; Remove collideRule team if it exists
+         if (this.collideRuleTeamName != null) {
+             final net.minecraft.world.scores.Scoreboard scoreboard = this.getServer().getLevel(Level.OVERWORLD).getScoreboard();
+-            final PlayerTeam team = scoreboard.getPlayersTeam(this.collideRuleTeamName);
++            final PlayerTeam team = scoreboard.getPlayerTeam(this.collideRuleTeamName);
+             if (team != null) scoreboard.removePlayerTeam(team);
+         }
+         // Paper end - Configurable player collision
+@@ -1397,6 +1398,7 @@ public abstract class PlayerList {
+         //     playerAdvancements.reload(this.server.getAdvancements());
+         // }
+         for (ServerPlayer player : this.players) {
++            player.getAdvancements().save(); // Paper - save before reloading, so progress gained since the last save is kept
+             player.getAdvancements().reload(this.server.getAdvancements());
+             player.getAdvancements().flushDirty(player, false); // CraftBukkit - trigger immediate flush of advancements
+         }
+diff --git a/net/minecraft/server/players/SleepStatus.java b/net/minecraft/server/players/SleepStatus.java
+index c89a67611b6633d9eaf9a836059c32094df12d89..8b8654b2f8e15ff628319270e7f76a4aa2790b8d 100644
+--- a/net/minecraft/server/players/SleepStatus.java
++++ b/net/minecraft/server/players/SleepStatus.java
+@@ -52,22 +52,20 @@ public class SleepStatus {
+         int oldSleepingPlayers = this.sleepingPlayers;
+         this.activePlayers = 0;
+         this.sleepingPlayers = 0;
+-        boolean anySleep = false; // CraftBukkit
++        int ignoredSleepers = 0; // CraftBukkit
+ 
+         for (ServerPlayer player : players) {
+             if (!player.isSpectator()) {
+                 this.activePlayers++;
+-                if (player.isSleeping() || player.fauxSleeping || (player.level().purpurConfig.idleTimeoutCountAsSleeping && player.isAfk())) { // CraftBukkit // Purpur - AFK API
+-                    this.sleepingPlayers++;
+-                }
+-                // CraftBukkit start
+                 if (player.isSleeping()) {
+-                    anySleep = true;
++                    this.sleepingPlayers++;
++                } else if (player.fauxSleeping || (player.level().purpurConfig.idleTimeoutCountAsSleeping && player.isAfk())) { // CraftBukkit // Purpur - AFK API
++                    ignoredSleepers++;
+                 }
+-                // CraftBukkit end
+             }
+         }
+ 
+-        return anySleep && (oldSleepingPlayers > 0 || this.sleepingPlayers > 0) && (oldActivePlayers != this.activePlayers || oldSleepingPlayers != this.sleepingPlayers); // CraftBukkit
++        if (this.sleepingPlayers > 0) this.sleepingPlayers += ignoredSleepers; // CraftBukkit - only count ignored players while someone is in bed
++        return (oldSleepingPlayers > 0 || this.sleepingPlayers > 0) && (oldActivePlayers != this.activePlayers || oldSleepingPlayers != this.sleepingPlayers);
+     }
+ }
+diff --git a/net/minecraft/world/entity/AreaEffectCloud.java b/net/minecraft/world/entity/AreaEffectCloud.java
+index c5a212e73c2efeb1f440778cb3f1fa6ee8165e63..caf3e3a704d6860a1b7ecd703c40f1e9009226b4 100644
+--- a/net/minecraft/world/entity/AreaEffectCloud.java
++++ b/net/minecraft/world/entity/AreaEffectCloud.java
+@@ -229,14 +229,33 @@ public class AreaEffectCloud extends Entity implements TraceableEntity {
+                         List<LivingEntity> entities = this.level().getEntitiesOfClass(LivingEntity.class, this.getBoundingBox());
+                         if (!entities.isEmpty()) {
+                             List<org.bukkit.entity.LivingEntity> bukkitEntities = new java.util.ArrayList<>(); // CraftBukkit
++                            // Paper start - match vanilla cloud shrinking
++                            float walkRadius = radius;
++                            int walkDuration = this.duration;
++                            // Paper end - match vanilla cloud shrinking
+                             for (LivingEntity entity : entities) {
+                                 if (!this.victims.containsKey(entity) && entity.isAffectedByPotions() && !allEffects.stream().noneMatch(entity::canBeAffected)) {
+                                     double xd = entity.getX() - this.getX();
+                                     double zd = entity.getZ() - this.getZ();
+                                     double dist = xd * xd + zd * zd;
+-                                    if (dist <= radius * radius) {
++                                    if (dist <= walkRadius * walkRadius) { // Paper - match vanilla cloud shrinking
+                                         // CraftBukkit start
+                                         bukkitEntities.add(entity.getBukkitEntity());
++                                        // Paper start - match vanilla cloud shrinking
++                                        if (this.radiusOnUse != 0.0F) {
++                                            walkRadius += this.radiusOnUse;
++                                            if (walkRadius < 0.5F) {
++                                                break;
++                                            }
++                                        }
++
++                                        if (this.durationOnUse != 0 && walkDuration != -1) {
++                                            walkDuration += this.durationOnUse;
++                                            if (walkDuration <= 0) {
++                                                break;
++                                            }
++                                        }
++                                        // Paper end - match vanilla cloud shrinking
+                                     }
+                                 }
+                             }
+diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+index 04b2fc3082ec2b4252e75e9e2f84dc0497e868e4..75920834148e9a0be724f82e86967975097aa3a1 100644
+--- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
++++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
+@@ -19,7 +19,7 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
+     private final Set<MemoryModuleType<?>> exitErasedMemories;
+     private final GateBehavior.OrderPolicy orderPolicy;
+     private final GateBehavior.RunningPolicy runningPolicy;
+-    private final ShufflingList<BehaviorControl<? super E>> behaviors = new ShufflingList<>(false); // Paper - Fix Concurrency issue in ShufflingList during worldgen
++    private final ShufflingList<BehaviorControl<? super E>> behaviors = new ShufflingList<>();
+     private Behavior.Status status = Behavior.Status.STOPPED;
+ 
+     public GateBehavior(
+diff --git a/net/minecraft/world/entity/ai/behavior/ShufflingList.java b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+index 909a44b7897bfcb250f82e0a703606d79ee22f29..7bc006f1c309d6db310edf0738f6632d4e942655 100644
+--- a/net/minecraft/world/entity/ai/behavior/ShufflingList.java
++++ b/net/minecraft/world/entity/ai/behavior/ShufflingList.java
+@@ -16,25 +16,12 @@ import net.minecraft.util.RandomSource;
+ public class ShufflingList<U> implements Iterable<U> {
+     protected final List<ShufflingList.WeightedEntry<U>> entries;
+     private final RandomSource random = RandomSource.create();
+-    private final boolean isUnsafe; // Paper - Fix Concurrency issue in ShufflingList during worldgen
+ 
+     public ShufflingList() {
+-        // Paper start - Fix Concurrency issue in ShufflingList during worldgen
+-        this(true);
+-    }
+-    public ShufflingList(boolean isUnsafe) {
+-        this.isUnsafe = isUnsafe;
+-        // Paper end - Fix Concurrency issue in ShufflingList during worldgen
+         this.entries = Lists.newArrayList();
+     }
+ 
+     private ShufflingList(final List<ShufflingList.WeightedEntry<U>> entries) {
+-        // Paper start - Fix Concurrency issue in ShufflingList during worldgen
+-        this(entries, true);
+-    }
+-    private ShufflingList(List<ShufflingList.WeightedEntry<U>> entries, boolean isUnsafe) {
+-        this.isUnsafe = isUnsafe;
+-        // Paper end - Fix Concurrency issue in ShufflingList during worldgen
+         this.entries = Lists.newArrayList(entries);
+     }
+ 
+@@ -48,12 +35,10 @@ public class ShufflingList<U> implements Iterable<U> {
+     }
+ 
+     public ShufflingList<U> shuffle() {
+-        // Paper start - Fix Concurrency issue in ShufflingList during worldgen
+-        List<ShufflingList.WeightedEntry<U>> list = this.isUnsafe ? Lists.newArrayList(this.entries) : this.entries;
+-        list.forEach(k -> k.setRandom(this.random.nextFloat()));
+-        list.sort(Comparator.comparingDouble(ShufflingList.WeightedEntry::getRandWeight));
+-        return this.isUnsafe ? new ShufflingList<>(list, this.isUnsafe) : this;
+-        // Paper end - Fix Concurrency issue in ShufflingList during worldgen
++        // Each brain builds its own lists and ticks on one thread at a time, so shuffling in place needs no copy
++        this.entries.forEach(k -> k.setRandom(this.random.nextFloat()));
++        this.entries.sort(Comparator.comparingDouble(ShufflingList.WeightedEntry::getRandWeight));
++        return this;
+     }
+ 
+     public Stream<U> stream() {
+diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+index 9481e6d8f0a44116a4889754f9b94d3fffff92b9..9a6806818c99b3eb20402209ab29433443859200 100644
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -436,9 +436,10 @@ public class ItemEntity extends Entity implements TraceableEntity, net.caffeinem
+             Item item = itemStack.getItem();
+             int orgCount = itemStack.getCount();
+             // CraftBukkit start - fire PlayerPickupItemEvent
+-            int canHold = player.getInventory().canHold(itemStack);
++            int canHold = player.hasInfiniteMaterials() ? orgCount : player.getInventory().canHold(itemStack); // Paper - creative players pick up items with a full inventory
+             int remaining = orgCount - canHold;
+             boolean flyAtPlayer = false; // Paper
++            boolean noRoom = false; // Paper - a full inventory leaves the pickup delay alone
+ 
+             // Paper start - PlayerAttemptPickupItemEvent
+             if (this.pickupDelay <= 0) {
+@@ -493,11 +494,11 @@ public class ItemEntity extends Entity implements TraceableEntity, net.caffeinem
+                 this.pickupDelay = 0;
+             } else if (this.pickupDelay == 0) {
+                 // ensure that the code below isn't triggered if canHold says we can't pick the items up
+-                this.pickupDelay = -1;
++                noRoom = true; // Paper - a full inventory leaves the pickup delay alone
+             }
+             // CraftBukkit end
+             // Paper end - PlayerAttemptPickupItemEvent
+-            if (this.pickupDelay == 0 && (this.target == null || this.target.equals(player.getUUID())) && player.getInventory().add(itemStack)) {
++            if (!noRoom && this.pickupDelay == 0 && (this.target == null || this.target.equals(player.getUUID())) && player.getInventory().add(itemStack)) { // Paper - a full inventory leaves the pickup delay alone
+                 if (flyAtPlayer) // Paper - PlayerPickupItemEvent
+                 player.take(this, orgCount);
+                 if (itemStack.isEmpty()) {
+diff --git a/net/minecraft/world/entity/monster/zombie/ZombieVillager.java b/net/minecraft/world/entity/monster/zombie/ZombieVillager.java
+index 1357d5e06b77d53d7dc79b4cb775e24eae7346b0..ec9cd11b2eecb8fbfa5aee6891da685023deeab8 100644
+--- a/net/minecraft/world/entity/monster/zombie/ZombieVillager.java
++++ b/net/minecraft/world/entity/monster/zombie/ZombieVillager.java
+@@ -449,6 +449,16 @@ public class ZombieVillager extends Zombie implements VillagerDataHolder {
+         return this.entityData.get(DATA_VILLAGER_DATA);
+     }
+ 
++    // Paper start - Fix MC-302467 - always send the villager data
++    @Override
++    public void startSeenByPlayer(final ServerPlayer player) {
++        super.startSeenByPlayer(player);
++        // The default value is a random profession that the client rolls on its own, so if the
++        // villager data was never changed, the spawn data skips it and the client shows a random profession
++        this.resendPossiblyDesyncedDataValues(java.util.List.of(DATA_VILLAGER_DATA), player);
++    }
++    // Paper end - Fix MC-302467 - always send the villager data
++
+     public int getVillagerXp() {
+         return this.villagerXp;
+     }
+diff --git a/net/minecraft/world/inventory/AbstractContainerMenu.java b/net/minecraft/world/inventory/AbstractContainerMenu.java
+index 0c26c04486257ef7729efa5f4fdd9c13dbe0a148..ce0ae625f3c154106aec61afa90db8f30ee88aea 100644
+--- a/net/minecraft/world/inventory/AbstractContainerMenu.java
++++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -488,7 +488,7 @@ public abstract class AbstractContainerMenu {
+ 
+                     if (event.getResult() != org.bukkit.event.Event.Result.DENY) {
+                         for (final it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry<net.minecraft.world.item.ItemStack> entry : draggedSlots.int2ObjectEntrySet()) {
+-                            view.setItem(entry.getIntKey(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(entry.getValue()));
++                            this.getSlot(entry.getIntKey()).setByPlayer(entry.getValue()); // Paper - run the equip logic of armor slots
+                         }
+                         this.setCarried(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getCursor()));
+                     } else {
+@@ -575,7 +575,7 @@ public abstract class AbstractContainerMenu {
+ 
+                 slot.setChanged();
+                 // CraftBukkit start - Make sure the client has the right slot contents
+-                if (player instanceof ServerPlayer serverPlayer && slot.getMaxStackSize() != Container.MAX_STACK) {
++                if (player instanceof ServerPlayer serverPlayer && slot.container.getMaxStackSize() != Container.MAX_STACK) { // Paper - only a container limit the client cannot know of; a slot's own limit is part of the menu the client builds
+                     serverPlayer.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(this.containerId, this.incrementStateId(), slot.index, slot.getItem()));
+                     // Updating a crafting inventory makes the client reset the result slot, have to send it again
+                     if (this.getBukkitView().getType() == org.bukkit.event.inventory.InventoryType.WORKBENCH || this.getBukkitView().getType() == org.bukkit.event.inventory.InventoryType.CRAFTING) {
+diff --git a/net/minecraft/world/inventory/MerchantMenu.java b/net/minecraft/world/inventory/MerchantMenu.java
+index 200f7b44a0677b2df08c0fafc8c15797101614b4..b5596c4d02b6f92007d01f4ee7621d02a157f12c 100644
+--- a/net/minecraft/world/inventory/MerchantMenu.java
++++ b/net/minecraft/world/inventory/MerchantMenu.java
+@@ -156,6 +156,7 @@ public class MerchantMenu extends AbstractContainerMenu {
+             slot.onTake(player, stack);
+             } // Paper start - Add PlayerTradeEvent and PlayerPurchaseEvent; handle slot 2
+             if (slotIndex == 2) { // is merchant result slot
++                slot.setChanged(); // Paper - refresh the offer before taking the trade, as vanilla does, so the trader answers it
+                 slot.onTake(player, stack);
+                 if (stack.isEmpty()) {
+                     slot.set(ItemStack.EMPTY);
+diff --git a/net/minecraft/world/item/crafting/RecipeManager.java b/net/minecraft/world/item/crafting/RecipeManager.java
+index f4aadfccbe322de7ff6e5b2b2d0327bed9460c97..7dba3940f1ff20a6a5e2a501c61457d2bb651cf9 100644
+--- a/net/minecraft/world/item/crafting/RecipeManager.java
++++ b/net/minecraft/world/item/crafting/RecipeManager.java
+@@ -218,14 +218,26 @@ public class RecipeManager implements RecipeAccess {
+     public static <I extends RecipeInput, T extends Recipe<I>> RecipeManager.CachedCheck<I, T> createCheck(final RecipeType<T> type) {
+         return new RecipeManager.CachedCheck<I, T>() {
+             private @Nullable ResourceKey<Recipe<?>> lastRecipe;
++            // Paper start - the last recipe is only a valid hint for the input it was found with
++            private @Nullable I lastInput;
++
++            private boolean recipeInputEqual(final @Nullable I first, final I second) {
++                if (first == null || first.size() != second.size()) return false;
++                for (int slot = 0; slot < first.size(); slot++) {
++                    if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(first.getItem(slot), second.getItem(slot))) return false;
++                }
++                return true;
++            }
++            // Paper end - the last recipe is only a valid hint for the input it was found with
+ 
+             @Override
+             public Optional<RecipeHolder<T>> getRecipeFor(final I input, final ServerLevel level) {
+                 RecipeManager recipeManager = level.recipeAccess();
+-                Optional<RecipeHolder<T>> result = recipeManager.getRecipeFor(type, input, level, this.lastRecipe);
++                Optional<RecipeHolder<T>> result = recipeManager.getRecipeFor(type, input, level, this.recipeInputEqual(this.lastInput, input) ? this.lastRecipe : null); // Paper - the last recipe is only a valid hint for the input it was found with
+                 if (result.isPresent()) {
+                     RecipeHolder<T> unpackedResult = result.get();
+                     this.lastRecipe = unpackedResult.id();
++                    this.lastInput = input; // Paper - the last recipe is only a valid hint for the input it was found with
+                     return Optional.of(unpackedResult);
+                 } else {
+                     return Optional.empty();
+diff --git a/net/minecraft/world/level/BaseCommandBlock.java b/net/minecraft/world/level/BaseCommandBlock.java
+index e73026529520c1bc641681ad0709906101b48a4f..d80d63f0283f2da468a6d328755e9b2064713bb7 100644
+--- a/net/minecraft/world/level/BaseCommandBlock.java
++++ b/net/minecraft/world/level/BaseCommandBlock.java
+@@ -192,7 +192,7 @@ public abstract class BaseCommandBlock {
+ 
+         @Override
+         public boolean acceptsSuccess() {
+-            return !this.closed && this.level.getGameRules().get(GameRules.SEND_COMMAND_FEEDBACK);
++            return this.trackOutput && !this.closed && this.level.getGameRules().get(GameRules.SEND_COMMAND_FEEDBACK); // Paper - add back source when output disabled
+         }
+ 
+         @Override
+@@ -202,7 +202,7 @@ public abstract class BaseCommandBlock {
+ 
+         @Override
+         public boolean shouldInformAdmins() {
+-            return !this.closed && this.level.getGameRules().get(GameRules.COMMAND_BLOCK_OUTPUT);
++            return this.trackOutput && !this.closed && this.level.getGameRules().get(GameRules.COMMAND_BLOCK_OUTPUT); // Paper - add back source when output disabled
+         }
+ 
+         @Override
+diff --git a/net/minecraft/world/level/block/FireBlock.java b/net/minecraft/world/level/block/FireBlock.java
+index ff3888d452942426905fbe7dcff5b06ce0d6c4c3..499f7616c2966c6119bb103d27983296f4de5f0c 100644
+--- a/net/minecraft/world/level/block/FireBlock.java
++++ b/net/minecraft/world/level/block/FireBlock.java
+@@ -272,6 +272,11 @@ public class FireBlock extends BaseFireBlock {
+                 return;
+             }
+             // CraftBukkit end
++            // Paper start - TNTPrimeEvent; fire it while the TNT is still there, so cancelling it leaves the TNT
++            if (oldState.getBlock() instanceof TntBlock && !new com.destroystokyo.paper.event.block.TNTPrimeEvent(burnBlock, com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE, null).callEvent()) {
++                return;
++            }
++            // Paper end - TNTPrimeEvent
+             if (random.nextInt(age + 10) < 5 && !level.isRainingAt(pos)) {
+                 int newAge = Math.min(age + random.nextInt(5) / 4, 15);
+                 // Paper start - Add BlockSpreadEvent for fire spread
+@@ -280,18 +285,11 @@ public class FireBlock extends BaseFireBlock {
+                 }
+                 // Paper end - Add BlockSpreadEvent for fire spread
+             } else {
+-                if (!oldState.is(Blocks.TNT)) level.removeBlock(pos, false); // Paper - TNTPrimeEvent; We might be cancelling it below, move the setAir down
++                level.removeBlock(pos, false);
+             }
+ 
+             Block block = oldState.getBlock();
+             if (block instanceof TntBlock) {
+-                // Paper start - TNTPrimeEvent
+-                org.bukkit.block.Block tntBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);
+-                if (!new com.destroystokyo.paper.event.block.TNTPrimeEvent(tntBlock, com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE, null).callEvent()) {
+-                    return;
+-                }
+-                level.removeBlock(pos, false);
+-                // Paper end - TNTPrimeEvent
+                 TntBlock.prime(level, pos);
+             }
+         }
+diff --git a/net/minecraft/world/level/block/entity/BellBlockEntity.java b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+index d6e8e13a0f3c883bfbc930faa113b59cfc8c442b..8300b2dfda053be7c1f5546e364ddf70e3c5e21e 100644
+--- a/net/minecraft/world/level/block/entity/BellBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+@@ -65,7 +65,7 @@ public class BellBlockEntity extends BlockEntity {
+             entity.shaking = false;
+             // Paper start - Fix bell block entity memory leak
+             if (!entity.resonating) {
+-                entity.nearbyEntities.clear();
++                entity.nearbyEntities = null; // null, not empty: the next ring searches again instead of waiting 60 ticks
+             }
+             // Paper end - Fix bell block entity memory leak
+             entity.ticks = 0;
+@@ -81,7 +81,7 @@ public class BellBlockEntity extends BlockEntity {
+                 entity.resonationTicks++;
+             } else {
+                 onResonationEnd.run(level, pos, entity.nearbyEntities);
+-                entity.nearbyEntities.clear(); // Paper - Fix bell block entity memory leak
++                entity.nearbyEntities = null; // Paper - Fix bell block entity memory leak
+                 entity.resonating = false;
+             }
+         }
+diff --git a/net/minecraft/world/level/storage/PrimaryLevelData.java b/net/minecraft/world/level/storage/PrimaryLevelData.java
+index 5e59c1566d4262c80a8bf1f4b33c1311adec52b9..c4e604530eb8caa76ab94b00875679e3eb4602dc 100644
+--- a/net/minecraft/world/level/storage/PrimaryLevelData.java
++++ b/net/minecraft/world/level/storage/PrimaryLevelData.java
+@@ -160,7 +160,10 @@ public class PrimaryLevelData implements ServerLevelData, WorldData {
+         }
+ 
+         tag.store(WorldDataConfiguration.MAP_CODEC, this.settings.dataConfiguration());
+-        tag.putString("Bukkit.Version", org.bukkit.Bukkit.getName() + "/" + org.bukkit.Bukkit.getVersion() + "/" + org.bukkit.Bukkit.getBukkitVersion()); // CraftBukkit
++        // Paper start - store the bukkit version in the level data
++        final org.bukkit.Server server = org.bukkit.Bukkit.getServer(); // null during a crash immediately after startup
++        if (server != null) tag.putString("Bukkit.Version", server.getName() + "/" + server.getVersion() + "/" + server.getBukkitVersion());
++        // Paper end - store the bukkit version in the level data
+     }
+ 
+     public static void writeLastPlayed(final CompoundTag tag) {
+diff --git a/net/minecraft/world/level/storage/loot/functions/ExplorationMapFunction.java b/net/minecraft/world/level/storage/loot/functions/ExplorationMapFunction.java
+index 058afc8fa19935df1abc60a5a7aab34d3797ae97..431325da176b821ec1e082baf2f2ef2ae6976cd8 100644
+--- a/net/minecraft/world/level/storage/loot/functions/ExplorationMapFunction.java
++++ b/net/minecraft/world/level/storage/loot/functions/ExplorationMapFunction.java
+@@ -102,7 +102,7 @@ public class ExplorationMapFunction extends LootItemConditionalFunction {
+             return runningForVillagerTrade ? ItemStack.EMPTY : itemStack;
+         }
+         final boolean shouldSkipKnownStructures = runningForVillagerTrade
+-            ? !level.paperConfig().environment.treasureMaps.findAlreadyDiscoveredVillager
++            ? !level.paperConfig().environment.treasureMaps.findAlreadyDiscoveredVillager && this.skipKnownStructures
+             : !level.paperConfig().environment.treasureMaps.findAlreadyDiscoveredLootTable.or(!this.skipKnownStructures);
+         // Paper end - Configurable cartographer treasure maps
+         if (shouldSkipKnownStructures) { // Paper - Configurable cartographer treasure maps

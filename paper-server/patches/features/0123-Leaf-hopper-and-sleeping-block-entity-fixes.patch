@@ -1,0 +1,1037 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Wed, 30 Dec 2026 15:58:33 -0500
+Subject: [PATCH] Leaf: hopper and sleeping block entity fixes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index cc279d68e1ed04f9603823a2cc149ae96f72cbfe..9dcc6f1b39802d6298461ece80c816339b08ef8a 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -1367,7 +1367,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         }
+     }
+ 
+-    protected final class EntityCallback implements EntityInLevelCallback, net.caffeinemc.mods.lithium.common.tracking.entity.ToggleableMovementTracker { // Leaves - Lithium Sleeping Block Entity
++    protected final class EntityCallback implements EntityInLevelCallback, net.caffeinemc.mods.lithium.common.tracking.entity.ToggleableMovementTracker, net.minecraft.world.entity.item.ItemEntity.StackChangeListener { // Leaf - Leaves: Lithium Sleeping Block Entity
+ 
+         public final Entity entity;
+         private final int initialNotificationMask; // Leaves - Lithium Sleeping Block Entity - Section changes and removals must remain observable while coalescing movement
+@@ -1403,6 +1403,11 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+         public void onRemove(final Entity.RemovalReason reason) {
+             final Entity entity = this.entity;
+             EntityLookup.this.checkThread(entity, "Cannot remove entity off-main");
++            // Leaf start - Leaves: Lithium Sleeping Block Entity
++            if (this.initialNotificationMask != 0 && entity instanceof net.minecraft.world.entity.item.ItemEntity item) {
++                item.lithium$stopTrackingHopperChanges(this);
++            }
++            // Leaf end - Leaves: Lithium Sleeping Block Entity
+             this.notifyMovementListeners(this.initialNotificationMask); // Leaves - Lithium Sleeping Block Entity
+             final Visibility tickingState = EntityLookup.getEntityStatus(entity);
+ 
+@@ -1415,6 +1420,13 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+             this.entity.setLevelCallback(NoOpCallback.INSTANCE);
+         }
+ 
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        @Override
++        public void lithium$notify(final net.minecraft.world.entity.item.ItemEntity item, final int subscriberData) {
++            this.notifyMovementListeners(this.initialNotificationMask);
++        }
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+         // Leaves start - Lithium Sleeping Block Entity
+         private void notifyMovementListeners(final int notificationMask) {
+             if (notificationMask != 0) {
+diff --git a/net/minecraft/world/entity/item/ItemEntity.java b/net/minecraft/world/entity/item/ItemEntity.java
+index a4a5cec975824890d6a41df17a36ae40cf9148fc..9481e6d8f0a44116a4889754f9b94d3fffff92b9 100644
+--- a/net/minecraft/world/entity/item/ItemEntity.java
++++ b/net/minecraft/world/entity/item/ItemEntity.java
+@@ -547,7 +547,12 @@ public class ItemEntity extends Entity implements TraceableEntity, net.caffeinem
+ 
+                 if (!itemStack.isEmpty()) {
+                     itemStack.lithium$subscribe(this, this.subscriberData);
+-                    this.subscriber.lithium$notify((ItemEntity) (Object) this, this.subscriberData);
++                    // Leaf start - Leaves: Lithium Sleeping Block Entity
++                    // Paper writes a copy back even when the hopper could not take a single item.
++                    if (!(this.subscriber instanceof StackChangeListener) || !ItemStack.matches(oldStack, itemStack)) {
++                        this.subscriber.lithium$notify(this, this.subscriberData);
++                    }
++                    // Leaf end - Leaves: Lithium Sleeping Block Entity
+                 } else {
+                     this.subscriber.lithium$forceUnsubscribe((ItemEntity) (Object) this, this.subscriberData);
+                     this.subscriber = null;
+@@ -640,6 +645,27 @@ public class ItemEntity extends Entity implements TraceableEntity, net.caffeinem
+     //Stores the data of the subscriber, unless the subscriber is a Multi which stores the data in a list, in which case this variable stores 0
+     private int subscriberData;
+ 
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    public interface StackChangeListener extends net.caffeinemc.mods.lithium.common.util.change_tracking.ChangeSubscriber<ItemEntity> {
++        @Override
++        default void lithium$forceUnsubscribe(final ItemEntity item, final int subscriberData) {
++            this.lithium$notify(item, subscriberData);
++        }
++    }
++
++    public void lithium$trackHopperChanges() {
++        if (this.levelCallback instanceof StackChangeListener listener && this.subscriber == null) {
++            this.lithium$subscribe(listener, 0);
++        }
++    }
++
++    public void lithium$stopTrackingHopperChanges(final StackChangeListener listener) {
++        if (this.subscriber == listener) {
++            this.lithium$unsubscribe(listener);
++        }
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+     private void startTrackingChanges() {
+         ItemStack stack = this.getItem();
+         if (!stack.isEmpty()) {
+diff --git a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java
+index 4e3d6b000ea80915e43093891da533dd69392f31..8d9ef666abe45c9c4c25b9acd063a1bc83f9409e 100644
+--- a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java
++++ b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java
+@@ -210,6 +210,7 @@ public abstract class AbstractMinecartContainer extends AbstractMinecart impleme
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.itemStacks instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/inventory/AbstractContainerMenu.java b/net/minecraft/world/inventory/AbstractContainerMenu.java
+index 4f489e0fbe805981ad4bdf923bf03ff07391b580..0c26c04486257ef7729efa5f4fdd9c13dbe0a148 100644
+--- a/net/minecraft/world/inventory/AbstractContainerMenu.java
++++ b/net/minecraft/world/inventory/AbstractContainerMenu.java
+@@ -913,7 +913,19 @@ public abstract class AbstractContainerMenu {
+ 
+         float totalPercent = 0.0F;
+ 
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && container instanceof net.caffeinemc.mods.lithium.api.inventory.LithiumInventory optimizedInventory) return net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackList(optimizedInventory).getSignalStrength(container); // Leaves - Lithium Sleeping Block Entity
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) {
++            Container inventory = container;
++            if (org.dreeam.leaf.config.modules.gameplay.VanillaHopper.enabled && container instanceof net.minecraft.world.CompoundContainer pair
++                && pair.container1 instanceof net.minecraft.world.level.block.entity.BlockEntity first && first.getLevel() != null
++                && first.getLevel().spigotConfig.hopperAmount == 1) {
++                inventory = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.replaceDoubleInventory(pair);
++            }
++            if (inventory instanceof net.caffeinemc.mods.lithium.api.inventory.LithiumInventory optimizedInventory) {
++                return net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackList(optimizedInventory).getSignalStrength(inventory);
++            }
++        }
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+         for (int i = 0; i < container.getContainerSize(); i++) {
+             ItemStack itemStack = container.getItem(i);
+             if (!itemStack.isEmpty()) {
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index b05a59e901425d33c46872ecfa2813f5634f3cbe..18d844f2958c130f8dc495dde4e82ce4dba64d18 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -1620,6 +1620,10 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+         // Paper - Fix MC-117075 use removeAll - remove iterator in favour of indexed for loop, ensuring compile error if something uses iter incorrectly
+         boolean tickBlockEntities = this.tickRateManager().runsNormally();
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        final boolean trackSleepingTickers = org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled;
++        final long gameTime = trackSleepingTickers ? this.getGameTime() : 0L;
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+ 
+         int tickedEntities = 0; // Paper - rewrite chunk system
+         // Paper start - Fix MC-117075 use removeAll
+@@ -1629,6 +1633,12 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+             if (ticker.isRemoved()) {
+                 ((org.dreeam.leaf.util.list.BlockEntityTickersList) this.blockEntityTickers).markAsRemoved(tickerIndex); // Paper - Fix MC-117075; use removeAll // SparklyPaper - optimize block entity removals
+             } else if (tickBlockEntities /*&& this.shouldTickBlocksAt(ticker.getPos())*/) { // Leaf - remove shouldTickBlocksAt check - duplicate at BoundTickingBlockEntity#tick
++                // Leaf start - Leaves: Lithium Sleeping Block Entity
++                // A sleeping hopper still has a turn in the tick order, even when its delegate does nothing.
++                if (trackSleepingTickers && ticker instanceof net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper wrapper) {
++                    wrapper.lithium$lastTickTime = gameTime;
++                }
++                // Leaf end - Leaves: Lithium Sleeping Block Entity
+                 ticker.tick();
+                 // Paper start - rewrite chunk system
+                 if ((++tickedEntities & 7) == 0) {
+@@ -2372,7 +2382,8 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     // Leaves start - Lithium Sleeping Block Entity
+     public BlockEntity lithium$getLoadedExistingBlockEntity(final BlockPos pos) {
+         if (!this.isOutsideBuildHeight(pos)) {
+-            if (this.isClientSide || io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() == this.thread) { // FastPaper - async plugin enabling
++            // Entity workers hold the shared lock while they change blocks, so they can also wake the hoppers next to them.
++            if (this.isClientSide || io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread() == this.thread || io.papermc.paper.fastpaper.async.FastPaperAsync.isWorker()) { // FastPaper - async plugin enabling; async entities
+                 ChunkAccess chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()), ChunkStatus.FULL, false);
+                 if (chunk != null) {
+                     return chunk.getBlockEntity(pos);
+diff --git a/net/minecraft/world/level/block/HopperBlock.java b/net/minecraft/world/level/block/HopperBlock.java
+index 40df5fa44c3370078b9af4ca1224ba327cf9817d..7124f1753a12b8a5c918a688040d76774d81039f 100644
+--- a/net/minecraft/world/level/block/HopperBlock.java
++++ b/net/minecraft/world/level/block/HopperBlock.java
+@@ -183,24 +183,24 @@ public class HopperBlock extends BaseEntityBlock implements net.caffeinemc.mods.
+         return false;
+     }
+ 
+-    // Leaves start - Lithium Sleeping Block Entity
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
+     @Override
+     public void lithium$handleShapeUpdate(final net.minecraft.world.level.LevelReader levelReader, final BlockState myBlockState, final BlockPos myPos, final BlockPos posFrom, final BlockState newState) {
+         //invalidate cache when composters change state
+-        if (newState.getBlock() instanceof net.minecraft.world.WorldlyContainerHolder) {
+-            this.updateHopper(levelReader, myBlockState, myPos, posFrom);
++        if (newState.getBlock() instanceof net.minecraft.world.WorldlyContainerHolder && levelReader instanceof Level level) {
++            this.updateHopper(level, myBlockState, myPos, posFrom);
+         }
+     }
+ 
+-    private void updateHopper(final net.minecraft.world.level.LevelReader world, final BlockState myBlockState, final BlockPos myPos, final BlockPos posFrom) {
++    private void updateHopper(final Level world, final BlockState myBlockState, final BlockPos myPos, final BlockPos posFrom) {
+         Direction facing = myBlockState.getValue(HopperBlock.FACING);
+         boolean above = posFrom.getY() == myPos.getY() + 1;
+         if (above || posFrom.getX() == myPos.getX() + facing.getStepX() && posFrom.getY() == myPos.getY() + facing.getStepY() && posFrom.getZ() == myPos.getZ() + facing.getStepZ()) {
+-            BlockEntity hopper = ((net.minecraft.world.level.Level) world).lithium$getLoadedExistingBlockEntity(myPos);
++            BlockEntity hopper = world.lithium$getLoadedExistingBlockEntity(myPos);
+             if (hopper instanceof net.caffeinemc.mods.lithium.common.hopper.UpdateReceiver updateReceiver) {
+                 updateReceiver.lithium$invalidateCacheOnNeighborUpdate(above);
+             }
+         }
+     }
+-    // Leaves end - Lithium Sleeping Block Entity
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
+ }
+diff --git a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
+index dff68e0acbf99961991ef19028c8cbb31dc977cd..69994318d6609b74f3356557cee26140ecaff594 100644
+--- a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
+@@ -152,6 +152,7 @@ public abstract class AbstractFurnaceBlockEntity extends BaseContainerBlockEntit
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+ 
+@@ -590,6 +591,7 @@ public abstract class AbstractFurnaceBlockEntity extends BaseContainerBlockEntit
+ 
+     private void checkSleep(final BlockState state) {
+         if (!this.isLit() && this.cookingTimer == 0 && (state.is(net.minecraft.world.level.block.Blocks.FURNACE) || state.is(net.minecraft.world.level.block.Blocks.BLAST_FURNACE) || state.is(net.minecraft.world.level.block.Blocks.SMOKER)) && this.level != null) {
++            if (this.level.purpurConfig.furnaceUseLavaFromUnderneath && this.items.get(1).isEmpty() && !this.items.get(0).isEmpty()) return; // Leaf - Leaves: Lithium Sleeping Block Entity
+             this.lithium$startSleeping();
+         }
+     }
+diff --git a/net/minecraft/world/level/block/entity/BarrelBlockEntity.java b/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
+index ffdded59896479a983f54e2a327870dede6dd6d4..cca7806ec40fb601a0db776d79aa7334e40415e1 100644
+--- a/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BarrelBlockEntity.java
+@@ -55,6 +55,7 @@ public class BarrelBlockEntity extends RandomizableContainerBlockEntity implemen
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+     private static final Component DEFAULT_NAME = Component.translatable("container.barrel");
+diff --git a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+index 2b29f643f38bc21dae0a6843af24ea41f946da0f..c6f3b9e389c48801f99127ba488483dd8de9ffa6 100644
+--- a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
+@@ -203,7 +203,7 @@ public abstract class BaseContainerBlockEntity extends BlockEntity implements Co
+     }
+     // CraftBukkit end
+ 
+-    // Leaves start - Lithium Sleeping Block Entity
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
+     it.unimi.dsi.fastutil.objects.ReferenceArraySet<net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeListener> inventoryChangeListeners = null;
+     it.unimi.dsi.fastutil.objects.ReferenceArraySet<net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeListener> inventoryHandlingTypeListeners = null;
+ 
+@@ -249,9 +249,14 @@ public abstract class BaseContainerBlockEntity extends BlockEntity implements Co
+             this.inventoryChangeListeners.clear();
+         }
+ 
+-        net.caffeinemc.mods.lithium.common.hopper.LithiumStackList lithiumStackList = this instanceof net.caffeinemc.mods.lithium.api.inventory.LithiumInventory ? net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackListOrNull((net.caffeinemc.mods.lithium.api.inventory.LithiumInventory) this) : null;
+-        if (lithiumStackList != null && this instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker inventoryChangeTracker) {
+-            lithiumStackList.removeInventoryModificationCallback(inventoryChangeTracker);
++        this.removeContentCallback();
++    }
++
++    private void removeContentCallback() {
++        if (this instanceof net.caffeinemc.mods.lithium.api.inventory.LithiumInventory inventory
++            && this instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker tracker
++            && inventory.getInventoryLithium() instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList stackList) {
++            stackList.removeInventoryModificationCallback(tracker);
+         }
+     }
+ 
+@@ -287,4 +292,13 @@ public abstract class BaseContainerBlockEntity extends BlockEntity implements Co
+             this.inventoryHandlingTypeListeners.remove(inventoryChangeListener);
+         }
+     }
++
++    @Override
++    public void lithium$stopForwardingContentChanges(final net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeListener inventoryChangeListener) {
++        if (this.inventoryChangeListeners != null && this.inventoryChangeListeners.remove(inventoryChangeListener)
++            && this.inventoryChangeListeners.isEmpty()) {
++            this.removeContentCallback();
++        }
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
+ }
+diff --git a/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java b/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
+index 5dbd3bed341e28c0f7b2087c06d9abc54bf93529..245775a9ce2a545beb492f1f1b32f2ac0adcc252 100644
+--- a/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java
+@@ -127,6 +127,7 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+     private final RecipeManager.CachedCheck<BrewingInput, BrewingRecipe> quickCheck = RecipeManager.createCheck(RecipeType.BREWING);
+@@ -164,7 +165,6 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+     }
+ 
+     public static void serverTick(final ServerLevel level, final BlockPos pos, final BlockState selfState, final BrewingStandBlockEntity entity) {
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) entity.checkSleep(selfState); // Leaves - Lithium Sleeping Block Entity
+         NonNullList<ItemStack> items = entity.getItems();
+         ItemStack fuel = items.get(4);
+         BrewingFuel brewingFuel = fuel.get(DataComponents.BREWING_FUEL);
+@@ -196,9 +196,10 @@ public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements
+             } // Paper - call BrewingStandFuelEvent
+ 
+             items.set(4, newFuel);
+-            if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) entity.wakeUpNow(); // Leaves - Lithium Sleeping Block Entity
+             setChanged(level, pos, selfState);
+-        }
++        } else if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) { // Leaf start - Leaves: Lithium Sleeping Block Entity
++            entity.checkSleep(selfState);
++        } // Leaf end - Leaves: Lithium Sleeping Block Entity
+ 
+         boolean brewable = isBrewable(level, entity);
+         boolean isBrewing = entity.brewTime > 0;
+diff --git a/net/minecraft/world/level/block/entity/ChestBlockEntity.java b/net/minecraft/world/level/block/entity/ChestBlockEntity.java
+index 4d06b91a15d7dc55ccb0ea328c6da597d107ae51..d808af5a636c5191451cc2a14b78eea46eed3564 100644
+--- a/net/minecraft/world/level/block/entity/ChestBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ChestBlockEntity.java
+@@ -100,6 +100,7 @@ public class ChestBlockEntity extends RandomizableContainerBlockEntity implement
+ 
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+ 
+diff --git a/net/minecraft/world/level/block/entity/DispenserBlockEntity.java b/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
+index 19c5419cf9f567c7ae24e3df5c89eaeae0b487a9..91581a10096d53f0ba059674a238952d2e523a35 100644
+--- a/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/DispenserBlockEntity.java
+@@ -50,6 +50,7 @@ public class DispenserBlockEntity extends RandomizableContainerBlockEntity imple
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+ 
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index e6226c89d27b540e9433045d77ccb45841250861..0daa788d6e3907296a12a4539d8203fd97650a65 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -70,6 +70,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.items instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+ 
+@@ -283,53 +284,39 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         ItemStack movedItem = origItemStack;
+         final int originalItemCount = origItemStack.getCount();
+         final int movedItemCount = Math.min(level.spigotConfig.hopperAmount, originalItemCount);
+-        // Leaves start - Vanilla hopper
+-        if (org.dreeam.leaf.config.modules.gameplay.VanillaHopper.enabled && movedItemCount == 1) {
++        // Leaf start - Leaves: Vanilla hopper
++        final boolean vanillaPull = org.dreeam.leaf.config.modules.gameplay.VanillaHopper.enabled && movedItemCount == 1;
++        final boolean fireEvent = !skipPullModeEventFire;
++        if (!vanillaPull) {
+             movedItem.setCount(movedItemCount);
+-            if (!skipPullModeEventFire) {
+-                movedItem = callPullMoveEvent(hopper, container, movedItem);
+-                if (movedItem == null) { // cancelled
+-                    origItemStack.setCount(originalItemCount);
+-                    // Drastically improve performance by returning true.
+-                    // No plugin could have relied on the behavior of false as the other call
+-                    // site for IMIE did not exhibit the same behavior
+-                    return true;
+-                }
+-            }
+-            final boolean removeOriginalItem = movedItem == origItemStack;
+-            if (removeOriginalItem) {
+-                movedItem = container.removeItem(i, movedItemCount);
+-                if (movedItem == origItemStack) {
+-                    movedItem = movedItem.copy(true); // copy if reference equal
+-                }
+-            }
++        }
+ 
+-            final int itemCountToMove = movedItem.getCount();
+-            final ItemStack remainingItem = addItem(container, hopper, movedItem, null);
++        if (fireEvent) {
++            movedItem = callPullMoveEvent(hopper, container, vanillaPull ? origItemStack.copyWithCount(movedItemCount) : movedItem);
++            if (movedItem == null) { // cancelled
++                origItemStack.setCount(originalItemCount);
++                // Drastically improve performance by returning true.
++                // No plugin could have relied on the behavior of false as the other call
++                // site for IMIE did not exhibit the same behavior
++                return true;
++            }
++        }
+ 
+-            final int remainingItemCount = remainingItem.getCount();
+-            if (remainingItemCount != itemCountToMove) {
+-                origItemStack.setCount(removeOriginalItem ? originalItemCount - movedItemCount + remainingItemCount : originalItemCount);
+-                container.setItem(i, origItemStack);
++        // A plugin changing the transfer amount needs Paper's remainder accounting below.
++        if (vanillaPull && (!fireEvent || movedItem.getCount() == movedItemCount)) {
++            final ItemStack removed = container.removeItem(i, movedItemCount);
++            if (removed.isEmpty()) {
++                return false;
++            }
++            if (addItem(container, hopper, fireEvent ? movedItem : removed, null).isEmpty()) {
+                 container.setChanged();
+                 return true;
+             }
+             origItemStack.setCount(originalItemCount);
+-            container.setItem(i, origItemStack);
+-        } else {
+-            movedItem.setCount(movedItemCount);
+-
+-            if (!skipPullModeEventFire) {
+-                movedItem = callPullMoveEvent(hopper, container, movedItem);
+-                if (movedItem == null) { // cancelled
+-                    origItemStack.setCount(originalItemCount);
+-                    // Drastically improve performance by returning true.
+-                    // No plugin could have relied on the behavior of false as the other call
+-                    // site for IMIE did not exhibit the same behavior
+-                    return true;
+-                }
++            if (originalItemCount == 1) {
++                container.setItem(i, origItemStack);
+             }
+-
++        } else {
+             final ItemStack remainingItem = addItem(container, hopper, movedItem, null);
+             final int remainingItemCount = remainingItem.getCount();
+             if (remainingItemCount != movedItemCount) {
+@@ -353,7 +340,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             }
+             updatedContainer.setChanged();
+         }
+-        // Leaves end - Vanilla hopper
++        // Leaf end - Leaves: Vanilla hopper
+ 
+         if (level.paperConfig().hopper.cooldownWhenFull) {
+             applyCooldown(hopper);
+@@ -413,7 +400,6 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     private static void applyCooldown(final Hopper hopper) {
+         if (hopper instanceof HopperBlockEntity blockEntity && blockEntity.getLevel() != null) {
+             blockEntity.setCooldown(blockEntity.getLevel().spigotConfig.hopperTransfer);
+-            blockEntity.skipNextSleepCheckAfterCooldown = true; // Leaves - Lithium Sleeping Block Entity
+         }
+     }
+ 
+@@ -464,8 +450,8 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+         Direction direction = self.facing.getOpposite();
+         // Leaves start - Lithium Sleeping Block Entity
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) {
+-            Boolean res = lithiumInsert(level, blockPos, self, container);
++        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && skipHopperEvents) { // Leaf - Leaves: Lithium Sleeping Block Entity
++            Boolean res = lithiumInsert(level, self, container, direction); // Leaf - Leaves: Lithium Sleeping Block Entity
+             if (res != null) {
+                 return res;
+             }
+@@ -562,7 +548,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             Direction direction = Direction.DOWN;
+             skipPullModeEventFire = skipHopperEvents; // Paper - Perf: Optimize Hoppers
+             // Leaves start - Lithium Sleeping Block Entity
+-            if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) {
++            if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && skipPullModeEventFire) { // Leaf - Leaves: Lithium Sleeping Block Entity
+                 Boolean res = lithiumExtract(level, hopper, container);
+                 if (res != null) {
+                     return res;
+@@ -624,6 +610,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.PICKUP); // CraftBukkit - add Bukkit remove cause
+         } else {
+             entity.setItem(result);
++            if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && container instanceof HopperBlockEntity) entity.lithium$trackHopperChanges(); // Leaf - Leaves: Lithium Sleeping Block Entity
+         }
+ 
+         return changed;
+@@ -689,12 +676,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+             if (success) {
+                 if (wasEmpty && container instanceof HopperBlockEntity hopperBlockEntity && !hopperBlockEntity.isOnCustomCooldown()) {
+-                    int skipTickCount = 0;
+-                    if (from instanceof HopperBlockEntity fromHopper && hopperBlockEntity.tickedGameTime >= fromHopper.tickedGameTime) {
+-                        skipTickCount = 1;
+-                    }
+-
+-                    hopperBlockEntity.setCooldown(hopperBlockEntity.level.spigotConfig.hopperTransfer - skipTickCount); // Spigot
++                    hopperBlockEntity.setReceivingCooldown(from); // Leaf - Leaves: Lithium Sleeping Block Entity
+                 }
+ 
+                 container.setChanged();
+@@ -831,20 +813,20 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         return true;
+     }
+ 
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    private void setReceivingCooldown(final @Nullable Container from) {
++        final long lastTick = this.tickWrapper == null ? this.tickedGameTime : this.tickWrapper.lithium$lastTickTime;
++        final int skipTickCount = from instanceof HopperBlockEntity sender && lastTick >= sender.tickedGameTime ? 1 : 0;
++        this.setCooldown(this.level.spigotConfig.hopperTransfer - skipTickCount);
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+     public void setCooldown(final int time) {
+-        // Leaves start - Lithium Sleeping Block Entity
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled) {
+-            if (time == 7) {
+-                if (this.tickedGameTime == Long.MAX_VALUE) {
+-                    this.sleepOnlyCurrentTick();
+-                } else {
+-                    this.wakeUpNow();
+-                }
+-            } else if (time > 0 && this.sleepingTicker != null) {
+-                this.wakeUpNow();
+-            }
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if (this.sleepingTicker != null) {
++            this.wakeUpNow();
+         }
+-        // Leaves end - Lithium Sleeping Block Entity
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+         this.cooldownTime = time;
+     }
+ 
+@@ -884,7 +866,8 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     @org.jetbrains.annotations.Nullable private net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper = null;
+     @org.jetbrains.annotations.Nullable private TickingBlockEntity sleepingTicker = null;
+     private long myModCountAtLastInsert, myModCountAtLastExtract, myModCountAtLastItemCollect;
+-    private boolean skipNextSleepCheckAfterCooldown = false;
++    private boolean lastExtractHadCandidate; // Leaf - Leaves: Lithium Sleeping Block Entity
++    private boolean lastExtractWasFiltered; // Leaf - Leaves: Vanilla hopper
+ 
+     private net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory insertionMode = net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory.UNKNOWN;
+     private net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory extractionMode = net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory.UNKNOWN;
+@@ -892,6 +875,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     //The currently used block inventories
+     @Nullable
+     private Container insertBlockInventory, extractBlockInventory;
++    private boolean insertBlockOccludes; // Leaf - Leaves: Lithium Sleeping Block Entity
+ 
+     //The currently used inventories (optimized type, if not present, skip optimizations)
+     private net.caffeinemc.mods.lithium.api.inventory.@Nullable LithiumInventory insertInventory, extractInventory;
+@@ -919,7 +903,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     private boolean shouldCheckSleep;
+ 
+     private void checkSleepingConditions() {
+-        if (this.cooldownTime > 0 || this.getLevel() == null || skipNextSleepCheckAfterCooldown) {
++        if (this.cooldownTime > 0 || this.getLevel() == null) { // Leaf - Leaves: Lithium Sleeping Block Entity
+             return;
+         }
+         if (isSleeping()) {
+@@ -979,13 +963,20 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+                     return;
+                 }
+             } else if (this.insertionMode == net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory.NO_BLOCK_INVENTORY) {
+-                BlockState hopperState = this.getBlockState();
+-                listenToInsertEntities = true;
++                listenToInsertEntities = !this.isInsertOccluded(this.getLevel()); // Leaf - Leaves: Lithium Sleeping Block Entity
+             } else {
+                 return;
+             }
+         }
+ 
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if ((listenToInsertEntities && this.insertInventoryEntityTracker == null)
++            || (listenToExtractEntities && this.extractInventoryEntityTracker == null)
++            || (listenToItemEntities && this.collectItemEntityTracker == null)
++            || !this.lithium$startSleeping()) {
++            return;
++        }
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+         if (listenToExtractTracker) {
+             ((net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker) this.extractBlockInventory).listenForContentChangesOnce(this.extractStackList, this);
+         }
+@@ -993,28 +984,45 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             ((net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker) this.insertBlockInventory).listenForContentChangesOnce(this.insertStackList, this);
+         }
+         if (listenToInsertEntities) {
+-            if (this.insertInventoryEntityTracker == null) {
+-                return;
+-            }
+             this.insertInventoryEntityTracker.listenToEntityMovementOnce(this);
+         }
+         if (listenToExtractEntities) {
+-            if (this.extractInventoryEntityTracker == null) {
+-                return;
+-            }
+             this.extractInventoryEntityTracker.listenToEntityMovementOnce(this);
+         }
+         if (listenToItemEntities) {
+-            if (this.collectItemEntityTracker == null) {
+-                return;
+-            }
+             this.collectItemEntityTracker.listenToEntityMovementOnce(this);
+         }
+ 
+         this.listenForContentChangesOnce(thisStackList, this);
+-        lithium$startSleeping();
+     }
+ 
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    @Override
++    public boolean lithium$startSleeping() {
++        if (!net.caffeinemc.mods.lithium.common.block.entity.SleepingBlockEntity.super.lithium$startSleeping()) {
++            return false;
++        }
++        // Only the listener that woke the hopper was consumed. A locked hopper needs no new listeners.
++        this.lithium$stopForwardingContentChanges(this);
++        if (this.extractBlockInventory instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker tracker) {
++            tracker.lithium$stopForwardingContentChanges(this);
++        }
++        if (this.insertBlockInventory instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_change_tracking.InventoryChangeTracker tracker) {
++            tracker.lithium$stopForwardingContentChanges(this);
++        }
++        if (this.insertInventoryEntityTracker != null) {
++            this.insertInventoryEntityTracker.stopListeningToEntityMovement(this);
++        }
++        if (this.extractInventoryEntityTracker != null) {
++            this.extractInventoryEntityTracker.stopListeningToEntityMovement(this);
++        }
++        if (this.collectItemEntityTracker != null) {
++            this.collectItemEntityTracker.stopListeningToEntityMovement(this);
++        }
++        return true;
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+     @Override
+     public void lithium$setSleepingTicker(final @Nullable TickingBlockEntity sleepingTicker) {
+         this.sleepingTicker = sleepingTicker;
+@@ -1036,26 +1044,6 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         return tickWrapper;
+     }
+ 
+-    @Override
+-    public boolean lithium$startSleeping() {
+-        if (this.isSleeping()) {
+-            return false;
+-        }
+-
+-        net.minecraft.world.level.chunk.LevelChunk.RebindableTickingBlockEntityWrapper tickWrapper = this.lithium$getTickWrapper();
+-        if (tickWrapper != null) {
+-            this.lithium$setSleepingTicker(tickWrapper.ticker);
+-            tickWrapper.rebind(net.caffeinemc.mods.lithium.common.block.entity.SleepingBlockEntity.SLEEPING_BLOCK_ENTITY_TICKER);
+-
+-            // Set the last tick time to max value, so other hoppers transferring into this hopper will set it to 7gt
+-            // cooldown. Then when waking up, we make sure to not tick this hopper in the same gametick.
+-            // This makes the observable hopper cooldown not be different from vanilla.
+-            this.tickedGameTime = Long.MAX_VALUE;
+-            return true;
+-        }
+-        return false;
+-    }
+-
+     @Override
+     public void lithium$handleEntityMovement(Object category) {
+         this.wakeUpNow();
+@@ -1140,7 +1128,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     private void invalidateInsertionData() {
+         if (this.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+             if (this.insertInventoryEntityTracker != null) {
+-                this.insertInventoryEntityTracker.unRegister(serverLevel);
++                this.insertInventoryEntityTracker.unRegister(serverLevel, this); // Leaf - Leaves: Lithium Sleeping Block Entity
+                 this.insertInventoryEntityTracker = null;
+                 this.insertInventoryEntityBox = null;
+                 this.insertInventoryEntityFailedSearchTime = 0L;
+@@ -1168,13 +1156,13 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     private void invalidateExtractionData() {
+         if (this.level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+             if (this.extractInventoryEntityTracker != null) {
+-                this.extractInventoryEntityTracker.unRegister(serverLevel);
++                this.extractInventoryEntityTracker.unRegister(serverLevel, this); // Leaf - Leaves: Lithium Sleeping Block Entity
+                 this.extractInventoryEntityTracker = null;
+                 this.extractInventoryEntityBox = null;
+                 this.extractInventoryEntityFailedSearchTime = 0L;
+             }
+             if (this.collectItemEntityTracker != null) {
+-                this.collectItemEntityTracker.unRegister(serverLevel);
++                this.collectItemEntityTracker.unRegister(serverLevel, this); // Leaf - Leaves: Lithium Sleeping Block Entity
+                 this.collectItemEntityTracker = null;
+                 this.collectItemEntityBox = null;
+                 this.collectItemEntityTrackerWasEmpty = false;
+@@ -1215,6 +1203,13 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         );
+     }
+ 
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    private static boolean isIncompleteDoubleChest(final @Nullable Container inventory, final BlockState state) {
++        // Paper returns the available half until the other half loads, without changing this half's block state.
++        return inventory instanceof ChestBlockEntity && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE;
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+     public @Nullable Container lithium$getExtractBlockInventory(final Level world, final BlockPos extractBlockPos, final BlockState extractBlockState) {
+         Container blockInventory = this.extractBlockInventory;
+         if (this.extractionMode == net.caffeinemc.mods.lithium.common.hopper.HopperCachingState.BlockInventory.NO_BLOCK_INVENTORY) {
+@@ -1245,6 +1240,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+         //No Cached Inventory: Get like vanilla and cache
+         blockInventory = getBlockContainer(world, extractBlockPos, extractBlockState);
++        if (isIncompleteDoubleChest(blockInventory, extractBlockState)) return blockInventory; // Leaf - Leaves: Lithium Sleeping Block Entity
+         blockInventory = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.replaceDoubleInventory(blockInventory);
+         this.cacheExtractBlockInventory(blockInventory);
+         return blockInventory;
+@@ -1286,7 +1282,9 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         BlockPos insertBlockPos = this.getBlockPos().relative(direction);
+         BlockState blockState = world.getBlockState(insertBlockPos);
+         blockInventory = getBlockContainer(world, insertBlockPos, blockState);
++        if (isIncompleteDoubleChest(blockInventory, blockState)) return blockInventory; // Leaf - Leaves: Lithium Sleeping Block Entity
+         blockInventory = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.replaceDoubleInventory(blockInventory);
++        this.insertBlockOccludes = blockInventory == null && blockState.getBukkitMaterial().isOccluding(); // Leaf - Leaves: Lithium Sleeping Block Entity
+         this.cacheInsertBlockInventory(blockInventory);
+         return blockInventory;
+     }
+@@ -1301,9 +1299,15 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         );
+     }
+ 
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    private boolean isInsertOccluded(final Level world) {
++        return this.insertBlockOccludes && world.paperConfig().hopper.ignoreOccludingBlocks;
++    }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
++
+     public @Nullable Container getInsertInventory0(final Level world) {
+         Container blockInventory = this.lithium$getInsertBlockInventory(world);
+-        if (blockInventory != null) {
++        if (blockInventory != null || this.isInsertOccluded(world)) { // Leaf - Leaves: Lithium Sleeping Block Entity
+             return blockInventory;
+         }
+ 
+@@ -1514,69 +1518,60 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         return itemEntities;
+     }
+ 
+-    private static @Nullable Boolean lithiumInsert(final Level world, final BlockPos pos, final HopperBlockEntity hopperBlockEntity, final @Nullable Container insertInventory) {
+-        if (insertInventory == null || hopperBlockEntity instanceof net.minecraft.world.WorldlyContainer) {
++    // Leaf start - Leaves: Lithium Sleeping Block Entity
++    private void cooldownOnFailedTransfer(final Level world) {
++        if (world.paperConfig().hopper.cooldownWhenFull) {
++            this.setCooldown(world.spigotConfig.hopperTransfer);
++        }
++    }
++
++    private static @Nullable Boolean lithiumInsert(final Level world, final HopperBlockEntity hopperBlockEntity, final Container insertInventory, final Direction fromDirection) {
++        if (hopperBlockEntity instanceof net.minecraft.world.WorldlyContainer) {
+             //call the vanilla code to allow other mods inject features
+             //e.g. carpet mod allows hoppers to insert items into wool blocks
+             return null;
+         }
+ 
+         net.caffeinemc.mods.lithium.common.hopper.LithiumStackList hopperStackList = net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackList(hopperBlockEntity);
+-        if (hopperBlockEntity.insertInventory == insertInventory && hopperStackList.getModCount() == hopperBlockEntity.myModCountAtLastInsert) {
+-            if (hopperBlockEntity.insertStackList != null && hopperBlockEntity.insertStackList.getModCount() == hopperBlockEntity.insertStackListModCount) {
+-//                ComparatorUpdatePattern.NO_UPDATE.apply(hopperBlockEntity, hopperStackList); //commented because it's a noop, Hoppers do not send useless comparator updates
+-                return false;
+-            }
++        final net.caffeinemc.mods.lithium.common.hopper.LithiumStackList destination = hopperBlockEntity.insertInventory == insertInventory ? hopperBlockEntity.insertStackList : null;
++        if (destination != null && hopperStackList.getModCount() == hopperBlockEntity.myModCountAtLastInsert && destination.getModCount() == hopperBlockEntity.insertStackListModCount) {
++            hopperBlockEntity.cooldownOnFailedTransfer(world);
++            return false;
+         }
+ 
+-        boolean insertInventoryWasEmptyHopperNotDisabled = insertInventory instanceof HopperBlockEntity hopperInv &&
+-            !hopperInv.isOnCustomCooldown() && hopperBlockEntity.insertStackList != null &&
+-            hopperBlockEntity.insertStackList.getOccupiedSlots() == 0;
+-
+-        boolean insertInventoryHandlesModdedCooldown =
+-            insertInventory.canReceiveTransferCooldown() &&
+-                hopperBlockEntity.insertStackList != null ?
+-                hopperBlockEntity.insertStackList.getOccupiedSlots() == 0 :
+-                insertInventory.isEmpty();
++        // Paper checks the exposed face before firing PrepareHopperTransferEvent or applying a failed transfer cooldown.
++        if (destination != null && !(insertInventory instanceof WorldlyContainer)
++            ? destination.getFullSlots() == destination.size() : isFullContainer(insertInventory, fromDirection)) {
++            return false;
++        }
+ 
+-        skipPushModeEventFire = skipHopperEvents;
+         final long disallowedSlots = callPrepareTransferEvent(world, hopperBlockEntity, insertInventory, true); // Paper - Add PrepareHopperTransferEvent
+-        //noinspection ConstantConditions
+-        if (!(hopperBlockEntity.insertInventory == insertInventory && hopperBlockEntity.insertStackList.getFullSlots() == hopperBlockEntity.insertStackList.size())) {
+-            Direction fromDirection = hopperBlockEntity.facing.getOpposite();
+-            int size = hopperStackList.size();
+-            for (int i = 0; i < size; ++i) {
+-                if (isSlotDisallowed(disallowedSlots, i)) continue; // Paper - Add PrepareHopperTransferEvent
+-                ItemStack transferStack = hopperStackList.get(i);
+-                if (!transferStack.isEmpty()) {
+-                    if (!skipPushModeEventFire && canTakeItemFromContainer(insertInventory, hopperBlockEntity, transferStack, i, Direction.DOWN)) {
+-                        transferStack = callPushMoveEvent(insertInventory, transferStack, hopperBlockEntity);
+-                        if (transferStack == null) { // cancelled
+-                            break;
+-                        }
+-                    }
+-                    boolean transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(insertInventory, transferStack, fromDirection);
+-                    if (transferSuccess) {
+-                        if (insertInventoryWasEmptyHopperNotDisabled) {
+-                            HopperBlockEntity receivingHopper = (HopperBlockEntity) insertInventory;
+-                            int k = 8;
+-                            if (receivingHopper.tickedGameTime >= hopperBlockEntity.tickedGameTime) {
+-                                k = 7;
+-                            }
+-                            receivingHopper.setCooldown(k);
+-                        }
+-                        if (insertInventoryHandlesModdedCooldown) {
+-                            insertInventory.setTransferCooldown(hopperBlockEntity.tickedGameTime);
+-                        }
+-                        insertInventory.setChanged();
+-                        return true;
+-                    }
++        final boolean handlesCooldown = insertInventory.canReceiveTransferCooldown();
++        final boolean wasEmpty = (insertInventory instanceof HopperBlockEntity || handlesCooldown)
++            && (destination != null ? destination.getOccupiedSlots() == 0 : insertInventory.isEmpty());
++        boolean foundItem = false;
++        for (int i = 0, size = hopperStackList.size(); i < size; ++i) {
++            if (isSlotDisallowed(disallowedSlots, i)) continue; // Paper - Add PrepareHopperTransferEvent
++            ItemStack transferStack = hopperStackList.get(i);
++            if (transferStack.isEmpty()) continue;
++            foundItem = true;
++            if (net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveItems(insertInventory, transferStack, fromDirection, world.spigotConfig.hopperAmount)) {
++                if (wasEmpty && insertInventory instanceof HopperBlockEntity receiver && !receiver.isOnCustomCooldown()) {
++                    receiver.setReceivingCooldown(hopperBlockEntity);
+                 }
++                if (wasEmpty && handlesCooldown) {
++                    insertInventory.setTransferCooldown(hopperBlockEntity.tickedGameTime);
++                }
++                insertInventory.setChanged();
++                return true;
+             }
+         }
+-        hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
+-        if (hopperBlockEntity.insertStackList != null) {
+-            hopperBlockEntity.insertStackListModCount = hopperBlockEntity.insertStackList.getModCount();
++        if (foundItem) {
++            hopperBlockEntity.cooldownOnFailedTransfer(world);
++            if (destination != null) {
++                hopperBlockEntity.myModCountAtLastInsert = hopperStackList.getModCount();
++                hopperBlockEntity.insertStackListModCount = destination.getModCount();
++            }
+         }
+         return false;
+     }
+@@ -1590,14 +1585,31 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+             return null; //from inventory is not an optimized inventory, vanilla fallback
+         }
+ 
++        // Leaf start - Leaves: Vanilla hopper
++        final boolean vanillaSingle = org.dreeam.leaf.config.modules.gameplay.VanillaHopper.enabled && world.spigotConfig.hopperAmount == 1;
++        final boolean observed = (world.spigotConfig.hopperAmount > 1 || !(from instanceof HopperBlockEntity))
++            && from instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_comparator_tracking.ComparatorTracker tracker
++            && tracker.lithium$hasAnyComparatorNearby();
++        if (observed && !vanillaSingle) {
++            return null;
++        }
++        // A comparator can be placed after a filtered failure. Never replay that result as an unfiltered pull.
++        final net.caffeinemc.mods.lithium.api.inventory.LithiumInventory source = hopperBlockEntity.extractInventory;
++        final long observedMask = observed ? callPrepareTransferEvent(world, from, to, false) : 0L;
++        final boolean canReplay = !observed || (observedMask == 0L && !hopperBlockEntity.lastExtractWasFiltered);
++
+         net.caffeinemc.mods.lithium.common.hopper.LithiumStackList hopperStackList = net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackList(hopperBlockEntity);
+-        net.caffeinemc.mods.lithium.common.hopper.LithiumStackList fromStackList = hopperBlockEntity.extractStackList;
++        net.caffeinemc.mods.lithium.common.hopper.LithiumStackList fromStackList = source == hopperBlockEntity.extractInventory
++            ? hopperBlockEntity.extractStackList : net.caffeinemc.mods.lithium.common.hopper.InventoryHelper.getLithiumStackList(source);
++        // Leaf end - Leaves: Vanilla hopper
+ 
+-        if (hopperStackList.getModCount() == hopperBlockEntity.myModCountAtLastExtract) {
++        if (canReplay && fromStackList == hopperBlockEntity.extractStackList && hopperStackList.getModCount() == hopperBlockEntity.myModCountAtLastExtract) { // Leaf - Leaves: Vanilla hopper
+             if (fromStackList.getModCount() == hopperBlockEntity.extractStackListModCount) {
+                 if (!(from instanceof net.caffeinemc.mods.lithium.common.block.entity.inventory_comparator_tracking.ComparatorTracker comparatorTracker) || comparatorTracker.lithium$hasAnyComparatorNearby()) {
+-                    //noinspection CollectionAddedToSelf
+-                    fromStackList.runComparatorUpdatePatternOnFailedExtract(fromStackList, from);
++                    fromStackList.runComparatorUpdatePatternOnFailedExtract(from, null, null, 0); // Leaf - Leaves: Lithium Sleeping Block Entity
++                }
++                if (hopperBlockEntity.lastExtractHadCandidate) {
++                    hopperBlockEntity.cooldownOnFailedTransfer(world);
+                 }
+                 return false;
+             }
+@@ -1605,43 +1617,62 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+         int[] availableSlots = from instanceof WorldlyContainer ? ((WorldlyContainer) from).getSlotsForFace(Direction.DOWN) : null;
+         int fromSize = availableSlots != null ? availableSlots.length : from.getContainerSize();
+-        final long disallowedSlots = callPrepareTransferEvent(world, from, to, false); // Paper - Add PrepareHopperTransferEvent
++        final long disallowedSlots = observed ? observedMask : callPrepareTransferEvent(world, from, to, false); // Leaf - Leaves: Vanilla hopper
++        boolean foundItem = false;
+         for (int i = 0; i < fromSize; i++) {
+-            if (isSlotDisallowed(disallowedSlots, i)) continue; // Paper - Add PrepareHopperTransferEvent
+             int fromSlot = availableSlots != null ? availableSlots[i] : i;
++            if (isSlotDisallowed(disallowedSlots, fromSlot)) continue; // Leaf - Leaves: Lithium Sleeping Block Entity
+             ItemStack itemStack = fromStackList.get(fromSlot);
+             if (!itemStack.isEmpty() && canTakeItemFromContainer(to, from, itemStack, fromSlot, Direction.DOWN)) {
+-                if (!skipPullModeEventFire) {
+-                    itemStack = callPullMoveEvent(to, from, itemStack);
+-                    if (itemStack == null) { // cancelled
+-                        return true;
++                foundItem = true;
++                final int originalCount = itemStack.getCount(); // Leaf - Leaves: Vanilla hopper
++                final int amount = Math.min(world.spigotConfig.hopperAmount, originalCount); // Leaf - Leaves: Vanilla hopper
++                if (amount <= 0) continue;
++                //calling removeStack is necessary due to its side effects (markDirty in LootableContainerBlockEntity)
++                ItemStack takenItem = from.removeItem(fromSlot, amount);
++                boolean transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveItems(to, takenItem, null, amount);
++                // Leaf start - Leaves: Vanilla hopper
++                if (vanillaSingle && !transferSuccess && !takenItem.isEmpty()) {
++                    itemStack.setCount(originalCount);
++                    if (originalCount == 1) {
++                        from.setItem(fromSlot, itemStack);
++                    }
++                    // Only undo the removal and restoration, leaving any other inventory changes visible.
++                    fromStackList.rollbackModCount(2, fromSlot);
++                } else if (!takenItem.isEmpty()) {
++                    // Return only the remainder, including when the destination accepted part of the batch.
++                    ItemStack restoredStack = fromStackList.get(fromSlot);
++                    if (restoredStack.isEmpty()) {
++                        from.setItem(fromSlot, takenItem);
++                    } else {
++                        restoredStack.grow(takenItem.getCount());
++                        // Vanilla restores the stack in place. Calling setItem also sends a comparator update.
++                        if (amount != 1 || !org.dreeam.leaf.config.modules.gameplay.VanillaHopper.enabled) {
++                            from.setItem(fromSlot, restoredStack);
++                        }
+                     }
+                 }
+-                //calling removeStack is necessary due to its side effects (markDirty in LootableContainerBlockEntity)
+-                ItemStack takenItem = from.removeItem(fromSlot, 1);
+-                assert !takenItem.isEmpty();
+-                boolean transferSuccess = net.caffeinemc.mods.lithium.common.hopper.HopperHelper.tryMoveSingleItem(to, takenItem, null);
++                // Leaf end - Leaves: Vanilla hopper
+                 if (transferSuccess) {
+                     to.setChanged();
+                     from.setChanged();
+                     return true;
+                 }
+-                //put the item back similar to vanilla
+-                ItemStack restoredStack = fromStackList.get(fromSlot);
+-                if (restoredStack.isEmpty()) {
+-                    restoredStack = takenItem;
+-                } else {
+-                    restoredStack.grow(1);
+-                }
+-                //calling setStack is necessary due to its side effects (markDirty in LootableContainerBlockEntity)
+-                from.setItem(fromSlot, restoredStack);
+             }
+         }
+-        hopperBlockEntity.myModCountAtLastExtract = hopperStackList.getModCount();
+-        if (fromStackList != null) {
++        // Leaf start - Leaves: Vanilla hopper
++        if (fromStackList == hopperBlockEntity.extractStackList) {
++            hopperBlockEntity.myModCountAtLastExtract = hopperStackList.getModCount();
+             hopperBlockEntity.extractStackListModCount = fromStackList.getModCount();
++            hopperBlockEntity.lastExtractHadCandidate = foundItem;
++            hopperBlockEntity.lastExtractWasFiltered = disallowedSlots != 0L;
++        }
++        // Leaf end - Leaves: Vanilla hopper
++        if (foundItem) {
++            hopperBlockEntity.cooldownOnFailedTransfer(world);
+         }
+         return false;
+     }
++    // Leaf end - Leaves: Lithium Sleeping Block Entity
+     // Leaves end - Lithium Sleeping Block Entity
+ }
+diff --git a/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java b/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
+index 9b853009f4e059a7694181364f58ad53bf9f81ad..bbbc11f7a2bffcf858c21d272e7f75cd07d88a7b 100644
+--- a/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkSensorBlockEntity.java
+@@ -45,11 +45,12 @@ public class SculkSensorBlockEntity extends BlockEntity implements GameEventList
+         this.lastVibrationFrequency = input.getIntOr("last_vibration_frequency", 0);
+         this.vibrationData = input.read("listener", VibrationSystem.Data.CODEC).orElseGet(VibrationSystem.Data::new);
+         this.rangeOverride = input.getInt(PAPER_LISTENER_RANGE_NBT_KEY).orElse(null); // Paper start - Configurable sculk sensor listener range
+-        // Leaves start - Lithium Sleeping Block Entity
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && vibrationData.getSelectionStrategy().chosenCandidate(Long.MAX_VALUE).isPresent()) {
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled
++            && (this.vibrationData.getCurrentVibration() != null || this.vibrationData.getSelectionStrategy().chosenCandidate(Long.MAX_VALUE).isPresent())) {
+             this.wakeUpNow();
+         }
+-        // Leaves end - Lithium Sleeping Block Entity
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+     }
+ 
+     protected static final String PAPER_LISTENER_RANGE_NBT_KEY = "Paper.ListenerRange"; // Paper - Configurable sculk sensor listener range
+diff --git a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
+index 5835d54c3e855085383f22424f3c36fbc74a7721..2176b9e3f25434462f69f9980504356ba3b75723 100644
+--- a/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/SculkShriekerBlockEntity.java
+@@ -79,11 +79,12 @@ public class SculkShriekerBlockEntity extends BlockEntity implements GameEventLi
+         super.loadAdditional(input);
+         this.warningLevel = input.getIntOr("warning_level", 0);
+         this.vibrationData = input.read("listener", VibrationSystem.Data.CODEC).orElseGet(VibrationSystem.Data::new);
+-        // Leaves start - Lithium Sleeping Block Entity
+-        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && this.vibrationData.getSelectionStrategy().chosenCandidate(Long.MAX_VALUE).isPresent()) {
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled
++            && (this.vibrationData.getCurrentVibration() != null || this.vibrationData.getSelectionStrategy().chosenCandidate(Long.MAX_VALUE).isPresent())) {
+             this.wakeUpNow();
+         }
+-        // Leaves end - Lithium Sleeping Block Entity
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
+index 29e7709a76834db40d6031262c55d3f39dda60df..6ee09cdb57f83bc263ee20533026c717c3a370bc 100644
+--- a/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ShulkerBoxBlockEntity.java
+@@ -82,6 +82,7 @@ public class ShulkerBoxBlockEntity extends RandomizableContainerBlockEntity impl
+     @Override
+     public void setMaxStackSize(int size) {
+         this.maxStack = size;
++        if (this.itemStacks instanceof net.caffeinemc.mods.lithium.common.hopper.LithiumStackList list) list.setMaxCountPerStack(size); // Leaf - Leaves: Lithium Sleeping Block Entity
+     }
+     // CraftBukkit end
+ 
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index da24210378e1e0ec4a42b60688e63fb58beeb587..c33987de24b7cafe6e4545d441503da65237241a 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -529,6 +529,16 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+             }
+         }
+ 
++        // Leaf start - Leaves: Lithium Sleeping Block Entity
++        if (org.dreeam.leaf.config.modules.opt.SleepingBlockEntity.enabled && this.loaded && (flags & Block.UPDATE_NEIGHBORS) == 0) {
++            final boolean inventoryChange = oldState.hasBlockEntity() || state.hasBlockEntity()
++                || oldState.getBlock() instanceof net.minecraft.world.WorldlyContainerHolder || newBlock instanceof net.minecraft.world.WorldlyContainerHolder;
++            if (inventoryChange || (blockChanged && this.level.paperConfig().hopper.ignoreOccludingBlocks
++                && oldState.getBukkitMaterial().isOccluding() != state.getBukkitMaterial().isOccluding())) {
++                net.caffeinemc.mods.lithium.common.hopper.HopperHelper.updateHopperOnUpdateSuppression(this.level, pos, this, inventoryChange);
++            }
++        }
++        // Leaf end - Leaves: Lithium Sleeping Block Entity
+         this.markUnsaved();
+         return oldState;
+     }
+@@ -1099,6 +1109,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     public static class RebindableTickingBlockEntityWrapper implements TickingBlockEntity { // Leaves - Lithium Sleeping Block Entity - private -> public
+         public TickingBlockEntity ticker; // Leaves - private -> public
++        public long lithium$lastTickTime; // Leaf - Leaves: Lithium Sleeping Block Entity
+         private BlockPos cachedPos; // Leaf - Cache tile entity position
+         private @Nullable BlockEntity blockEntityReference = null; // Leaf - Improve BlockEntity ticking isRemoved check
+ 

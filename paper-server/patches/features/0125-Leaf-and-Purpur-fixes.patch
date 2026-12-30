@@ -1,0 +1,135 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Wed, 30 Dec 2026 16:04:27 -0500
+Subject: [PATCH] Leaf and Purpur: fixes
+
+
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 60b65e7d6889e31d498a5797868fc595f1530d98..281711efaacc41ab062514a716e7aab0f5461c60 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -3411,20 +3411,22 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+             this.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.TELEPORT);
+         }
+ 
+-        ServerLevel toLevel = ((org.bukkit.craftbukkit.CraftWorld) to.getWorld()).getHandle();
+-        if (this.level() == toLevel) {
+-            this.connection.internalTeleport(to);
+-        } else {
+-            this.teleport(new TeleportTransition(
+-                toLevel,
+-                org.bukkit.craftbukkit.util.CraftLocation.toVec3(to),
+-                Vec3.ZERO,
+-                to.getYaw(),
+-                to.getPitch(),
+-                net.minecraft.world.entity.Relative.ALL,
+-                TeleportTransition.DO_NOTHING
+-            ).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN));
+-        }
++        ServerLevel toLevel = to.getWorld() != null ? ((org.bukkit.craftbukkit.CraftWorld) to.getWorld()).getHandle() : this.level();
++        toLevel.getChunkSource().addTicketWithRadius(
++            net.minecraft.server.level.TicketType.POST_TELEPORT,
++            new net.minecraft.world.level.ChunkPos(net.minecraft.util.Mth.floor(to.getX()) >> 4, net.minecraft.util.Mth.floor(to.getZ()) >> 4),
++            1
++        );
++
++        this.teleport(new TeleportTransition(
++            toLevel,
++            org.bukkit.craftbukkit.util.CraftLocation.toVec3(to),
++            Vec3.ZERO,
++            to.getYaw(),
++            to.getPitch(),
++            java.util.Collections.emptySet(),
++            TeleportTransition.DO_NOTHING
++        ).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.PLUGIN));
+     }
+     // Purpur end - Add option to teleport to spawn if outside world border
+ 
+diff --git a/net/minecraft/world/clock/ServerClockManager.java b/net/minecraft/world/clock/ServerClockManager.java
+index 4d1e7c17b5da6d7a615cce41af3923246327b759..8b2acd0ece3331b0fe2d32450a8bb13c37c4975e 100644
+--- a/net/minecraft/world/clock/ServerClockManager.java
++++ b/net/minecraft/world/clock/ServerClockManager.java
+@@ -78,7 +78,14 @@ public class ServerClockManager extends SavedData implements ClockManager {
+                 clockInstance.rate *= incrementTicks;
+                 clockInstance.tick();
+                 clockInstance.rate = rate;
+-                if (incrementTicks != 1.0F) this.broadcastUpdates(worldClockHolder, clockInstance); // Leaf - Fix Pufferfish and Purpur patches - Don't spam time packets with default config
++                // Clients run the clock at rate * speed on their own, they only need to know when the speed changes
++                if (clockInstance.daylightCycleSpeed != incrementTicks) {
++                    clockInstance.daylightCycleSpeed = incrementTicks;
++                    this.broadcastUpdates(worldClockHolder, clockInstance);
++                } else if (incrementTicks != 1.0F && this.getGameTime() % 4 == 0 && (this.level == null || this.level.dimensionType().defaultClock().filter(worldClockHolder::equals).isPresent())) {
++                    // Pre-26.1 clients (ViaBackwards) don't get the rate and advance the day time by 1 per tick, keep the sky clock in sync for them
++                    this.broadcastUpdates(worldClockHolder, clockInstance);
++                }
+             }));
+             // Purpur end - Configurable daylight cycle
+             this.setDirty();
+@@ -199,7 +206,7 @@ public class ServerClockManager extends SavedData implements ClockManager {
+     ) {
+         if (player != null && player.level().dimensionType().defaultClock().filter(clock::equals).isPresent()) {
+             final boolean paused = !player.relativeTime || instance.paused || !this.advanceTime();
+-            return new ClockNetworkState(player.getPlayerTime(), instance.partialTick, paused ? 0.0F : instance.rate);
++            return new ClockNetworkState(player.getPlayerTime(), instance.partialTick, paused ? 0.0F : instance.rate * instance.daylightCycleSpeed); // Purpur - Configurable daylight cycle
+         }
+         return instance.packNetworkState(this.advanceTime());
+     }
+@@ -231,6 +238,7 @@ public class ServerClockManager extends SavedData implements ClockManager {
+         private float partialTick;
+         private float rate = 1.0F;
+         private boolean paused;
++        private float daylightCycleSpeed = 1.0F; // Purpur - Configurable daylight cycle
+ 
+         public void loadFrom(final ClockState state) {
+             this.totalTicks = state.totalTicks();
+@@ -274,7 +282,7 @@ public class ServerClockManager extends SavedData implements ClockManager {
+ 
+         public ClockNetworkState packNetworkState(final boolean advanceTime) { // Paper - per-world time
+             boolean paused = this.paused || !advanceTime;
+-            return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate);
++            return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate * this.daylightCycleSpeed); // Purpur - Configurable daylight cycle
+         }
+     }
+ }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 815bb25e2fe27b7cb0c4346158cf97ed317e77a0..27de9a39abdbc70c3c7988bae4832c78058e971b 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -393,7 +393,7 @@ public abstract class Entity
+     public int totalEntityAge; // Paper - age-like counter for all entities
+     private int lastTickTime; // Leaf - Rewrite entity despawn time
+     // public boolean activatedPriorityReset = false; // Pufferfish - DAB // Leaf - optimize entity activation
+-    public int activatedPriority = org.dreeam.leaf.config.modules.opt.DynamicActivationofBrain.maximumActivationPrio; // Pufferfish - DAB (golf score)
++    public int activatedPriority = 1; // Pufferfish - DAB (golf score)
+     public final io.papermc.paper.entity.activation.ActivationType activationType = io.papermc.paper.entity.activation.ActivationType.activationTypeFor(this); // Paper - EAR 2/tracking ranges
+     public @Nullable Boolean immuneToFire = null; // Purpur - Fire immune API
+     public boolean leaf$isWeakLoaded = false; // Leaf - Rewrite entity despawn time
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 37549c6e4e57cfffb92f1381dbe3ea45f3854896..ce9d94ef501d08d7749476f4d993328e482e89bc 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -481,7 +481,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+                     if (damagePerBlock > 0.0) {
+                         // Purpur start - Add option to teleport to spawn if outside world border
+                         if (this.level().purpurConfig.teleportIfOutsideBorder && this instanceof ServerPlayer serverPlayer) {
+-                            serverPlayer.teleport(org.bukkit.craftbukkit.util.CraftLocation.toBukkit(this.level().getLevelData().getRespawnData().pos(), this.level()));
++                            ServerLevel respawnLevel = serverPlayer.level().getServer().findRespawnDimension();
++                            net.minecraft.world.level.storage.LevelData.RespawnData respawnData = respawnLevel.getRespawnData();
++                            Vec3 spawnPos = Vec3.atBottomCenterOf(serverPlayer.adjustSpawnLocation(respawnLevel, respawnData.pos()));
++                            serverPlayer.teleport(new org.bukkit.Location(respawnLevel.getWorld(), spawnPos.x, spawnPos.y, spawnPos.z, respawnData.yaw(), respawnData.pitch()));
+                             return;
+                         }
+                         // Purpur end - Add option to teleport to spawn if outside world border
+diff --git a/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java b/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
+index 3b2427084996fc1dda0780911acbafd3ba492e75..801346fba8e4dc11af6c2f31c3089d32b083994f 100644
+--- a/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
++++ b/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
+@@ -297,7 +297,7 @@ public abstract class AbstractArrow extends Projectile {
+         while (this.isAlive()) {
+             Vec3 initialPosition = this.position();
+             ArrayList<EntityHitResult> entitiesHit = new ArrayList<>(this.findHitEntities(initialPosition, blockHitResult.getLocation()));
+-            entitiesHit.sort(Comparator.comparingDouble(c -> initialPosition.distanceToSqr(c.getEntity().position())));
++            entitiesHit.sort(Comparator.comparingDouble(c -> initialPosition.distanceToSqr(c.getLocation()))); // Leaf - Use hit location for piercing arrow sorting order
+             EntityHitResult firstEntityHit = entitiesHit.isEmpty() ? null : entitiesHit.getFirst();
+             Vec3 nextLocation = Objects.requireNonNullElse(firstEntityHit, blockHitResult).getLocation();
+             this.setPos(nextLocation);
