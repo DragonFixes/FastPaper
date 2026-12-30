@@ -236,8 +236,8 @@ final class FastPaperLabBatch2Tests {
     private static final int LIGHT_Y = 120;
     private static final int LIGHT_CHUNK_X = 6100;
     private static final int LIGHT_CHUNK_Z = 6100;
-    /** Per section, a handful of positions tick per draw: 20000 draws miss a block with probability below e^-20. */
-    private static final int LIGHT_TICK_SPEED = 20000;
+    /** Each draw ticks one of a section's 4096 blocks: 100000 draws miss a given block with probability e^-24. */
+    private static final int LIGHT_TICK_SPEED = 100000;
 
     /**
      * {@code fastpaper.randomTickLightChunk} (B2.2): {@code SnowLayerBlock#randomTick} and {@code IceBlock#randomTick}
