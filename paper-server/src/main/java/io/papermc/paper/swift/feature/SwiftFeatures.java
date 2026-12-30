@@ -30,6 +30,24 @@ public final class SwiftFeatures {
      */
     public static volatile boolean MULTIFACE_LOOPS = Boolean.parseBoolean(System.getProperty("swift.multifaceLoops", "true"));
 
+    /**
+     * {@code swift.lazyRegionAttributes} - a generation region builds its environment attribute layers when something
+     * asks for them, instead of once per region.
+     */
+    public static volatile boolean LAZY_REGION_ATTRIBUTES = Boolean.parseBoolean(System.getProperty("swift.lazyRegionAttributes", "true"));
+
+    /**
+     * {@code swift.fastHeightmapPriming} - heightmaps of a generating chunk are primed from the section storage, a row
+     * of blocks at a time, see {@link SwiftHeightmapPriming}.
+     */
+    public static volatile boolean FAST_HEIGHTMAP_PRIMING = Boolean.parseBoolean(System.getProperty("swift.fastHeightmapPriming", "true"));
+
+    /**
+     * {@code swift.uniformBlockCounts} - the block counts of a loaded section take storage words that hold one block
+     * state in one step.
+     */
+    public static volatile boolean UNIFORM_BLOCK_COUNTS = Boolean.parseBoolean(System.getProperty("swift.uniformBlockCounts", "true"));
+
     private SwiftFeatures() {
     }
 }

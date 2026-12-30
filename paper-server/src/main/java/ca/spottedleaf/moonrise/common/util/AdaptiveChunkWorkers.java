@@ -13,9 +13,11 @@ import org.slf4j.Logger;
  * Java thread priorities have no effect on Linux without special JVM flags, and a container CPU quota stalls the main
  * thread together with the workers, so the tick time is the signal that covers both.
  * <p>
+ * A running pregeneration task asks for all cores ({@link #requestAllCores}); the same tick time limits apply then.
+ * <p>
  * Inactive when {@code chunk-system.worker-threads} or {@code -D<brand>.WorkerThreadCount} names a count.
  */
-final class AdaptiveChunkWorkers {
+public final class AdaptiveChunkWorkers {
 
     private static final Logger LOGGER = LogUtils.getClassLogger();
 
@@ -31,6 +33,7 @@ final class AdaptiveChunkWorkers {
     private static final int RECENT_TICKS = 20;
 
     private static AdaptiveChunkWorkers running;
+    private static volatile boolean allCores;
 
     private final int base;
     private final int bootCores;
@@ -45,6 +48,11 @@ final class AdaptiveChunkWorkers {
         this.current = base;
     }
 
+    /** While on, workers may use every core and are added at each quiet check instead of every third. */
+    public static void requestAllCores(final boolean on) {
+        allCores = on;
+    }
+
     /** Replaces the running controller; {@code enabled = false} only stops it. */
     static synchronized void restart(final boolean enabled, final int base, final int cores) {
         stop();
@@ -52,7 +60,7 @@ final class AdaptiveChunkWorkers {
             return;
         }
         final int max = maxWorkers(cores, base);
-        if (max <= base) {
+        if (Math.max(max, cores) <= base) {
             return;
         }
         final AdaptiveChunkWorkers controller = new AdaptiveChunkWorkers(base, cores);
@@ -60,7 +68,9 @@ final class AdaptiveChunkWorkers {
         final Thread thread = new Thread(controller::run, PlatformHooks.get().getBrand() + " Chunk Worker Controller");
         thread.setDaemon(true);
         thread.start();
-        LOGGER.info("FastPaper adaptive chunk workers: " + base + " to " + max + ", depending on tick time");
+        if (max > base) {
+            LOGGER.info("FastPaper adaptive chunk workers: " + base + " to " + max + ", depending on tick time");
+        }
     }
 
     static synchronized void stop() {
@@ -113,7 +123,7 @@ final class AdaptiveChunkWorkers {
             this.quietChecks = 0;
             return this.current;
         }
-        if (this.current < max && ++this.quietChecks >= GROW_CHECKS) {
+        if (this.current < max && ++this.quietChecks >= (allCores ? 1 : GROW_CHECKS)) {
             this.quietChecks = 0;
             ++this.current;
         }
@@ -158,7 +168,8 @@ final class AdaptiveChunkWorkers {
         final int before = this.current;
         // availableProcessors follows the container's quota while the server runs
         final int cores = Math.min(this.bootCores, Runtime.getRuntime().availableProcessors());
-        final int workers = this.next(recent, average, MoonriseCommon.SERVER_GROUP.hasAnyTasks(), maxWorkers(cores, this.base));
+        final int max = allCores ? Math.max(this.base, cores) : maxWorkers(cores, this.base);
+        final int workers = this.next(recent, average, MoonriseCommon.SERVER_GROUP.hasAnyTasks(), max);
         if (workers != before) {
             this.apply(workers);
         }

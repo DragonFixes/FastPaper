@@ -1,20 +1,23 @@
 package io.papermc.paper.fastpaper.pregen;
 
+import ca.spottedleaf.moonrise.common.util.AdaptiveChunkWorkers;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
-import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.server.MinecraftServer;
@@ -34,11 +37,14 @@ final class Pregen {
     private static final double MIN_FREE_DISK_GB = number("fastpaper.pregen.minFreeDiskGb", 2.0);
     private static final double MAX_SERVER_FOLDER_GB = number("fastpaper.pregen.maxServerFolderGb", 0.0);
     private static final int MIN_FREE_HEAP_PERCENT = Integer.getInteger("fastpaper.pregen.minFreeHeapPercent", 10);
+    private static final boolean EXTRA_WORKERS = Boolean.parseBoolean(System.getProperty("fastpaper.pregen.extraWorkers", "true"));
     private static final boolean RESUME_ON_START = Boolean.parseBoolean(System.getProperty("fastpaper.pregen.resumeOnStart", "true"));
     private static final double GIGABYTE = 1024.0 * 1024.0 * 1024.0;
     private static final long FOLDER_CHECK_NANOS = 60_000_000_000L;
 
     private static final Map<String, PregenTask> TASKS = new ConcurrentSkipListMap<>();
+    /** Worlds whose saved task was looked for; weak, so that unloaded worlds can be collected. */
+    private static final Set<ServerLevel> CHECKED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final AtomicBoolean STARTED = new AtomicBoolean();
     private static volatile double serverFolderGigabytes;
 
@@ -66,17 +72,30 @@ final class Pregen {
         return TASKS;
     }
 
-    static int runningTasks() {
+    static int workingTasks() {
         int running = 0;
         for (final PregenTask task : TASKS.values()) {
-            if (!task.isPaused()) {
+            if (task.isWorking()) {
                 ++running;
             }
         }
         return Math.max(1, running);
     }
 
-    /** Starts the background thread that continues saved tasks once the server is up. Later calls do nothing. */
+    /** Lets the chunk system use every core while a task has work to do. */
+    static void updateWorkers() {
+        boolean working = false;
+        for (final PregenTask task : TASKS.values()) {
+            working |= task.isWorking();
+        }
+        AdaptiveChunkWorkers.requestAllCores(EXTRA_WORKERS && working);
+    }
+
+    static String keyOf(final ServerLevel level) {
+        return level.dimension().identifier().toString();
+    }
+
+    /** Starts the background thread that continues the saved tasks of each world once it is loaded. Later calls do nothing. */
     static void start() {
         if (!STARTED.getAndSet(true)) {
             thread("FastPaper Pregen", Pregen::background).start();
@@ -95,41 +114,45 @@ final class Pregen {
             while ((server = MinecraftServer.getServer()) == null || !server.isReady() || server.getTickCount() <= 0) {
                 Thread.sleep(500L);
             }
-            loadSaved();
+            long nextFolderCheck = System.nanoTime();
             while (!stopping()) {
-                if (MAX_SERVER_FOLDER_GB > 0.0 && !TASKS.isEmpty()) {
+                for (final ServerLevel level : server.getAllLevels()) {
+                    loadSaved(level);
+                }
+                if (MAX_SERVER_FOLDER_GB > 0.0 && !TASKS.isEmpty() && System.nanoTime() - nextFolderCheck >= 0L) {
                     serverFolderGigabytes = folderSize(Path.of("")) / GIGABYTE;
+                    nextFolderCheck = System.nanoTime() + FOLDER_CHECK_NANOS;
                 }
-                final long next = System.nanoTime() + FOLDER_CHECK_NANOS;
-                while (!stopping() && System.nanoTime() < next) {
-                    Thread.sleep(500L);
-                }
+                Thread.sleep(1000L);
             }
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
         }
     }
 
-    private static void loadSaved() {
-        if (!Files.isDirectory(PregenState.FOLDER)) {
-            return;
-        }
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(PregenState.FOLDER, "*.properties")) {
-            for (final Path file : files) {
-                try {
-                    final PregenTask task = new PregenTask(PregenState.read(file));
-                    if (add(task)) {
-                        if (!RESUME_ON_START && !task.isPaused()) {
-                            task.setPaused(true);
-                        }
-                        LOGGER.info("[Pregen] {}: found an unfinished task, {}", task.name(), task.describe());
-                    }
-                } catch (final IOException e) {
-                    LOGGER.warn("[Pregen] Could not read {}: {}", file, e.getMessage());
-                }
+    /** Continues the task saved in a world's folder, if there is one. Each loaded world is looked at once. */
+    static void loadSaved(final ServerLevel level) {
+        synchronized (CHECKED) {
+            if (!CHECKED.add(level)) {
+                return;
             }
-        } catch (final IOException e) {
-            LOGGER.warn("[Pregen] Could not list saved tasks", e);
+            final Path file = PregenState.fileOf(level);
+            if (!Files.isRegularFile(file)) {
+                return;
+            }
+            try {
+                final PregenTask task = new PregenTask(level, PregenState.read(file));
+                if (!RESUME_ON_START && !task.isPaused()) {
+                    task.setPaused(true);
+                }
+                if (add(task)) {
+                    LOGGER.info("[Pregen] {}: found an unfinished task, {}", task.name(), task.describe());
+                } else {
+                    CHECKED.remove(level); // the task of the world's previous instance is still ending
+                }
+            } catch (final IOException e) {
+                LOGGER.warn("[Pregen] Could not read {}: {}", file, e.getMessage());
+            }
         }
     }
 
@@ -146,10 +169,11 @@ final class Pregen {
 
     static void ended(final PregenTask task) {
         TASKS.remove(task.world, task);
+        updateWorkers();
     }
 
     /** Why no more chunks may be generated right now, or null. Once on hold, a little extra room is needed to go on. */
-    static @Nullable String holdReason(final ServerLevel level, final boolean onHold) {
+    static @Nullable String holdReason(final boolean onHold) {
         if (MIN_FREE_DISK_GB > 0.0) {
             try {
                 final double free = Files.getFileStore(Path.of("")).getUsableSpace() / GIGABYTE;

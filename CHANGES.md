@@ -1334,6 +1334,13 @@ differ.
 | Light checks at chunk edges skip blocks that cannot receive light | `swift.lightEdgeShortcut` |
 | Light sources of a new chunk are found by palette index | `swift.lightSourceScan` |
 | The visibility anti-xray reads a chunk once a player comes near. An unread chunk counts as opaque, so nothing hidden is shown | `swift.lazyVisibilityMasks` |
+| The biome tree is searched once per quart column, and depth is applied to the winners of each depth range | `swift.climateColumns` |
+| The noise fill turns 16 densities into a mask, writes the solid blocks from it and asks the aquifer only about the others | `swift.fillColumns` |
+| Each aquifer anchor's 12 locations are decoded once per chunk | `swift.aquiferAnchorTable` |
+| Direct surface writes do not take the block container's lock | `swift.surfaceUnlockedWrites` |
+| Heightmaps of a generating chunk are primed from section storage, a row at a time | `swift.fastHeightmapPriming` |
+| Generation regions build their environment attributes only when something asks for them | `swift.lazyRegionAttributes` |
+| Loading a section counts storage words that hold one block state in one step | `swift.uniformBlockCounts` |
 | Scheduling a generation step looks up each neighbour's holder once instead of twice | `swift.scheduleNeighbourReuse` (`-D` only) |
 
 All but the last are also in `config/fastpaper-global.yml` under `optimizations.*`, and all are on by default.
@@ -1356,11 +1363,18 @@ Radii are in blocks, and nothing closer to the center than the inner radius is g
 `/pregen start minecraft:war 0 0 13000 square 11000` makes a ring. `pause`, `resume`, `cancel`, `status` and `speed`
 control it (permission `fastpaper.command.pregen`).
 
-Regions are visited in a spiral from the center. Complete chunks are recognized from their region file without loading
+Cells of 4x4 regions are visited in a spiral from the center. Complete chunks are recognized from their region file without loading
 them. The task slows down above `pregen.max-mspt` and pauses by itself when disk space or heap runs low. On hosts with a
 disk quota set `pregen.max-server-folder-gb`, because the server cannot see the quota. Progress is kept in
-`fastpaper-pregen/`, and a region only counts as finished once its chunks are complete on disk. Chunks that fail three
-times are logged and skipped. **Settings:** `pregen.*` in `config/fastpaper-global.yml`.
+`fastpaper-pregen.properties` in the world's dimension folder, and a cell only counts as finished once its chunks are
+complete on disk. Chunks that fail three times are logged and skipped. **Settings:** `pregen.*` in
+`config/fastpaper-global.yml`.
+
+| While a task runs | Switch |
+|---|---|
+| Chunk workers may use every core while ticks are short, one more per quiet second | `pregen.extra-workers` |
+| The last two rows stay loaded, so the unfinished chunks ahead of them are not saved and read back | `pregen.keep-front-loaded` |
+| Chunks that only hold structure starts and biomes are not saved when they unload; they are generated again if needed | `pregen.drop-early-chunks` |
 
 ### Measured
 

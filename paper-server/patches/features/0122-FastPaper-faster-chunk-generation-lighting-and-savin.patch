@@ -72,6 +72,23 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
          if (chunkHolder == null) {
              throw new IllegalStateException("Missing chunkholder when required");
          }
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+index 8c4a7ee3797f4e234b173fe5ce644c6118464b77..4b6c8134cea9042cc2cbd48a32556ba1d7370bdd 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
+@@ -1725,6 +1725,12 @@ public final class NewChunkHolder {
+         if (!chunk.isUnsaved()) {
+             return false;
+         }
++        // FastPaper start - pregeneration: do not save chunks that are cheaper to generate again
++        if (unloading && chunk instanceof net.minecraft.world.level.chunk.ProtoChunk protoChunk
++            && io.papermc.paper.fastpaper.pregen.PregenHooks.canDrop(this.world, protoChunk)) {
++            return false;
++        }
++        // FastPaper end - pregeneration
+         try {
+             final SerializableChunkData chunkData;
+ 
 diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
 index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afbd785029f 100644
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
@@ -245,10 +262,32 @@ index b7a2ea42eb457cfb28a49094fe8dd1dfd6dbc417..1dd5ba3216ea4b5978330e370c52635c
      protected final int[] chunkCheckDelayedUpdatesNeighbour = new int[16 * 16];
  
 diff --git a/net/minecraft/server/level/WorldGenRegion.java b/net/minecraft/server/level/WorldGenRegion.java
-index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..286da7560d3f4968f833f291aac8961c5f109e65 100644
+index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e26f74af36 100644
 --- a/net/minecraft/server/level/WorldGenRegion.java
 +++ b/net/minecraft/server/level/WorldGenRegion.java
-@@ -565,6 +565,38 @@ public class WorldGenRegion implements WorldGenLevel {
+@@ -80,7 +80,7 @@ public class WorldGenRegion implements WorldGenLevel {
+     private final ChunkStep generatingStep;
+     private @Nullable Supplier<String> currentlyGenerating;
+     private final AtomicLong subTickCount = new AtomicLong();
+-    private final EnvironmentAttributeSystem environmentAttributes;
++    private @Nullable EnvironmentAttributeSystem environmentAttributes; // Swift - built on first use (swift.lazyRegionAttributes)
+     private final BiomeResolver uncachedBiomeResolver;
+     private final int centerChunkX;
+     private final int centerChunkZ;
+@@ -136,7 +136,11 @@ public class WorldGenRegion implements WorldGenLevel {
+         this.centerChunkX = centerPos.x();
+         this.centerChunkZ = centerPos.z();
+         this.writeRadius = generatingStep.blockStateWriteRadius();
+-        this.environmentAttributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
++        // Swift start - build the attribute layers on first use (swift.lazyRegionAttributes)
++        if (!io.papermc.paper.swift.feature.SwiftFeatures.LAZY_REGION_ATTRIBUTES) {
++            this.environmentAttributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
++        }
++        // Swift end - build the attribute layers on first use
+     }
+ 
+     public boolean isOldChunkAround(final ChunkPos pos, final int range) {
+@@ -565,6 +569,38 @@ public class WorldGenRegion implements WorldGenLevel {
          return this.getChunk(chunkX, chunkZ).getHeight(type, x & 15, z & 15) + 1;
      }
  
@@ -287,6 +326,348 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..286da7560d3f4968f833f291aac8961c
      @Override
      public void playSound(
          final @Nullable Entity except, final BlockPos pos, final SoundEvent sound, final SoundSource source, final float volume, final float pitch
+@@ -630,6 +666,14 @@ public class WorldGenRegion implements WorldGenLevel {
+ 
+     @Override
+     public EnvironmentAttributeReader environmentAttributes() {
+-        return this.environmentAttributes;
++        // Swift start - build the attribute layers on first use (swift.lazyRegionAttributes)
++        // The layers depend only on the biome registry, the dimension type and this region's biome manager, none of
++        // which change during the region's life, so the time of the build does not matter.
++        EnvironmentAttributeSystem attributes = this.environmentAttributes;
++        if (attributes == null) {
++            this.environmentAttributes = attributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
++        }
++        return attributes;
++        // Swift end - build the attribute layers on first use
+     }
+ }
+diff --git a/net/minecraft/util/SimpleBitStorage.java b/net/minecraft/util/SimpleBitStorage.java
+index 7b063fafacf032d951069c6a169b65db615fbdfb..f018f9860285582c955a6c620f3ff419b96ba8c4 100644
+--- a/net/minecraft/util/SimpleBitStorage.java
++++ b/net/minecraft/util/SimpleBitStorage.java
+@@ -422,12 +422,30 @@ public class SimpleBitStorage implements BitStorage {
+         final int size = this.size;
+ 
+         if (bits <= 6) {
++            // Swift start - count words holding a single value at once (swift.uniformBlockCounts)
++            final boolean uniformWords = io.papermc.paper.swift.feature.SwiftFeatures.UNIFORM_BLOCK_COUNTS;
++            long lowBits = 0L;
++            for (int i = 0; i < valuesPerLong; ++i) {
++                lowBits |= 1L << (i * bits);
++            }
++            // Swift end - count words holding a single value at once
+             final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry[] byPaletteId = new ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry[1 << bits];
+             final java.util.List<ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry> ret = new java.util.ArrayList<>(1 << bits);
+ 
+             int index = 0;
+ 
+             for (long value : this.data) {
++                // Swift start - count words holding a single value at once (swift.uniformBlockCounts)
++                // Only for values already in the list, which keeps its first-seen order, and without coordinates.
++                if (uniformWords && value == (value & mask) * lowBits && index + valuesPerLong <= size) {
++                    final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry entry = byPaletteId[(int)(value & mask)];
++                    if (entry != null && entry.coords == null) {
++                        entry.count += valuesPerLong;
++                        index += valuesPerLong;
++                        continue;
++                    }
++                }
++                // Swift end - count words holding a single value at once
+                 int li = 0;
+                 do {
+                     final int paletteIdx = (int)(value & mask);
+diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
+index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea3c020c2c 100644
+--- a/net/minecraft/world/level/biome/Climate.java
++++ b/net/minecraft/world/level/biome/Climate.java
+@@ -368,6 +368,258 @@ public class Climate {
+         }
+         // Paper end - optimise chunk generation
+ 
++        // Swift start - climate columns (swift.climateColumns)
++        private static final int SWIFT_MAX_DEPTHS = 8;
++        private volatile @Nullable SwiftColumnTree<T> swift$columnTree;
++        private volatile boolean swift$noColumnTree;
++
++        /** A column search for {@code columns} quart columns, or null when this tree is too small or has too many depth ranges. */
++        public @Nullable SwiftColumnSearch swift$columnSearch(final int columns) {
++            SwiftColumnTree<T> tree = this.swift$columnTree;
++            if (tree == null) {
++                if (this.swift$noColumnTree) {
++                    return null;
++                }
++                tree = this.root instanceof Climate.RTree.SubTree<T> subTree ? SwiftColumnTree.create(subTree) : null;
++                if (tree == null) {
++                    this.swift$noColumnTree = true;
++                    return null;
++                }
++                this.swift$columnTree = tree;
++            }
++            return new SwiftColumnSearch(tree, columns);
++        }
++
++        /**
++         * The tree with depth taken out: child bounds over the other six parameters, and leaves sorted into groups that
++         * share one depth range (the overworld has a handful). A leaf's distance is its cost, the six parameters' part,
++         * plus the depth part, which is the same for its whole group.
++         */
++        private static final class SwiftColumnTree<T> {
++            private final SwiftColumnNode<T> root;
++            private final long[] minDepth;
++            private final long[] maxDepth;
++
++            private SwiftColumnTree(final SwiftColumnNode<T> root, final long[] minDepth, final long[] maxDepth) {
++                this.root = root;
++                this.minDepth = minDepth;
++                this.maxDepth = maxDepth;
++            }
++
++            private static <T> @Nullable SwiftColumnTree<T> create(final Climate.RTree.SubTree<T> root) {
++                final java.util.ArrayList<Climate.Parameter> depths = new java.util.ArrayList<>();
++                final SwiftColumnNode<T> node = SwiftColumnNode.create(root, depths, new int[1]);
++                if (node == null) {
++                    return null;
++                }
++                final long[] minDepth = new long[depths.size()];
++                final long[] maxDepth = new long[depths.size()];
++                for (int i = 0; i < minDepth.length; i++) {
++                    minDepth[i] = depths.get(i).min();
++                    maxDepth[i] = depths.get(i).max();
++                }
++                return new SwiftColumnTree<>(node, minDepth, maxDepth);
++            }
++        }
++
++        private static final class SwiftColumnNode<T> {
++            /** Child-major min/max of temperature, humidity, continentalness, erosion, weirdness and offset. */
++            private final long[] bounds;
++            /** Per child: a bit for each depth group with a leaf below it. */
++            private final int[] groups;
++            private final @Nullable SwiftColumnNode<T>[] nodes;
++            private final Climate.RTree.@Nullable Leaf<T>[] leaves;
++            /** Per child leaf: its position in the tree search's visiting order. */
++            private final int[] order;
++
++            @SuppressWarnings("unchecked")
++            private SwiftColumnNode(final int size) {
++                this.bounds = new long[size * 12];
++                this.groups = new int[size];
++                this.nodes = new SwiftColumnNode[size];
++                this.leaves = new Climate.RTree.Leaf[size];
++                this.order = new int[size];
++            }
++
++            private static <T> @Nullable SwiftColumnNode<T> create(final Climate.RTree.SubTree<T> source, final List<Climate.Parameter> depths, final int[] nextOrder) {
++                final SwiftColumnNode<T> node = new SwiftColumnNode<>(source.children.length);
++                for (int c = 0; c < source.children.length; c++) {
++                    final Climate.RTree.Node<T> child = source.children[c];
++                    final Climate.Parameter[] space = child.parameterSpace;
++                    if (space.length != 7) {
++                        return null;
++                    }
++                    int b = c * 12;
++                    for (int i = 0; i < 7; i++) {
++                        if (i != 4) { // depth
++                            node.bounds[b++] = space[i].min();
++                            node.bounds[b++] = space[i].max();
++                        }
++                    }
++                    if (child instanceof Climate.RTree.Leaf<T> leaf) {
++                        int group = depths.indexOf(space[4]);
++                        if (group < 0) {
++                            group = depths.size();
++                            if (group == SWIFT_MAX_DEPTHS) {
++                                return null;
++                            }
++                            depths.add(space[4]);
++                        }
++                        node.groups[c] = 1 << group;
++                        node.leaves[c] = leaf;
++                        node.order[c] = nextOrder[0]++;
++                    } else {
++                        final SwiftColumnNode<T> below = create((Climate.RTree.SubTree<T>)child, depths, nextOrder);
++                        if (below == null) {
++                            return null;
++                        }
++                        node.nodes[c] = below;
++                        for (final int groups : below.groups) {
++                            node.groups[c] |= groups;
++                        }
++                    }
++                }
++                return node;
++            }
++
++            private long cost(final int child, final long temperature, final long humidity, final long continentalness, final long erosion, final long weirdness) {
++                final long[] bounds = this.bounds;
++                final int b = child * 12;
++                return io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(temperature, bounds[b], bounds[b + 1])
++                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(humidity, bounds[b + 2], bounds[b + 3])
++                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(continentalness, bounds[b + 4], bounds[b + 5])
++                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(erosion, bounds[b + 6], bounds[b + 7])
++                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(weirdness, bounds[b + 8], bounds[b + 9])
++                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(0L, bounds[b + 10], bounds[b + 11]);
++            }
++        }
++
++        /** One quart column's climate without depth, and per depth group its first cheapest leaf in visiting order. */
++        private static final class SwiftColumn<T> {
++            private final long temperature;
++            private final long humidity;
++            private final long continentalness;
++            private final long erosion;
++            private final long weirdness;
++            private final long[] costs;
++            private final int[] orders;
++            private final Climate.RTree.@Nullable Leaf<T>[] leaves;
++
++            @SuppressWarnings("unchecked")
++            private SwiftColumn(final SwiftColumnTree<T> tree, final long temperature, final long humidity, final long continentalness,
++                                final long erosion, final long weirdness, final @Nullable SwiftColumn<T> near) {
++                this.temperature = temperature;
++                this.humidity = humidity;
++                this.continentalness = continentalness;
++                this.erosion = erosion;
++                this.weirdness = weirdness;
++                final int groups = tree.minDepth.length;
++                this.costs = new long[groups];
++                this.orders = new int[groups];
++                this.leaves = new Climate.RTree.Leaf[groups];
++                for (int group = 0; group < groups; group++) {
++                    // a neighbour's winner bounds the cost; one more than its cost still finds the first leaf that cheap
++                    this.costs[group] = near == null ? Long.MAX_VALUE : this.costOf(near.leaves[group]) + 1L;
++                }
++                this.search(tree.root);
++            }
++
++            private long costOf(final Climate.RTree.Leaf<T> leaf) {
++                final Climate.Parameter[] space = leaf.parameterSpace;
++                return Mth.square(space[0].distance(this.temperature)) + Mth.square(space[1].distance(this.humidity))
++                    + Mth.square(space[2].distance(this.continentalness)) + Mth.square(space[3].distance(this.erosion))
++                    + Mth.square(space[5].distance(this.weirdness)) + Mth.square(space[6].distance(0L));
++            }
++
++            private void search(final SwiftColumnNode<T> node) {
++                final long[] costs = this.costs;
++                for (int c = 0; c < node.groups.length; c++) {
++                    final long cost = node.cost(c, this.temperature, this.humidity, this.continentalness, this.erosion, this.weirdness);
++                    int groups = node.groups[c];
++                    final Climate.RTree.Leaf<T> leaf = node.leaves[c];
++                    if (leaf != null) {
++                        final int group = Integer.numberOfTrailingZeros(groups);
++                        if (cost < costs[group]) {
++                            costs[group] = cost;
++                            this.orders[group] = node.order[c];
++                            this.leaves[group] = leaf;
++                        }
++                        continue;
++                    }
++                    for (; groups != 0; groups &= groups - 1) {
++                        if (cost < costs[Integer.numberOfTrailingZeros(groups)]) {
++                            this.search(node.nodes[c]);
++                            break;
++                        }
++                    }
++                }
++            }
++
++            private boolean matches(final long temperature, final long humidity, final long continentalness, final long erosion, final long weirdness) {
++                return this.temperature == temperature && this.humidity == humidity && this.continentalness == continentalness
++                    && this.erosion == erosion && this.weirdness == weirdness;
++            }
++        }
++
++        /**
++         * Answers like {@link #swift$findNearestWith} for the quarts of one chunk. That search starts from the last leaf
++         * returned on the thread and only moves to a strictly nearer one, in tree order, so its answer is the last leaf
++         * if no leaf is nearer, else the first of the nearest leaves in tree order. The nearest leaf at any depth is
++         * among the cheapest of each depth group, which is what a column keeps.
++         * <p>
++         * A climate whose other values also change with y is noticed at the second quart of a column and searched per quart.
++         */
++        public final class SwiftColumnSearch {
++            private final SwiftColumnTree<T> tree;
++            private final @Nullable SwiftColumn<T>[] columns;
++            private @Nullable SwiftColumn<T> lastColumn;
++            private boolean variesWithY;
++
++            @SuppressWarnings("unchecked")
++            private SwiftColumnSearch(final SwiftColumnTree<T> tree, final int columns) {
++                this.tree = tree;
++                this.columns = new SwiftColumn[columns];
++            }
++
++            public T find(final int slot, final long temperature, final long humidity, final long continentalness, final long erosion,
++                          final long depth, final long weirdness,
++                          final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> state) {
++                SwiftColumn<T> column = slot < 0 || this.variesWithY ? null : this.columns[slot];
++                if (column == null && slot >= 0 && !this.variesWithY) {
++                    column = new SwiftColumn<>(this.tree, temperature, humidity, continentalness, erosion, weirdness, this.lastColumn);
++                    this.columns[slot] = column;
++                    this.lastColumn = column;
++                }
++                if (column == null || !column.matches(temperature, humidity, continentalness, erosion, weirdness)) {
++                    this.variesWithY |= column != null;
++                    return Climate.RTree.this.swift$findNearestWith(
++                        new Climate.TargetPoint(temperature, humidity, continentalness, erosion, depth, weirdness), state);
++                }
++                final long[] minDepth = this.tree.minDepth;
++                final long[] maxDepth = this.tree.maxDepth;
++                long distance = Long.MAX_VALUE;
++                int nearest = 0;
++                for (int group = 0; group < minDepth.length; group++) {
++                    final long groupDistance = column.costs[group]
++                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(depth, minDepth[group], maxDepth[group]);
++                    if (groupDistance < distance || groupDistance == distance && column.orders[group] < column.orders[nearest]) {
++                        distance = groupDistance;
++                        nearest = group;
++                    }
++                }
++                final Climate.RTree.Leaf<T> last = state.leaf;
++                final Climate.RTree.Leaf<T> leaf = column.leaves[nearest];
++                state.distance = distance;
++                if (last != null && last != leaf
++                    && column.costOf(last) + Mth.square(last.parameterSpace[4].distance(depth)) == distance) {
++                    return last.value;
++                }
++                state.leaf = leaf;
++                return leaf.value;
++            }
++        }
++        // Swift end - climate columns
++
+         private RTree(final Climate.RTree.Node<T> root) {
+             this.root = root;
+         }
+diff --git a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+index 9b713a637bf801af2fab25078fc3ab4228f91ba2..287a8cb5cb040d59b04792d3db5ab85c937e2de9 100644
+--- a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
++++ b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+@@ -92,6 +92,23 @@ public class MultiNoiseBiomeSource extends BiomeSource {
+         if (io.papermc.paper.swift.worldgen.SwiftClimateTree.HOIST_STATE) {
+             final Climate.RTree<Holder<Biome>> tree = this.parameters().swift$index();
+             final io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<Holder<Biome>> state = new io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<>(tree);
++            // Swift start - climate columns
++            final Climate.RTree<Holder<Biome>>.SwiftColumnSearch columns = io.papermc.paper.swift.worldgen.SwiftClimateTree.COLUMNS
++                ? tree.swift$columnSearch(quartSizeX * quartSizeZ) : null;
++            if (columns != null) {
++                return (quartX, quartY, quartZ) -> {
++                    final int x = quartX - minQuartX;
++                    final int z = quartZ - minQuartZ;
++                    final int index = volume.indexUnchecked(x, quartY - minQuartY, z);
++                    return columns.find(
++                        x >= 0 && x < quartSizeX && z >= 0 && z < quartSizeZ ? z * quartSizeX + x : -1,
++                        Climate.quantizeCoord(temperature.get(index)), Climate.quantizeCoord(vegetation.get(index)),
++                        Climate.quantizeCoord(continents.get(index)), Climate.quantizeCoord(erosion.get(index)),
++                        Climate.quantizeCoord(depth.get(index)), Climate.quantizeCoord(ridges.get(index)), state.get()
++                    );
++                };
++            }
++            // Swift end - climate columns
+             return (quartX, quartY, quartZ) -> {
+                 int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
+                 return tree.swift$findNearestWith(
 diff --git a/net/minecraft/world/level/block/MultifaceSpreader.java b/net/minecraft/world/level/block/MultifaceSpreader.java
 index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd2f98e0a3 100644
 --- a/net/minecraft/world/level/block/MultifaceSpreader.java
@@ -445,11 +826,45 @@ index 8e18feb6a8c0311e12e04067145995a1895cd577..80547efd75203fd096b949d984b28836
  
      public static ChunkStatus getChunkStatusFromTag(final @Nullable CompoundTag tag) {
 diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
-index 5dc9ae11e5075d2059c28438f9afa39598f92219..80b7fca5db0b6564ad6dfbaee71052aaf66f65cc 100644
+index 5dc9ae11e5075d2059c28438f9afa39598f92219..1033058d48c5746ca33701bcb5f468e4a27a6085 100644
 --- a/net/minecraft/world/level/levelgen/Aquifer.java
 +++ b/net/minecraft/world/level/levelgen/Aquifer.java
-@@ -171,6 +171,42 @@ public interface Aquifer {
-         private final int[] swift$anchorLocZ = new int[12];
+@@ -165,12 +165,72 @@ public interface Aquifer {
+         private int swift$anchorY;
+         private int swift$anchorZ;
+         private boolean swift$anchorValid;
+-        private final int[] swift$anchorIndex = new int[12];
+-        private final int[] swift$anchorLocX = new int[12];
+-        private final int[] swift$anchorLocY = new int[12];
+-        private final int[] swift$anchorLocZ = new int[12];
++        private int[] swift$anchorIndex = new int[12];
++        private int[] swift$anchorLocX = new int[12];
++        private int[] swift$anchorLocY = new int[12];
++        private int[] swift$anchorLocZ = new int[12];
++        // Swift start - aquifer anchor table (swift.aquiferAnchorTable): anchors by the grid index of their own cell
++        private final @Nullable SwiftAnchor @Nullable [] swift$anchors;
++
++        private record SwiftAnchor(int[] index, int[] locX, int[] locY, int[] locZ) {
++        }
++
++        /** Points the current locations at the anchor's; false when they still have to be decoded into them. */
++        private boolean swift$loadAnchor(final int gridX, final int gridY, final int gridZ) {
++            if (this.swift$anchors == null) {
++                return false;
++            }
++            final int index = this.getIndex(gridX, gridY, gridZ);
++            SwiftAnchor anchor = this.swift$anchors[index];
++            final boolean decoded = anchor != null;
++            if (!decoded) {
++                this.swift$anchors[index] = anchor = new SwiftAnchor(new int[12], new int[12], new int[12], new int[12]);
++            }
++            this.swift$anchorIndex = anchor.index;
++            this.swift$anchorLocX = anchor.locX;
++            this.swift$anchorLocY = anchor.locY;
++            this.swift$anchorLocZ = anchor.locZ;
++            return decoded;
++        }
++        // Swift end - aquifer anchor table
          private final int[] swift$keys = new int[12]; // Swift - branch-free nearest four (lab/masked-branches)
          private int swift$m2; // Swift - lazy nearest four (lab)
 +        // Swift start - aquifer column runs (swift.aquiferColumnRun)
@@ -491,7 +906,15 @@ index 5dc9ae11e5075d2059c28438f9afa39598f92219..80b7fca5db0b6564ad6dfbaee71052aa
          // Swift end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
          private final int skipSamplingAboveY;
          private final int minGridX;
-@@ -277,6 +313,13 @@ public interface Aquifer {
+@@ -212,6 +272,7 @@ public interface Aquifer {
+             this.aquiferCache = new Aquifer.FluidStatus[totalGridSize];
+             this.aquiferLocationCache = new long[totalGridSize];
+             Arrays.fill(this.aquiferLocationCache, Long.MAX_VALUE);
++            this.swift$anchors = SwiftAquifer.ANCHOR_TABLE ? new SwiftAnchor[totalGridSize] : null; // Swift - aquifer anchor table
+             int maxAdjustedSurfaceLevel = this.adjustSurfaceLevel(
+                 this.maxSurfaceLevel(fromGridX(this.minGridX, 0), fromGridZ(this.minGridZ, 0), fromGridX(maxGridX, 9), fromGridZ(maxGridZ, 9))
+             );
+@@ -277,6 +338,13 @@ public interface Aquifer {
                  return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : Blocks.LAVA.defaultBlockState();
              }
  
@@ -505,7 +928,15 @@ index 5dc9ae11e5075d2059c28438f9afa39598f92219..80b7fca5db0b6564ad6dfbaee71052aa
              int xAnchor = gridX(blockX + -5);
              int yAnchor = gridY(blockY + 1);
              int zAnchor = gridZ(blockZ + -5);
-@@ -358,6 +401,11 @@ public interface Aquifer {
+@@ -298,6 +366,7 @@ public interface Aquifer {
+                     || zAnchor != this.swift$anchorZ) {
+                     int slot = 0;
+ 
++                    if (!this.swift$loadAnchor(xAnchor, yAnchor, zAnchor)) // Swift - aquifer anchor table
+                     for (int x1 = 0; x1 <= 1; x1++) {
+                         for (int y1 = -1; y1 <= 1; y1++) {
+                             for (int z1 = 0; z1 <= 1; z1++) {
+@@ -358,6 +427,11 @@ public interface Aquifer {
                      closestIndex2 = this.swift$anchorIndex[15 - (m2 & 15)];
                      this.swift$m2 = m2;
                      swift$lazy34 = true;
@@ -517,6 +948,25 @@ index 5dc9ae11e5075d2059c28438f9afa39598f92219..80b7fca5db0b6564ad6dfbaee71052aa
                  } else
                  // Swift end - lazy nearest four
                  if (SwiftAquifer.TOP4_KEYS) {
+diff --git a/net/minecraft/world/level/levelgen/Heightmap.java b/net/minecraft/world/level/levelgen/Heightmap.java
+index 84a1455c153e2ecbfc3e128903dd83ee9a53e952..5d4eb3e7b4df795170dba31cba85010847aa3c91 100644
+--- a/net/minecraft/world/level/levelgen/Heightmap.java
++++ b/net/minecraft/world/level/levelgen/Heightmap.java
+@@ -64,6 +64,14 @@ public class Heightmap {
+                 allHeightmaps.add(chunk.getOrCreateHeightmapUnprimed(type));
+             }
+ 
++            // Swift start - prime from the section storage (swift.fastHeightmapPriming)
++            if (io.papermc.paper.swift.feature.SwiftFeatures.FAST_HEIGHTMAP_PRIMING
++                && chunk.getClass() == net.minecraft.world.level.chunk.ProtoChunk.class) {
++                io.papermc.paper.swift.feature.SwiftHeightmapPriming.prime(chunk, allHeightmaps);
++                return;
++            }
++            // Swift end - prime from the section storage
++
+             List<Heightmap> remainingHeightmaps = new ObjectArrayList<>(size);
+             int highestSectionPosition = chunk.getHighestSectionPosition() + 16;
+             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
 index 9e4e4381b8083787e2effa757e7bad1c4e13bce5..575c5431fd1e2332664c9ec24562d2b29ce5e598 100644
 --- a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java

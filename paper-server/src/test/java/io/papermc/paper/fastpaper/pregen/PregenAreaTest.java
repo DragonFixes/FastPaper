@@ -19,8 +19,8 @@ class PregenAreaTest {
     void visitsEachChunkOfTheAreaOnce(final int x, final int z, final int radius, final boolean circle, final int inner) {
         final PregenArea area = new PregenArea(x, z, radius, circle, inner);
         final Set<Long> seen = new HashSet<>();
-        for (long region = 0L; region < area.regionCount(); ++region) {
-            for (final long key : area.chunksOf(region)) {
+        for (long cell = 0L; cell < area.cellCount(); ++cell) {
+            for (final long key : area.chunksOf(cell)) {
                 assertTrue(seen.add(key), "visited twice");
                 final int chunkX = CoordinateUtils.getChunkX(key);
                 final int chunkZ = CoordinateUtils.getChunkZ(key);

@@ -24,10 +24,14 @@ final class WorldgenLabSwitches {
         {"io.papermc.paper.swift.worldgen.SwiftLazyDensity$CornerShare", "ENABLED"},
         {"io.papermc.paper.swift.worldgen.SwiftAquifer", "TOP2_LAZY"},
         {"io.papermc.paper.swift.worldgen.SwiftAquifer", "COLUMN_RUN"},
+        {"io.papermc.paper.swift.worldgen.SwiftAquifer", "ANCHOR_TABLE"},
+        {"io.papermc.paper.swift.worldgen.SwiftFastSurface", "SWIFT_SURFACE_UNLOCKED_WRITES"},
+        {"io.papermc.paper.swift.worldgen.SwiftFastNoise", "SWIFT_FILL_COLUMNS"},
         {"net.minecraft.world.level.levelgen.densityfunction.op.InterpolatedFunction", "SWIFT_INTERPOLATE_COLUMNS"},
         // biomes
         {"io.papermc.paper.swift.worldgen.SwiftClimateTree", "FLAT_BOUNDS"},
         {"io.papermc.paper.swift.worldgen.SwiftClimateTree", "HOIST_STATE"},
+        {"io.papermc.paper.swift.worldgen.SwiftClimateTree", "COLUMNS"},
         // surface
         {"io.papermc.paper.swift.worldgen.SwiftSurfaceRuleBytecode", "SWIFT_SURFACE_RULE_BYTECODE"},
         {"io.papermc.paper.swift.worldgen.SwiftFastSurface", "SWIFT_SURFACE_DIRECT_WRITES"},
@@ -44,6 +48,9 @@ final class WorldgenLabSwitches {
         {"io.papermc.paper.swift.feature.SwiftFeatures", "BIOME_FILTER_SKIP"},
         {"io.papermc.paper.swift.feature.SwiftFeatures", "FEATURE_INDEX_CACHE"},
         {"io.papermc.paper.swift.feature.SwiftFeatures", "MULTIFACE_LOOPS"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "LAZY_REGION_ATTRIBUTES"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "FAST_HEIGHTMAP_PRIMING"},
+        {"io.papermc.paper.swift.feature.SwiftFeatures", "UNIFORM_BLOCK_COUNTS"},
     };
 
     private static List<Field> fields() {

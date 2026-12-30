@@ -32,6 +32,12 @@ public final class SwiftAquifer {
      */
     public static volatile boolean COLUMN_RUN = Boolean.parseBoolean(System.getProperty("swift.aquiferColumnRun", "true"));
 
+    /**
+     * {@code swift.aquiferAnchorTable} - every grid anchor's 12 decoded locations are kept for the chunk, since each of
+     * its 256 columns walks through the same anchors again. Same locations.
+     */
+    public static volatile boolean ANCHOR_TABLE = Boolean.parseBoolean(System.getProperty("swift.aquiferAnchorTable", "true"));
+
     private SwiftAquifer() {
     }
 }

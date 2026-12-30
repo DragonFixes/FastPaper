@@ -22,6 +22,12 @@ public final class SwiftClimateTree {
      */
     public static volatile boolean HOIST_STATE = Boolean.parseBoolean(System.getProperty("swift.climateResolverState", "true"));
 
+    /**
+     * {@code swift.climateColumns} - the biome tree is searched once per quart column of a chunk, and depth, the only
+     * climate value that changes with y, is applied to that search's few winners. Same biomes.
+     */
+    public static volatile boolean COLUMNS = Boolean.parseBoolean(System.getProperty("swift.climateColumns", "true"));
+
     private SwiftClimateTree() {
     }
 

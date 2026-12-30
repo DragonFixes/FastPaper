@@ -214,7 +214,7 @@ public final class SwiftFastSurface {
                                 if (y < heightmapFloor && !protoChunk.isOutsideBuildHeight(y)) {
                                     final LevelChunkSection section = protoChunk.getSection(protoChunk.getSectionIndex(y));
                                     if (!(section.hasOnlyAir() && state.is(Blocks.AIR))) {
-                                        section.setBlockState(x, y & 15, z, state);
+                                        section.setBlockState(x, y & 15, z, state, !SWIFT_SURFACE_UNLOCKED_WRITES);
                                     }
                                 } else {
                                     protoChunk.setBlockState(columnPos.setY(y), state);
@@ -470,7 +470,7 @@ public final class SwiftFastSurface {
 
         private void write(final LevelChunkSection section, final int x, final int blockY, final int z, final BlockState state) {
             if (blockY < this.floor[(z << 4) | x]) {
-                section.setBlockState(x, blockY & 15, z, state);
+                section.setBlockState(x, blockY & 15, z, state, !SWIFT_SURFACE_UNLOCKED_WRITES);
             } else {
                 final ChunkPos pos = this.chunk.getPos();
                 this.chunk.setBlockState(new BlockPos(pos.getMinBlockX() + x, blockY, pos.getMinBlockZ() + z), state);
@@ -524,6 +524,15 @@ public final class SwiftFastSurface {
             return lanes;
         }
     }
+
+    /**
+     * {@code swift.surfaceUnlockedWrites} - direct section writes do not take the block container's monitor. The terrain
+     * step is the chunk's only writer. The readers that take the monitor are packets and packing for a save: packets are
+     * built from full chunks, a chunk with a running generation task is not unloaded, autosave skips proto chunks, and a
+     * shutdown save packs a copy that is made without the monitor. The finished chunk is published by the scheduler, and
+     * a palette that grows takes the monitor itself.
+     */
+    public static volatile boolean SWIFT_SURFACE_UNLOCKED_WRITES = Boolean.parseBoolean(System.getProperty("swift.surfaceUnlockedWrites", "true")); // not final: parity tests flip it
 
     /** {@code swift.surfaceDirectWrites} - surface writes below the worldgen heightmaps go straight to the section. Same blocks and heightmaps. */
     public static volatile boolean SWIFT_SURFACE_DIRECT_WRITES = Boolean.parseBoolean(System.getProperty("swift.surfaceDirectWrites", "true")); // not final: parity tests flip it

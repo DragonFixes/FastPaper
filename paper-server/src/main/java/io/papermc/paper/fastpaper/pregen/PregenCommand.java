@@ -13,9 +13,11 @@ import java.util.List;
 import java.util.Locale;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minecraft.server.level.ServerLevel;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -111,9 +113,10 @@ public final class PregenCommand {
         if (inner >= radius) {
             return error(ctx, "The inner radius must be smaller than the radius.");
         }
-        final String key = world.getKey().toString();
+        final ServerLevel level = ((CraftWorld) world).getHandle();
+        Pregen.loadSaved(level);
         final PregenArea area = new PregenArea(centerX, centerZ, radius, circle, inner);
-        final PregenTask task = new PregenTask(new PregenState(key, area, Pregen.DEFAULT_LIMIT, false, 0L, List.of(), 0L, 0L));
+        final PregenTask task = new PregenTask(level, new PregenState(area, Pregen.DEFAULT_LIMIT, false, 0L, List.of(), 0L, 0L));
         if (!Pregen.add(task)) {
             return error(ctx, "There is already a task for " + task.name() + ". Use /pregen cancel " + task.name() + " first.");
         }
@@ -151,7 +154,7 @@ public final class PregenCommand {
         };
     }
 
-    /** The world of an existing task, which need not be loaded. */
+    /** The world of an existing task. */
     private static RequiredArgumentBuilder<CommandSourceStack, NamespacedKey> world() {
         return Commands.argument("world", ArgumentTypes.namespacedKey()).suggests((ctx, builder) -> {
             for (final PregenTask task : Pregen.tasks().values()) {

@@ -69,6 +69,12 @@ public final class SwiftFastNoise {
     public static volatile boolean SWIFT_FILL_COUNTS = Boolean.parseBoolean(System.getProperty("swift.fillCounts", "true"));
     public static volatile boolean SWIFT_UNIFORM_SECTIONS = Boolean.parseBoolean(System.getProperty("swift.uniformSections", "true"));
 
+    /**
+     * {@code swift.fillColumns} - the noise fill takes 16 blocks of a column at a time: the densities become a bit mask,
+     * the solid blocks are written from it, and only the others go through the aquifer. Same blocks and order.
+     */
+    public static volatile boolean SWIFT_FILL_COLUMNS = Boolean.parseBoolean(System.getProperty("swift.fillColumns", "true"));
+
     /** Marks a fluid picker whose result depends on y only (vanilla's global picker). */
     @FunctionalInterface
     public interface YOnlyFluidPicker extends Aquifer.FluidPicker {
@@ -144,7 +150,15 @@ public final class SwiftFastNoise {
             final boolean fastSolid = SWIFT_FILL_FAST_PATH && aquifer.swift$solidReturnsNull() && defaultBlock.getFluidState().isEmpty()
                 && defaultBlock != AIR;
             final boolean defaultTicking = defaultBlock.isRandomlyTicking();
-            for (int z = 0; z < volume.sizeZ(); z++) {
+            // Swift start - fill columns
+            final boolean byColumns = SWIFT_FILL_COLUMNS && fastSolid && !defaultTicking
+                && volume.stepBlockX() == 1 && volume.stepBlockY() == 1 && volume.stepBlockZ() == 1 && volume.sizeX() == 16 && volume.sizeZ() == 16
+                && ((volume.minBlockY() - minY) & 15) == 0 && (volume.sizeY() & 15) == 0;
+            if (byColumns && !fillColumns(chunk, volume, densityBuffer.values, aquifer, defaultBlock, kinds, fastSections, minY, postProcessingPos)) {
+                return false;
+            }
+            // Swift end - fill columns
+            for (int z = byColumns ? volume.sizeZ() : 0; z < volume.sizeZ(); z++) {
                 final int blockZ = volume.blockZ(z);
 
                 for (int x = 0; x < volume.sizeX(); x++) {
@@ -229,6 +243,79 @@ public final class SwiftFastNoise {
                 chunk,
                 EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG)
             );
+        }
+        return true;
+    }
+
+    /**
+     * The per-block loop of {@link #fill}, 16 blocks of a column at a time. The aquifer sees the same blocks in the same
+     * order (it is not asked about solid ones either way), and so do the ticking lists and the post-processing marks,
+     * which the default block, neither ticking nor fluid here, never enters.
+     */
+    private static boolean fillColumns(
+        final ChunkAccess chunk,
+        final DensityVolume volume,
+        final float[] densities,
+        final Aquifer aquifer,
+        final BlockState defaultBlock,
+        final byte @org.jspecify.annotations.Nullable [] kinds,
+        final FastSection[] fastSections,
+        final int minY,
+        final BlockPos.MutableBlockPos postProcessingPos
+    ) {
+        final int sizeY = volume.sizeY();
+        final int bottomSection = (volume.minBlockY() - minY) >> 4;
+        final int topSection = bottomSection + (sizeY >> 4) - 1;
+        for (int column = 0; column < 256; column++) {
+            final int x = column & 15;
+            final int z = column >> 4;
+            final int blockX = volume.minBlockX() + x;
+            final int blockZ = volume.minBlockZ() + z;
+            for (int s = topSection; s >= bottomSection; s--) {
+                if (kinds != null && kinds[s] != MIXED) {
+                    continue;
+                }
+                final int base = column * sizeY + ((s - bottomSection) << 4);
+                int solid = 0;
+                for (int y = 0; y < 16; y++) {
+                    solid |= (densities[base + y] > 0.0F ? 1 : 0) << y;
+                }
+                FastSection fast = fastSections[s];
+                if (solid != 0) {
+                    if (fast == null) {
+                        fast = fastSections[s] = new FastSection();
+                    }
+                    if (!fast.setSolid(x, z, solid, defaultBlock)) {
+                        return false;
+                    }
+                }
+                final int sectionMinY = minY + (s << 4);
+                for (int open = ~solid & 0xFFFF; open != 0; ) {
+                    final int y = 31 - Integer.numberOfLeadingZeros(open);
+                    open ^= 1 << y;
+                    final int blockY = sectionMinY + y;
+                    BlockState state = aquifer.computeSubstance(blockX, blockY, blockZ, densities[base + y]);
+                    if (state == null) {
+                        state = defaultBlock;
+                    }
+                    if (state == AIR) {
+                        continue;
+                    }
+                    if (fast == null) {
+                        fast = fastSections[s] = new FastSection();
+                    }
+                    if (!fast.setState(x, y, z, state)) {
+                        return false;
+                    }
+                    if (state.isRandomlyTicking()) {
+                        fast.addTicking((short) (x | (z << 4) | (y << 8)));
+                    }
+                    if (aquifer.shouldScheduleFluidUpdate() && !state.getFluidState().isEmpty()) {
+                        postProcessingPos.set(blockX, blockY, blockZ);
+                        chunk.markPosForPostProcessing(postProcessingPos);
+                    }
+                }
+            }
         }
         return true;
     }
@@ -438,6 +525,36 @@ public final class SwiftFastNoise {
                 this.ticking = java.util.Arrays.copyOf(this.ticking, this.tickingSize * 2);
             }
             this.ticking[this.tickingSize++] = packed;
+        }
+
+        private int solidId;
+
+        /** Sets the blocks of one column whose bit is set in {@code solid}; false when the palette is full. */
+        private boolean setSolid(final int x, final int z, final int solid, final BlockState defaultBlock) {
+            int id = this.solidId;
+            if (id == 0) {
+                for (int i = 1; i < this.size; i++) {
+                    if (this.palette[i] == defaultBlock) {
+                        id = i;
+                        break;
+                    }
+                }
+                if (id == 0) {
+                    if (this.size >= 16) {
+                        return false;
+                    }
+                    this.palette[this.size] = defaultBlock;
+                    id = this.size++;
+                }
+                this.solidId = id;
+            }
+            final long[] storage = this.storage;
+            final int shift = x << 2;
+            for (int y = 0; y < 16; y++) {
+                storage[(y << 4) | z] |= (long) (id * (solid >>> y & 1)) << shift;
+            }
+            this.counts[id] += Integer.bitCount(solid);
+            return true;
         }
 
         /** Returns false when the palette would need more than 16 entries (the direct write cannot go on). */

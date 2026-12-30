@@ -10,23 +10,26 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import net.minecraft.server.level.ServerLevel;
 import org.jspecify.annotations.NullMarked;
 
 /**
- * What a task keeps on disk.
+ * What a task keeps on disk, in the folder of its dimension: a world that is deleted or replaced takes it along.
  *
- * @param nextRegion first spiral position the task has not opened yet
+ * @param nextCell first spiral position (cell) the task has not opened yet
  * @param unverified earlier positions whose chunks are not all known to be saved; they are checked again on resume
- * @param done chunks in the regions known to be saved
+ * @param done chunks in the cells known to be saved
  */
 @NullMarked
 record PregenState(
-    String world, PregenArea area, int limit, boolean paused, long nextRegion, List<Long> unverified, long done, long activeMillis
+    PregenArea area, int limit, boolean paused, long nextCell, List<Long> unverified, long done, long activeMillis
 ) {
-    static final Path FOLDER = Path.of("fastpaper-pregen");
+    /** Names the visiting order; positions saved under another order mean nothing in this one. */
+    private static final String ORDER = "cells-4x4";
+    private static final String FILE = "fastpaper-pregen.properties";
 
-    static Path fileOf(final String world) {
-        return FOLDER.resolve(world.replace(':', '.').replace('/', '-') + ".properties");
+    static Path fileOf(final ServerLevel level) {
+        return level.getServer().storageSource.getDimensionPath(level.dimension()).resolve(FILE);
     }
 
     static PregenState read(final Path file) throws IOException {
@@ -35,22 +38,23 @@ record PregenState(
             p.load(reader);
         }
         try {
+            // with another order, the task goes through its area from the start and skips what is saved
+            final boolean sameOrder = ORDER.equals(p.getProperty("order"));
             final List<Long> unverified = new ArrayList<>();
-            for (final String part : required(p, "unverified-regions").split(",")) {
+            for (final String part : (sameOrder ? required(p, "unverified-cells") : "").split(",")) {
                 if (!part.isBlank()) {
                     unverified.add(Long.parseLong(part.trim()));
                 }
             }
             return new PregenState(
-                required(p, "world"),
                 new PregenArea(Integer.parseInt(required(p, "center-x")), Integer.parseInt(required(p, "center-z")),
                     Integer.parseInt(required(p, "radius")), "circle".equals(required(p, "shape")),
                     Integer.parseInt(required(p, "inner-radius"))),
                 Integer.parseInt(required(p, "max-chunks-per-second")),
                 Boolean.parseBoolean(required(p, "paused")),
-                Long.parseLong(required(p, "next-region")),
+                sameOrder ? Long.parseLong(required(p, "next-cell")) : 0L,
                 unverified,
-                Long.parseLong(required(p, "done-chunks")),
+                sameOrder ? Long.parseLong(required(p, "done-chunks")) : 0L,
                 Long.parseLong(required(p, "active-millis"))
             );
         } catch (final NumberFormatException e) {
@@ -66,9 +70,8 @@ record PregenState(
         return value;
     }
 
-    void write() throws IOException {
+    void write(final Path file) throws IOException {
         final Properties p = new Properties();
-        p.setProperty("world", this.world);
         p.setProperty("center-x", Integer.toString(this.area.centerX()));
         p.setProperty("center-z", Integer.toString(this.area.centerZ()));
         p.setProperty("radius", Integer.toString(this.area.radius()));
@@ -76,13 +79,13 @@ record PregenState(
         p.setProperty("shape", this.area.circle() ? "circle" : "square");
         p.setProperty("max-chunks-per-second", Integer.toString(this.limit));
         p.setProperty("paused", Boolean.toString(this.paused));
-        p.setProperty("next-region", Long.toString(this.nextRegion));
-        p.setProperty("unverified-regions", String.join(",", this.unverified.stream().map(String::valueOf).toList()));
+        p.setProperty("order", ORDER);
+        p.setProperty("next-cell", Long.toString(this.nextCell));
+        p.setProperty("unverified-cells", String.join(",", this.unverified.stream().map(String::valueOf).toList()));
         p.setProperty("done-chunks", Long.toString(this.done));
         p.setProperty("active-millis", Long.toString(this.activeMillis));
-        final Path file = fileOf(this.world);
         final Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.createDirectories(FOLDER);
+        Files.createDirectories(file.getParent());
         try (Writer writer = Files.newBufferedWriter(temporary)) {
             p.store(writer, "FastPaper pregeneration progress. Managed by /pregen.");
         }
