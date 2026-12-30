@@ -162,8 +162,13 @@ with `! scripts\publish-jar.bat` when it is not set. The API lives in
 
 ## Release order
 
-When the user asks to push, publish or release, do these steps in this order. Finishing a change is not a request to
-release: commit it, then say that it is not pushed or published. Stop at the first step that fails.
+**ALWAYS publish to at least `experimental` every time a task that changes the server is finished**, without being asked:
+commit, push `master` to `origin`, build from that commit with a clean working tree, then run
+`scripts\publish-server.bat -Channel experimental -Changes "..." -Force`. Servers on `stable` or `beta` do not pick these
+builds up. Say which build number was published. If a step fails, say so; do not call the task finished.
+
+`beta` and `stable` still need the user's request. For those, do these steps in this order, and stop at the first step
+that fails.
 
 1. **Push** `master` to `origin`, once the change is committed and tested.
 2. **Build** the server jar from the pushed commit with a clean working tree (`scripts\build-deploy.bat`), in
