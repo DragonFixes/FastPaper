@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:campfire_cooking",
+  "ingredient": [
+    "minecraft:amethyst_shard",
+    "minecraft:echo_shard"
+  ],
+  "result": {
+    "id": "minecraft:stick"
+  },
+  "experience": 0.0,
+  "cookingtime": 100
+}

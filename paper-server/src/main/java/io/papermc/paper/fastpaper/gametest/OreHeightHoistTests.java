@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,10 +95,10 @@ public final class OreHeightHoistTests {
                     fillStone(level, onX, centreY, saved);
 
                     FastPaperOreHeight.HEIGHT_HOIST = false;
-                    final boolean offPlaced = feature.place(view, generator, RandomSource.create(seed),
+                    final boolean offPlaced = feature.place(view, generator, random(seed),
                         new BlockPos(offX, centreY, AREA_Z));
                     FastPaperOreHeight.HEIGHT_HOIST = true;
-                    final boolean onPlaced = feature.place(view, generator, RandomSource.create(seed),
+                    final boolean onPlaced = feature.place(view, generator, random(seed),
                         new BlockPos(onX, centreY, AREA_Z));
                     FastPaperOreHeight.HEIGHT_HOIST = previous;
 
@@ -166,6 +167,11 @@ public final class OreHeightHoistTests {
             }
         }
         helper.succeed();
+    }
+
+    /** The seeds are picked for vanilla's generator; {@code RandomSource.create} follows Leaf's faster-random-generator option. */
+    private static RandomSource random(final long seed) {
+        return new LegacyRandomSource(seed);
     }
 
     private static void fillStone(final ServerLevel level, final int centreX, final int centreY, final Map<BlockPos, BlockState> saved) {

@@ -12,6 +12,7 @@ vanilla behaviour down so an optimisation that changes it fails the build.
 ./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dfastpaper.asyncEntities=true -Dfastpaper.asyncEntities.minParallel=1"   # parallel entity ticking (patch 0045)
 ./gradlew :paper-server:runGameTests -PgameTestShippedDefaults=true                  # every optimisation at its shipped default
 ./gradlew :paper-server:runGameTests -PgameTests=fastpaper:secure_seed* -PgameTestSecureSeed=true   # secure seed and structures on
+./gradlew :paper-server:runGameTests -PgameTests=fastpaper:hopper* -PgameTestSleepingBlockEntity=false # the ticks hoppers have when they never sleep
 ```
 
 The server ships with every optimisation on, including the ones that change tick order, timing or gameplay.

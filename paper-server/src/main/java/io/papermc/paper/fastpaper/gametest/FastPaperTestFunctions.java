@@ -119,6 +119,18 @@ public final class FastPaperTestFunctions implements TestFunctionLoader {
         register.accept(key("dropper_drops_into_water"), DropperTests::dropsIntoWater);
         register.accept(key("dropper_drops_down_into_up_column"), DropperTests::dropsDownIntoUpColumn);
         register.accept(key("dropper_drops_down_into_down_column"), DropperTests::dropsDownIntoDownColumn);
+        register.accept(key("hopper_chain_timing"), HopperSleepTests::chainTiming);
+        register.accept(key("hopper_item_stack_changes"), HopperSleepTests::itemStackChanges);
+        register.accept(key("hopper_containers_change"), HopperSleepTests::containersChange);
+        register.accept(key("hopper_redstone_lock"), HopperSleepTests::redstoneLock);
+        register.accept(key("hopper_full_target_cooldown"), HopperSleepTests::fullTargetCooldown);
+        register.accept(key("hopper_comparator_output"), HopperSleepTests::comparatorOutput);
+        register.accept(key("hopper_minecart_above"), HopperSleepTests::hopperMinecart);
+        register.accept(key("hopper_containers_replaced"), HopperSleepTests::containersReplaced);
+        register.accept(key("hopper_changed_by_entity_worker"), HopperSleepTests::changedByEntityWorker);
+        register.accept(key("upstream_arrow_hits_nearest_box"), UpstreamFixTests::arrowHitsNearestBox);
+        register.accept(key("upstream_item_full_inventory"), UpstreamFixTests::itemTouchedWithFullInventory);
+        register.accept(key("upstream_recipe_check_input"), UpstreamFixTests::recipeCheckForgetsOtherInput);
         register.accept(key("path_type_cache_block_change"), FastPaperPathTypeCacheTests::blockChangeDuringSearch);
         register.accept(key("path_type_cache_air_gap_wall"), FastPaperPathTypeCacheTests::airGapBecomesAWall);
         register.accept(key("aquifer_anchor_cache_parity"), AquiferAnchorCacheTests::parity);

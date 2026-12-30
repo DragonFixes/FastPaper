@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:hopper_containers_replaced",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:platform",
+  "max_ticks": 200,
+  "setup_ticks": 0,
+  "required": true
+}

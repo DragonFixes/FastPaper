@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:campfire_cooking",
+  "ingredient": [
+    "minecraft:amethyst_shard",
+    "minecraft:prismarine_shard"
+  ],
+  "result": {
+    "id": "minecraft:bowl"
+  },
+  "experience": 0.0,
+  "cookingtime": 100
+}

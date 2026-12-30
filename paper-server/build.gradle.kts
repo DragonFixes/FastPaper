@@ -445,6 +445,8 @@ tasks.register<JavaExec>("runGameTests") {
     }
     // -PgameTestSecureSeed=true turns the secure seed and structures on, for fastpaper:secure_seed_locate
     val secureSeed = providers.gradleProperty("gameTestSecureSeed").map { it.toBoolean() }.getOrElse(false)
+    // -PgameTestSleepingBlockEntity=false gives the ticks of hoppers that never sleep, which fastpaper:hopper_* expects
+    val sleepingBlockEntity = providers.gradleProperty("gameTestSleepingBlockEntity").map { it.toBoolean() }.getOrElse(true)
     val packs = providers.gradleProperty("gameTestPacks").orElse(rootProject.layout.projectDirectory.dir("gametests/packs").asFile.absolutePath)
     val runDirFile = runDir.get().asFile
     val keepWorld = providers.gradleProperty("gameTestKeepWorld").map { it.toBoolean() }.getOrElse(false)
@@ -488,6 +490,7 @@ tasks.register<JavaExec>("runGameTests") {
                 |  optimize-entity-activation: false
                 |  optimize-mob-spawning: false
                 |  optimize-mob-despawn: false
+                |  sleeping-block-entity: $sleepingBlockEntity
                 |network:
                 |  async-switch-state: false
                 |misc:
