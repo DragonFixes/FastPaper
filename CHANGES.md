@@ -1387,11 +1387,23 @@ Ryzen 7 7800X3D, `gametests\tools\pregen-bench.bat`, one run each of 25 to 30 s,
 | 4 threads, 1 worker | 107 | 96 |
 | 4 threads, 3 workers | 210 | 206 |
 
-`/pregen` is not faster than Chunky; both are limited by generation itself.
+The table is from before the `climateColumns`, `fillColumns`, `aquiferAnchorTable`, `surfaceUnlockedWrites`,
+`fastHeightmapPriming`, `lazyRegionAttributes` and `uniformBlockCounts` switches and the `/pregen` settings above. With
+them, on a test server with 5 cores and 8 GB (radius 1500, about 35,000 chunks, three runs each unless noted):
+
+| Build | Chunky | `/pregen` |
+|---|---|---|
+| Without them (one run) | 729 | 700 |
+| With them | 777, 777, 794 | 822, 803, 842 |
+
+`/pregen` leads by about 5% on that server, using about 5 cores where Chunky uses 4 to 4.7: it may use every core while
+ticks are short. The time ends with the last generated chunk, before the last saves are on disk.
 
 **Tests:** all 126 GameTests, also with `-Dfastpaper.verify=true` (235 million checks, 0 mismatches). The FEATURES step
 depends on the order neighbours are decorated in, so two runs of the same build differ too: three worlds with the
 switches off and three with them on had no chunk that differed consistently between the two groups
+(`gametests/tools/compare-worlds.py`). Four worlds without the later switches and five with them had no block that
+differed consistently in 342 chunks
 (`gametests/tools/compare-worlds.py`). Unit tests: `AdaptiveChunkWorkersTest`, `PregenAreaTest`, `FastPaperSectionNbtTest`.
 ## How the changes are tested
 
