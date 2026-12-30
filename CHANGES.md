@@ -59,6 +59,7 @@ Patches 0036 to 0058 started on the upstream branches (Swift-ality/Paper); see t
 | 0118 | Blocks no player can see are sent as stone, so X-ray packs and freecam show nothing | `misc.visibility-anti-xray.enabled` (off) in `leaf-global.yml` |
 | 0122, chunk workers, `/pregen` | Faster terrain, ores, lighting and saving; chunk workers follow tick time; built-in pregeneration | `optimizations.*`, `pregen.*` |
 | 0121 and plugin loading | Plugins enable on several threads (**changes enable order**); libraries and jars prepared in parallel; converted classes cached | `fastpaper.plugins.*` |
+| 0123-0125 | Fixes from Leaf, Paper 26.4 and Purpur (**some change behaviour**, see below) | none (correctness fixes) |
 
 The numbers below come from spark profiles of real servers (ms of main-thread time per tick) and from
 benchmarks in the test suite.
@@ -1405,6 +1406,57 @@ switches off and three with them on had no chunk that differed consistently betw
 (`gametests/tools/compare-worlds.py`). Four worlds without the later switches and five with them had no block that
 differed consistently in 342 chunks
 (`gametests/tools/compare-worlds.py`). Unit tests: `AdaptiveChunkWorkersTest`, `PregenAreaTest`, `FastPaperSectionNbtTest`.
+## 0123-0125: fixes from Leaf, Paper and Purpur (December 2026)
+
+Correctness fixes, so they have no switch of their own. Taken from Leaf's `ver/26.3` up to
+[4bc9de2](https://github.com/Winds-Studio/Leaf/commit/4bc9de2ce7ac4d22ad3fabb4ce5086e01f75a3b7), Paper's `main` (26.4;
+Paper's `ver/26.3` had nothing new) and Purpur. Each Paper fix was checked against the 26.3 code first; fixes for bugs
+that only exist in 26.4 are left out.
+
+### 0123: hoppers and sleeping block entities (Leaf 6857ebc04)
+
+Fixes for `performance.sleeping-block-entity` (on by default) and Leaf's `VanillaHopper` option: when a sleeping hopper
+wakes, how long it waits after waking, and how it notices changed containers and item stacks.
+
+FastPaper adaptation: Leaf keeps the hopper event flags per world for its parallel world ticking. FastPaper ticks worlds
+one after another, so they stay static.
+
+### 0124: Paper fixes backported from 26.4
+
+| Paper commit | What it fixes |
+|---|---|
+| 65b51ad96f | A keepalive answer that arrives out of order no longer disconnects the player |
+| 2f41c8a759 | The join position is set before the client can confirm it |
+| 7996df60fb | Advancement progress is saved before a resource reload, also when a plugin starts it |
+| c938907c37 | The team for disabled player collisions is found and cleaned up again |
+| cbf1c8da33 | Creative players pick up items with a full inventory; a full inventory leaves the pickup delay alone |
+| a46bd21868, b97ccca36a | Dragging into an armor slot equips the item; one slot packet less per click on one-item slots |
+| 6b6aef7d64 | Traders react to shift-clicked trades |
+| e8db5ee90e | Furnaces, campfires and brewing stands only reuse the last recipe for the same input |
+| 0a3e6e2808 | A dispenser keeps its item when equipping it fails |
+| 497c793c47 | Command blocks with output tracking off send no feedback |
+| b83d26a321 | Sleep status updates when the last sleeper gets up. Ignored and AFK players only count while someone is in bed |
+| 5233cf9707 | Burning TNT can leave fire behind. `TNTPrimeEvent` fires while the TNT is still there, before the spread event |
+| a3d95154ad | Effect clouds shrink while choosing targets, as in vanilla, so the event can list fewer entities |
+| 12446aede8 | Bells can reveal raiders again without a 60-tick wait |
+| 7ea3901786 | Villager and piglin "pick one at random" behaviours are really shuffled |
+| d949c6dc34 | Zombie villagers show their real profession (MC-302467) |
+| 9c0805a8b6 | Villager maps respect `skip_existing_chunks` |
+| 0b1dd40cee | `Block#breakNaturally` plays the break sound |
+| 9f4248b5f7 | `BlockDispenseEvent#setItem(null)` throws an `IllegalArgumentException` |
+| 5ec64b32fb | An `auto-save-interval` of 0 or less turns chunk autosave off |
+| e19204b11f | Entity chunks without saved data can unload. With automatic send distance, players get their own view distance (at least 2), not one chunk more |
+| a9c57203d7 | A crash right after startup is reported without a second error hiding it |
+
+### 0125: Leaf and Purpur
+
+| Commit | What it fixes |
+|---|---|
+| Leaf 40028851f | With DAB, new mobs think at full rate until their distance is known; `max-tick-freq: 0` no longer divides by zero |
+| Leaf adf173479 | Piercing arrows hit entities in the order the arrow reaches them. **Differs from vanilla**, which sorts by the entities' positions |
+| Purpur 97ae672b | Teleport-if-outside-border uses the real respawn world and a safe spot. The teleport cause is `PLUGIN` |
+| Purpur 4e3cd597 | With custom day or night lengths, clients get the clock speed when it changes, and the sky clock every 4 ticks instead of every tick |
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
