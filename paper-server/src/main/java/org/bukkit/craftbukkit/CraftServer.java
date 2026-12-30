@@ -618,7 +618,7 @@ public final class CraftServer implements Server {
             this.startupPluginsEnabled = true;
             PluginTimings.report();
             // FastPaper end - async plugin enabling, plugin timings
-            io.papermc.paper.swift.gametest.SwiftGameTests.start(this.console); // Swift - gameplay-parity tests (inert unless -Dswift.gametest)
+            io.papermc.paper.fastpaper.gametest.FastPaperGameTests.start(this.console); // FastPaper - gameplay-parity tests (inert unless -Dfastpaper.gametest)
             io.papermc.paper.fastpaper.plugins.PluginClassCache.saveLater(); // FastPaper - converted class cache
         }
     }

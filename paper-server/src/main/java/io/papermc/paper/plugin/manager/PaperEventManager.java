@@ -34,17 +34,17 @@ class PaperEventManager {
 
     // SimplePluginManager
     public void callEvent(@NotNull Event event) {
-        // Swift start - async entities: plugins see one event at a time during the parallel entity phase
-        final boolean swift$held = !event.isAsynchronous() && io.papermc.paper.swift.async.SwiftAsync.lock();
+        // FastPaper start - async entities: plugins see one event at a time during the parallel entity phase
+        final boolean fastpaper$held = !event.isAsynchronous() && io.papermc.paper.fastpaper.async.FastPaperAsync.lock();
         try {
-            this.swift$callEvent(event);
+            this.fastpaper$callEvent(event);
         } finally {
-            io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held);
+            io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held);
         }
     }
 
-    private void swift$callEvent(@NotNull Event event) {
-        // Swift end - async entities
+    private void fastpaper$callEvent(@NotNull Event event) {
+        // FastPaper end - async entities
         // Leaf start - Skip event if no listeners
         RegisteredListener[] listeners = event.getHandlers().getRegisteredListeners();
         if (listeners.length == 0) return;

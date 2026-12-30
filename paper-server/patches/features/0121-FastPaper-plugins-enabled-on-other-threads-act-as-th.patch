@@ -6,33 +6,33 @@ Subject: [PATCH] FastPaper: plugins enabled on other threads act as the main
 
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index cfa2a8782037f36d6fda761772d7631aca18dbd6..b25ab42a111f0db94919faf154c52cda17c1e3ab 100644
+index 385846cc95622466069d120a578bc7a4359cfa25..cc279d68e1ed04f9603823a2cc149ae96f72cbfe 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -905,9 +905,10 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
       * shortcut for the rest of the run instead of letting it answer from a value two threads wrote.
       */
-     private void swift$classPresenceMutation() {
--        if (this.swift$classOwner != Thread.currentThread()) {
+     private void fastpaper$classPresenceMutation() {
+-        if (this.fastpaper$classOwner != Thread.currentThread()) {
 +        final Thread thread = io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread(); // FastPaper - async plugin enabling
-+        if (this.swift$classOwner != thread) {
-             if (this.swift$classOwner == null) {
--                this.swift$classOwner = Thread.currentThread();
-+                this.swift$classOwner = thread;
++        if (this.fastpaper$classOwner != thread) {
+             if (this.fastpaper$classOwner == null) {
+-                this.fastpaper$classOwner = Thread.currentThread();
++                this.fastpaper$classOwner = thread;
              } else {
-                 this.swift$classCountsExact = false;
+                 this.fastpaper$classCountsExact = false;
              }
 @@ -976,7 +977,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
-         if (!SWIFT_ENTITY_CLASS_PRESENCE || !this.swift$classCountsExact || io.papermc.paper.swift.async.SwiftAsync.enabled) {
+         if (!FASTPAPER_ENTITY_CLASS_PRESENCE || !this.fastpaper$classCountsExact || io.papermc.paper.fastpaper.async.FastPaperAsync.enabled) {
              return false;
          }
--        if (this.swift$classOwner != Thread.currentThread()) {
-+        if (this.swift$classOwner != io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread()) { // FastPaper - async plugin enabling
+-        if (this.fastpaper$classOwner != Thread.currentThread()) {
++        if (this.fastpaper$classOwner != io.papermc.paper.fastpaper.plugins.PluginEnableThread.actingThread()) { // FastPaper - async plugin enabling
              return false; // not the thread that writes the counts (never true before the first mutation either)
          }
-         final int idx = this.swift$watchClass(clazz); // may grow the arrays, so the index is read after it
+         final int idx = this.fastpaper$watchClass(clazz); // may grow the arrays, so the index is read after it
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 0bb43fd48370da1b1d1a9832c71affcd640f304c..3debde20e6b409af16cf689f79f2d86442f8614d 100644
+index 23ce998a0e5e29fd4d7d25698d7a03375f1f9212..82fd60a7a1be715d277b42f48a40b7eb9aa6b47d 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -2472,7 +2472,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
@@ -45,7 +45,7 @@ index 0bb43fd48370da1b1d1a9832c71affcd640f304c..3debde20e6b409af16cf689f79f2d864
                  // this.getPlayerList().saveAll();
                  for (final ServerPlayer player : this.getPlayerList().getPlayers()) {
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index fbf25d4c283c6669b37cee79258b99140069be65..b01e31b59efe826ab1ddf05048c86f9457a33c79 100644
+index 5d3d1927b9b06b6348cf75929d289300f04d1338..3cd159dd0421ddde34ddf1b89a79cbe41f5cffe1 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
 @@ -219,7 +219,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
@@ -58,7 +58,7 @@ index fbf25d4c283c6669b37cee79258b99140069be65..b01e31b59efe826ab1ddf05048c86f94
          this.fullChunksNonSync = new org.dreeam.leaf.world.ChunkCache<>(mainThread); // Leaf - thread unsafe chunk map
  
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index a794e79984e935310d05d13dcbe24321cc898d8e..620c5ac751fb35e2e32241cb0277735308037a67 100644
+index 8c9c5ed3f1b26f27ceca6c4fe5defc80c2f7d02d..b05a59e901425d33c46872ecfa2813f5634f3cbe 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -945,7 +945,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl

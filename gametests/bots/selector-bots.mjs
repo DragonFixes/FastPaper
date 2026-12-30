@@ -1,18 +1,18 @@
-// Swift - network bot tests for entity selectors.
+// FastPaper - network bot tests for entity selectors.
 //
-// Starts a real Paper server from run-bots/swift-paper.jar (with ViaVersion + ViaBackwards so the raw
+// Starts a real Paper server from run-bots/fastpaper.jar (with ViaVersion + ViaBackwards so the raw
 // minecraft-protocol bots, connecting as 1.21.11 clients, can join a 26.3 server), joins two offline bots over TCP,
 // and has the op bot "Tester" type a scripted sequence of commands: summon uniquely named entities,
 // change tags/data/scores, kill, summon more, and after each round evaluate a large set of selectors.
 // Selector results are read back from what the server sends the bot:
 //   counts : `execute if entity <sel>`      -> "Test passed, count: N" / "Test failed"
 //   order  : `execute as <sel> run tellraw Tester {"selector":"@s"}` -> entity names, in execution order
-// Every line the bot receives is written to transcript-<mode>.txt. Run the same script with the Swift
+// Every line the bot receives is written to transcript-<mode>.txt. Run the same script with the FastPaper
 // speed-ups on and off (fresh identical worlds) and the transcripts must be identical.
 //
 // usage: node selector-bots.mjs <mode> [extra JVM flags...]
 //   node selector-bots.mjs on
-//   node selector-bots.mjs off -Dswift.selectorIndex=false -Dswift.selectorTagIndex=false ...
+//   node selector-bots.mjs off -Dfastpaper.selectorIndex=false -Dfastpaper.selectorTagIndex=false ...
 
 import mc from 'minecraft-protocol'
 import nbt from 'prismarine-nbt'
@@ -35,20 +35,20 @@ function prepareServer () {
   fs.rmSync(path.join(RUN, 'world_the_end'), { recursive: true, force: true })
   fs.writeFileSync(path.join(RUN, 'eula.txt'), 'eula=true\n')
   fs.writeFileSync(path.join(RUN, 'server.properties'), [
-    'online-mode=false', `server-port=${PORT}`, 'level-type=minecraft\\:flat', 'level-seed=swift',
+    'online-mode=false', `server-port=${PORT}`, 'level-type=minecraft\\:flat', 'level-seed=109854227',
     // void biome: no animals spawn while chunks generate, so both runs create exactly the same entities
     // (same entity ids, so the same iteration order) and their transcripts can be compared line for line
     'generator-settings={"layers"\\:[{"block"\\:"minecraft\\:bedrock","height"\\:1},{"block"\\:"minecraft\\:stone","height"\\:3}],"biome"\\:"minecraft\\:the_void"}',
     'generate-structures=false', 'spawn-protection=0', 'view-distance=4', 'simulation-distance=4',
     'spawn-monsters=false', 'spawn-animals=false', 'max-players=4', 'enable-query=false',
-    'enable-command-block=true', 'motd=swift-bot-tests', 'white-list=false', 'enforce-whitelist=false'
+    'enable-command-block=true', 'motd=fastpaper-bot-tests', 'white-list=false', 'enforce-whitelist=false'
   ].join('\n') + '\n')
   // offline-mode UUIDs: name-based v3 of "OfflinePlayer:<name>"; computed by the server, so ops by name via console instead
 }
 
 function startServer () {
   return new Promise((resolve, reject) => {
-    const args = ['-Xms2G', '-Xmx2G', ...JVM_FLAGS, '-Dcom.mojang.eula.agree=true', '-jar', 'swift-paper.jar', '--nogui']
+    const args = ['-Xms2G', '-Xmx2G', ...JVM_FLAGS, '-Dcom.mojang.eula.agree=true', '-jar', 'fastpaper.jar', '--nogui']
     const proc = spawn('java', args, { cwd: RUN, stdio: ['pipe', 'pipe', 'pipe'] })
     const logFile = fs.createWriteStream(path.join(RUN, `server-${MODE}.log`))
     let done = false

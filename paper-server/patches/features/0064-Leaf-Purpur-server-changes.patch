@@ -131,7 +131,7 @@ index 891a4d2ce29a3954c10ad1a091ef8247a6b7a7cc..cecf6bf4f7950d7cacb7c65f73931551
  
          if (commandSelection.includeIntegrated) {
 diff --git a/net/minecraft/commands/arguments/selector/EntitySelector.java b/net/minecraft/commands/arguments/selector/EntitySelector.java
-index 84a57d233c073af86bb4af5579f1acae77e778c1..493bffd180a128bc21e11ea5a31b43bfcf4fa59f 100644
+index cc0e533433be2267c1671b596b6cca63d2070dcb..bc8c50ac6c180250da29180b3a27b136fa4630c2 100644
 --- a/net/minecraft/commands/arguments/selector/EntitySelector.java
 +++ b/net/minecraft/commands/arguments/selector/EntitySelector.java
 @@ -211,30 +211,31 @@ public class EntitySelector {
@@ -684,7 +684,7 @@ index 023cca49c6dd0f2961cf30f02c7cd74601f73f8b..960454a167ef52eb867da40af1fc5b3d
      private JComponent buildOnboardingPanel() {
          String onboardingLink = "https://docs.papermc.io/paper/next-steps";
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index ab7a495ea159b36743d2d9364613424f9bd73caa..756f8d5fc0309b7ab23e2b6734bc939dec5a5d09 100644
+index 70db43fa784a08d52dc79b7237ffe94a5504c09f..d049e8a5a145afe90c577891edab77b0318cc56b 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -239,6 +239,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -1876,7 +1876,7 @@ index ae3c3947e239b46ce47d361d33a41fe88fb730c3..bffd23881a6aaa4e1aaf9437b26fdaed
      }
  
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 6fd4ada36c35cc7fb80a031e5acc2c2f83644757..675786e0e8bbb38bdb1e6857497bd78429ade5f3 100644
+index 33f41c818906e6cb88493a04f8735ca01f01911a..c2af73f8d3b5dda4a1f677b723bc33a73b2c8590 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -167,6 +167,7 @@ public abstract class Entity
@@ -1907,7 +1907,7 @@ index 6fd4ada36c35cc7fb80a031e5acc2c2f83644757..675786e0e8bbb38bdb1e6857497bd784
 +    protected UUID uuid; // Purpur - Add toggle for RNG manipulation
 +    protected String stringUUID; // Purpur - Add toggle for RNG manipulation
      private boolean hasGlowingTag;
-     private final Set<String> tags = new io.papermc.paper.swift.entity.SwiftTagSet(new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>(), MAX_ENTITY_TAG_COUNT); // Paper - fully limit tag size - replace set impl // Swift - selector tag index: set reports changes
+     private final Set<String> tags = new io.papermc.paper.fastpaper.entity.FastPaperTagSet(new it.unimi.dsi.fastutil.objects.ObjectOpenHashSet<>(), MAX_ENTITY_TAG_COUNT); // Paper - fully limit tag size - replace set impl // FastPaper - selector tag index: set reports changes
      private final double[] pistonDeltas = new double[]{0.0, 0.0, 0.0};
 @@ -388,6 +390,7 @@ public abstract class Entity
      private final int despawnTime; // Paper - entity despawn time limit
@@ -2230,7 +2230,7 @@ index 3a594416e711fc6fdbf0ac7c3484a9830324d4d8..16f93e7a1a89a1581dbbe1235ced1863
              ItemStack itemStack = selected.get().itemStack();
              int toRepairFromXpAmount = EnchantmentHelper.modifyDurabilityToRepairFromXp(player.level(), itemStack, amount);
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 92283789fa978558305ae24c8602f0b7ef54e4bd..80db9ce042af8caaf5159e91b2903d23548d5dd6 100644
+index 10ffd594c71ea7bfda1de49fc26a821caa5a9ac1..da5b7e5e050368f688363d62c636480e5c9cac90 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -259,9 +259,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -2550,7 +2550,7 @@ index 92283789fa978558305ae24c8602f0b7ef54e4bd..80db9ce042af8caaf5159e91b2903d23
          return equipmentSlot != EquipmentSlot.HEAD && equipmentSlot != EquipmentSlot.MAINHAND && equipmentSlot != EquipmentSlot.OFFHAND
              ? SlotAccess.forEquipmentSlot(entity, equipmentSlot, stack -> stack.isEmpty() || entity.getEquipmentSlotForItem(stack) == equipmentSlot)
 diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
-index 584fe4ea5b2173cba8d0fd5e89944f87a5b5e49b..5514f4810f3653d5211368be341fd7985ebdc6e0 100644
+index 5dd07dbcbc64cc69c3352846c58ae9d62878b44f..32c08738ca584190ece4e1c98ae996c044a40d78 100644
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
 @@ -156,13 +156,15 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
@@ -2708,7 +2708,7 @@ index 584fe4ea5b2173cba8d0fd5e89944f87a5b5e49b..5514f4810f3653d5211368be341fd798
          this.postPiercingAttack();
 +        if (target instanceof net.minecraft.server.level.ServerPlayer) this.ticksSinceLastInteraction = 0; // Purpur - Entity lifespan
          return wasHurt;
-         } finally { io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held); } // Swift - async entities: serialise shared-state writes
+         } finally { io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held); } // FastPaper - async entities: serialise shared-state writes
      }
 @@ -1728,4 +1753,58 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
      public void swing(final InteractionHand hand, final SwingAnimation animation) {
@@ -2849,35 +2849,35 @@ index dc4debd4f9e6b0612595b3ae5e38cd98995554b7..ca06957915601a3192dadfa153ec0aa3
      }
  }
 diff --git a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
-index a909acc83428853ff7d4a4466a0d624e48e1dccc..94dd96eb0139b7687ee8dee90bda61bd8a9b900a 100644
+index e8aaa07e33fd9dca7c0e72219ae837c9d4338ceb..b1b29bd777c2eafed944e7ab70201389ccee817c 100644
 --- a/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 +++ b/net/minecraft/world/entity/ai/behavior/AcquirePoi.java
 @@ -99,14 +99,15 @@ public class AcquirePoi {
                          java.util.List<Pair<Holder<PoiType>, BlockPos>> poiPositionsRaw = new java.util.ArrayList<>();
-                         // Swift start - skip searches that cannot find anything: same empty result, no side effect skipped
-                         final BlockPos swiftFrom = body.blockPosition();
--                        final boolean swiftSkip = swiftEmptySearch.canSkip(poiManager, swiftFrom, SCAN_RANGE);
-+                        final int swiftRange = level.purpurConfig.villagerAcquirePoiSearchRadius; // Purpur - Configurable villager search radius
-+                        final boolean swiftSkip = swiftEmptySearch.canSkip(poiManager, swiftFrom, swiftRange);
-                         if (!swiftSkip || io.papermc.paper.swift.SwiftVerify.ENABLED) {
-                             final int[] swiftCandidates = new int[1];
-                             final Predicate<BlockPos> swiftCountingTest = pos -> {
-                                 swiftCandidates[0]++;
+                         // FastPaper start - skip searches that cannot find anything: same empty result, no side effect skipped
+                         final BlockPos fastPaperFrom = body.blockPosition();
+-                        final boolean fastPaperSkip = fastPaperEmptySearch.canSkip(poiManager, fastPaperFrom, SCAN_RANGE);
++                        final int fastPaperRange = level.purpurConfig.villagerAcquirePoiSearchRadius; // Purpur - Configurable villager search radius
++                        final boolean fastPaperSkip = fastPaperEmptySearch.canSkip(poiManager, fastPaperFrom, fastPaperRange);
+                         if (!fastPaperSkip || io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
+                             final int[] fastPaperCandidates = new int[1];
+                             final Predicate<BlockPos> fastPaperCountingTest = pos -> {
+                                 fastPaperCandidates[0]++;
                                  return cacheTest.test(pos);
                              };
--                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, swiftCountingTest, swiftFrom, SCAN_RANGE, (double)((long)SCAN_RANGE * (long)SCAN_RANGE), PoiManager.Occupancy.HAS_SPACE, ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.LOAD_FOR_SEARCHING, 5, poiPositionsRaw);
-+                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, swiftCountingTest, swiftFrom, swiftRange, (double)((long)swiftRange * (long)swiftRange), PoiManager.Occupancy.HAS_SPACE, ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.LOAD_FOR_SEARCHING, 5, poiPositionsRaw);
-                             final boolean swiftNoCandidates = swiftCandidates[0] == 0 && poiPositionsRaw.isEmpty();
-                             if (swiftSkip) {
-                                 io.papermc.paper.swift.SwiftVerify.checked();
+-                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, fastPaperCountingTest, fastPaperFrom, SCAN_RANGE, (double)((long)SCAN_RANGE * (long)SCAN_RANGE), PoiManager.Occupancy.HAS_SPACE, ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.LOAD_FOR_SEARCHING, 5, poiPositionsRaw);
++                        ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.findNearestPoiPositions(poiManager, poiType, fastPaperCountingTest, fastPaperFrom, fastPaperRange, (double)((long)fastPaperRange * (long)fastPaperRange), PoiManager.Occupancy.HAS_SPACE, ca.spottedleaf.moonrise.patches.poi_lookup.PoiAccess.LOAD_FOR_SEARCHING, 5, poiPositionsRaw);
+                             final boolean fastPaperNoCandidates = fastPaperCandidates[0] == 0 && poiPositionsRaw.isEmpty();
+                             if (fastPaperSkip) {
+                                 io.papermc.paper.fastpaper.FastPaperVerify.checked();
 @@ -115,7 +116,7 @@ public class AcquirePoi {
-                                         + swiftCandidates[0] + " candidates, " + poiPositionsRaw.size() + " results");
+                                         + fastPaperCandidates[0] + " candidates, " + poiPositionsRaw.size() + " results");
                                  }
                              }
--                            swiftEmptySearch.record(poiManager, swiftFrom, SCAN_RANGE, swiftNoCandidates);
-+                            swiftEmptySearch.record(poiManager, swiftFrom, swiftRange, swiftNoCandidates);
+-                            fastPaperEmptySearch.record(poiManager, fastPaperFrom, SCAN_RANGE, fastPaperNoCandidates);
++                            fastPaperEmptySearch.record(poiManager, fastPaperFrom, fastPaperRange, fastPaperNoCandidates);
                          }
-                         // Swift end - skip searches that cannot find anything
+                         // FastPaper end - skip searches that cannot find anything
                          Set<Pair<Holder<PoiType>, BlockPos>> poiPositions = new java.util.HashSet<>(poiPositionsRaw.size());
 diff --git a/net/minecraft/world/entity/ai/behavior/HarvestFarmland.java b/net/minecraft/world/entity/ai/behavior/HarvestFarmland.java
 index 5a2d006b682fd9b53d0a490828eb79b4d085db94..1f181a14c7d3f4ae847c434b6e3de42e2b537cb1 100644
@@ -3105,7 +3105,7 @@ index 35b564506edc94d4d6dabe239082d992e22efec4..188af725791ed1a08bfdc851c6e65577
          } else {
              workAtPoi = new WorkAtPoi();
 diff --git a/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java b/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java
-index 4feb1e43e17f2129d93b71014dda788964d46f94..f1268ecd82e33a1f14e0ada7051d31550cdc553d 100644
+index 70cb719177d4a4bcf6ac2a5fc03e468bb10ef30f..a3ef94124e6f03c310df1bb1a1ea28006123f55e 100644
 --- a/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java
 +++ b/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java
 @@ -109,6 +109,13 @@ public class VillagerMakeLove extends Behavior<Villager> {
@@ -3340,7 +3340,7 @@ index 7d3e843c2d3c5e15b7bea7302d6118419d3a4957..1da9f1cdb2ee8b1514c79fee24460f85
              brain.setMemory(MemoryModuleType.SECONDARY_JOB_SITE, jobSites);
          } else {
 diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
-index 6b225d61923dd08296459dbc6017c001c0aa4a38..933c894f63aa16f447d8fe094cd378b8c6d89cde 100644
+index 4c5f69164c78599a1ef3c26464458c8fb66705c1..da6aac19648c7f1d5cddd8a0bcc1f5244c657249 100644
 --- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
 +++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
 @@ -77,6 +77,10 @@ public class TargetingConditions {
@@ -13485,7 +13485,7 @@ index 5d742dcd507a1f47feb802ad5c2ce24a05d57bbf..11ed56e920eb8fe7632c0b4abe2eef0c
      private static final EntityDataAccessor<Integer> DATA_UNHAPPY_COUNTER = SynchedEntityData.defineId(AbstractVillager.class, EntityDataSerializers.INT);
      private @Nullable Player tradingPlayer;
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 04fe540645a1e3b03be560aca76b49acf6e2462c..7e930cfcdd64cd081ee6fb83edeee0f01416f42f 100644
+index 7f0af259aa3a286bb05e267a83f33feb2f450a3b..e71fe8dea60448e486952f687564e6faaa4ba602 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
 @@ -145,7 +145,7 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
@@ -13723,7 +13723,7 @@ index 04fe540645a1e3b03be560aca76b49acf6e2462c..7e930cfcdd64cd081ee6fb83edeee0f0
  
      public void spawnGolemIfNeeded(final ServerLevel level, final long timestamp, final int villagersNeededToAgree) {
 +        if (level.purpurConfig.villagerSpawnIronGolemRadius > 0 && level.getEntitiesOfClass(net.minecraft.world.entity.animal.golem.IronGolem.class, getBoundingBox().inflate(level.purpurConfig.villagerSpawnIronGolemRadius)).size() > level.purpurConfig.villagerSpawnIronGolemLimit) return; // Purpur - Implement configurable search radius for villagers to spawn iron golems
-         final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes
+         final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async entities: serialise shared-state writes
          if (this.wantsToSpawnGolem(timestamp)) {
              AABB villagerSearchBox = this.getBoundingBox().inflate(10.0, 10.0, 10.0);
 diff --git a/net/minecraft/world/entity/npc/villager/VillagerProfession.java b/net/minecraft/world/entity/npc/villager/VillagerProfession.java
@@ -15673,7 +15673,7 @@ index cc938f43c4a5e947ed87ca2001cbaca4084bf64c..2841ac4ad1029e1d3a88e3710a532d80
                  if (range < 0.0 || playerDist < range * range) {
                      return true;
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index dfaaef4c427f1d29d18c762545a13e5f5c99aa0d..8c4d9fbfc5ca46104a851b54882c4e29de649962 100644
+index 31651353d6007aac877cc8a20f19698fab756cd2..2e406196af1f0dc4f38edb3a0bec6d987d83609c 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -170,10 +170,54 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -15756,7 +15756,7 @@ index dfaaef4c427f1d29d18c762545a13e5f5c99aa0d..8c4d9fbfc5ca46104a851b54882c4e29
 +    // Purpur end - Add allow water in end world option
  }
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index b017b7f0bc3c3394eaa2315bb6b92b42386852ea..0efe2b94780c71c66aa5cdb8a617ce0fa089ff01 100644
+index 3e52159e9b361d94f5369c8a1ce1330d80303e6d..28a820868bd3ff1fefd97c4b0619d1770d4ebffe 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -279,7 +279,7 @@ public final class NaturalSpawner {
@@ -17374,7 +17374,7 @@ index 43baa8b632d01ab1ceb6cc6967aaa0b8f95450ac..c7b3d34f4a44f0b7164ee35a6496d835
                  playSound(level, pos, SoundEvents.BEACON_AMBIENT);
              }
 diff --git a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
-index b5847072ee74515886e27b1b42de7a045058722e..3d5d064814ee7aa1927211405916c64a602f575b 100644
+index 578dbb38adee0e465c4620ab596100b06138cd83..9975a7e9920e93b989e31a5c5c2927d51e187e14 100644
 --- a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
 @@ -80,7 +80,7 @@ public class BeehiveBlockEntity extends BlockEntity {
@@ -17775,7 +17775,7 @@ index d0a62bad5592c3ef8bd2ba5bc9719fad66c4edf0..e52362ae20646f0311262853af0cdc69
      @Override
      protected void beforeDestroyingBlock(LevelAccessor level, BlockPos pos, BlockState state, BlockPos source) {
 diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-index eda9ec9dd0097313b9c2beef347c73598ecd7d89..28ff209acfe72329e6fb7391e8bde17d0a25c1cb 100644
+index 0193f6f080cf85a66dcac4fe9e807da8ee2f99a8..ff920681af7be0c6d1458edbf394ad00a10dca3f 100644
 --- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 +++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 @@ -274,7 +274,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {

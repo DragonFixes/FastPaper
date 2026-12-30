@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:ticket_update_blocked_guard",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:platform",
+  "max_ticks": 20,
+  "setup_ticks": 0,
+  "required": true
+}

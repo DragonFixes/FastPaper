@@ -38,7 +38,7 @@ The server does less work to reach the same result.
 - **Built on [Swift](https://github.com/Swift-ality/SwiftPaper), [Leaf](https://github.com/Winds-Studio/Leaf) and [Purpur](https://github.com/PurpurMC/Purpur)** patches, with a gameplay-parity test suite behind them.
 
 See **[CHANGES.md](CHANGES.md)** for every change, what it does, its switch, and measured gains, and
-[docs/swift-perf-candidates.md](docs/swift-perf-candidates.md) for profiled candidates for future work.
+[docs/fastpaper-perf-candidates.md](docs/fastpaper-perf-candidates.md) for profiled candidates for future work.
 
 ## 🖥️ Server admins
 
@@ -92,7 +92,7 @@ FastPaper-specific switches listed in [CHANGES.md](CHANGES.md).
 java -Xms4G -Xmx4G -jar fastpaper.jar --nogui
 ```
 
-Turn a change off by passing its switch, for example `-Dswift.selectorIndex=false`.
+Turn a change off by passing its switch, for example `-Dfastpaper.selectorIndex=false`.
 
 ### ⌨️ Commands
 

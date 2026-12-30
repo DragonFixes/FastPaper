@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 17:05:43 +0100
+Subject: [PATCH] FastPaper: the surface builder walks columns from the section
+ palettes (zfastsurface); expose the biome resolver
+
+
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index e3d9751aab072ddbcce44e51ee406888f6816e3a..7c0425c167add53d053a8f7449fdac31b0d76b5e 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -35,6 +35,15 @@ public class BiomeManager {
+         // Leaf end - cache getBiome
+     }
+ 
++    // FastPaper start - FastNoise surface biome cache (zmatcomp)
++    /**
++     * The resolver this manager's zoom samples corners from, so a caller can ask the corners directly.
++     */
++    public BiomeResolver fastpaper$biomeResolver() {
++        return this.noiseBiomeSource;
++    }
++    // FastPaper end - FastNoise surface biome cache
++
+     public static long obfuscateSeed(final long seed) {
+         return Hashing.sha256().hashLong(seed).asLong();
+     }
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 45a42f68a2aff0f2dae5c7a1abca8c8c1ff81639..37887ca40a8620bf0b26f2ed3bdc2d181fb44143 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -72,7 +72,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     }
+     // Paper end - optimise chunk generation
+ 
+-    MaterialRuleContext(
++    // FastPaper - FastNoise surface column walk (zfastsurface): public so FastPaperFastSurface can drive the walk
++    public MaterialRuleContext(
+         final MaterialSystem system,
+         final RandomState randomState,
+         final DensityVolume expectedVolume,
+@@ -93,7 +94,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         );
+     }
+ 
+-    void updateXZ(final int blockX, final int blockZ, final int surfaceGradientX, final int surfaceGradientZ) {
++    // FastPaper - FastNoise surface column walk (zfastsurface): public so FastPaperFastSurface can drive the walk
++    public void updateXZ(final int blockX, final int blockZ, final int surfaceGradientX, final int surfaceGradientZ) {
+         this.lastUpdateXZ++;
+         this.lastUpdateY++;
+         this.blockX = blockX;
+@@ -103,7 +105,8 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         this.surfaceDepth = this.system.getSurfaceDepth(blockX, blockZ);
+     }
+ 
+-    void updateY(final int stoneDepthAbove, final int stoneDepthBelow, final int waterHeight, final int blockY) {
++    // FastPaper - FastNoise surface column walk (zfastsurface): public so FastPaperFastSurface can drive the walk
++    public void updateY(final int stoneDepthAbove, final int stoneDepthBelow, final int waterHeight, final int blockY) {
+         this.lastUpdateY++;
+         this.biome = null;
+         this.blockY = blockY;
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialSystem.java b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+index b339467cb268a023dd160d011bcc9ee94875fe01..3a5b3a345d640906dfe9de2acc65bc34e1481e59 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialSystem.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialSystem.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.levelgen.material;
+ 
++import io.papermc.paper.fastpaper.worldgen.FastPaperFastSurface;
+ import java.util.Arrays;
+ import java.util.Optional;
+ import java.util.Set;
+@@ -101,6 +102,14 @@ public class MaterialSystem {
+         final MaterialRule ruleSource,
+         final @Nullable Set<Holder<Biome>> possibleBiomes
+     ) {
++        // FastPaper start - FastNoise surface column walk (zfastsurface)
++        if (FastPaperFastSurface.FASTPAPER_FAST_SURFACE && FastPaperFastSurface.canUseSurface(protoChunk, possibleBiomes)) {
++            final ca.spottedleaf.moonrise.patches.chunk_gen.buffer_alloc.ThreadLocalFixedDensityBufferCache allocator = BUFFERS_FOR_BUILD_SURFACE.get().acquire();
++            FastPaperFastSurface.buildSurface(this, randomState, biomeManager, generationContext, protoChunk, noiseChunk, ruleSource, possibleBiomes, allocator);
++            BUFFERS_FOR_BUILD_SURFACE.get().release();
++            return;
++        }
++        // FastPaper end - FastNoise surface column walk
+         final BlockPos.MutableBlockPos columnPos = new BlockPos.MutableBlockPos();
+         final ChunkPos chunkPos = protoChunk.getPos();
+         int minBlockX = chunkPos.getMinBlockX();

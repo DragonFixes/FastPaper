@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:poi_locked_villager_takes_job_placed_later",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 1200,
+  "setup_ticks": 0,
+  "required": true
+}

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:async_removed_while_moving",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 100,
+  "setup_ticks": 0,
+  "required": true
+}

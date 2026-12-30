@@ -19,13 +19,13 @@ the per-corner End island distance test - follows this fork's Java, not C2ME and
 
     native/noise/build.sh                      # or: CLANG=/path/to/clang native/noise/build.sh
 
-Builds ten x86_64 ISA variants of `swift_noise_perlin_{base,legacy}_area`,
-`swift_noise_end_islands_sample` and `swift_noise_biome_access_sample` into one library per target OS
-(`windows_x86_64/swift-noise.dll`, `linux_x86_64/swift-noise.so`) and copies them into
-`paper-server/src/main/resources/io/papermc/paper/swift/natives/`. The libraries are committed, like the
+Builds ten x86_64 ISA variants of `fastpaper_noise_perlin_{base,legacy}_area`,
+`fastpaper_noise_end_islands_sample` and `fastpaper_noise_biome_access_sample` into one library per target OS
+(`windows_x86_64/fastpaper-noise.dll`, `linux_x86_64/fastpaper-noise.so`) and copies them into
+`paper-server/src/main/resources/io/papermc/paper/fastpaper/natives/`. The libraries are committed, like the
 bundled libdeflate.
 
 The C is freestanding (`-ffreestanding`, `-nostdlib`, its own `flibc.c`), so the Linux build needs no sysroot.
 `-ffp-contract=off` is load-bearing: the only fused operations are the explicit `fmaf()` calls that mirror
-`Math.fma`. `swift_noise_get_system_isa` (CPUID + XCR0) picks the variant the JVM binds to; entries that are
+`Math.fma`. `fastpaper_noise_get_system_isa` (CPUID + XCR0) picks the variant the JVM binds to; entries that are
 not built fall down to the next one that is.

@@ -1,0 +1,282 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 19:17:06 +0100
+Subject: [PATCH] FastPaper: box searches read packed entity boxes
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 1fa2caee0059ba5e2dd572e1f6c3da63fb7a8b6e..406cf62717e87f3d473c64b7e3a1f64e68033716 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -93,6 +93,7 @@ public final class ChunkEntitySlices {
+         this.world = world;
+ 
+         this.allEntities = new EntityCollectionBySection(this);
++        this.allEntities.fastpaper$packed = FASTPAPER$PACKED_BOXES; // FastPaper - packed boxes: only the list box searches walk
+         this.hardCollidingEntities = new EntityCollectionBySection(this);
+         this.entitiesByClass = new Reference2ObjectOpenHashMap<>();
+         this.entitiesByType = new Reference2ObjectOpenHashMap<>();
+@@ -418,7 +419,34 @@ public final class ChunkEntitySlices {
+         }
+     }
+ 
+-    private static final class BasicEntityList<E extends Entity> {
++    // FastPaper start - packed boxes: box searches over the "all entities" section lists (pushing, getEntities without a
++    // class, ...) read each entity's bounding box from a flat array kept next to the list, in list order, instead of
++    // following entity -> AABB for every entity in the section. The array always equals the entities' boxes:
++    // Entity#setBoundingBox (the only writer of Entity.bb) updates it, and adding, removing and compacting move
++    // the copies along with the entities. The search compares exactly like AABB#intersects, so it finds the same
++    // entities in the same order. During the parallel entity phase box changes only mark the list stale (no thread
++    // writes an array another may be resizing); stale lists are rebuilt right after the phase, and searches during
++    // the phase, or on a stale list, use the entities' own boxes. Disable with -Dfastpaper.packedBoxes=false.
++    public static final boolean FASTPAPER$PACKED_BOXES = Boolean.parseBoolean(System.getProperty("fastpaper.packedBoxes", "true"));
++    /** Not final so tests can compare both paths inside one server (the arrays are kept up to date either way). */
++    public static volatile boolean fastpaper$readPackedBoxes = FASTPAPER$PACKED_BOXES;
++    private static final java.util.concurrent.ConcurrentLinkedQueue<BasicEntityList<?>> FASTPAPER$STALE = new java.util.concurrent.ConcurrentLinkedQueue<>();
++    public static final java.util.concurrent.atomic.LongAdder FASTPAPER$PACKED_SEARCHES = new java.util.concurrent.atomic.LongAdder();
++
++    public interface FastPaperBoxList {
++        void fastpaper$boxChanged(Entity entity);
++    }
++
++    /** Rebuilds the lists whose boxes changed during the parallel phase. Called right after it, on the main thread. */
++    public static void fastpaper$refreshStale() {
++        BasicEntityList<?> list;
++        while ((list = FASTPAPER$STALE.poll()) != null) {
++            list.fastpaper$refresh();
++        }
++    }
++    // FastPaper end - packed boxes
++
++    private static final class BasicEntityList<E extends Entity> implements FastPaperBoxList { // FastPaper - packed boxes
+ 
+         private static final Entity[] EMPTY = new Entity[0];
+         private static final int DEFAULT_CAPACITY = 4;
+@@ -426,6 +454,86 @@ public final class ChunkEntitySlices {
+         private E[] storage;
+         private int size;
+         private int fastpaper$tombstones; // FastPaper - async entities: slots cleared during the parallel phase, compacted after it
++        // FastPaper start - packed boxes: minX, minY, minZ, maxX, maxY, maxZ per slot (null for lists without them)
++        private double @org.jspecify.annotations.Nullable [] fastpaper$boxes;
++        private volatile boolean fastpaper$stale;
++
++        private void fastpaper$enablePacked() {
++            this.fastpaper$boxes = new double[this.storage.length * 6];
++        }
++
++        private void fastpaper$writeBox(final int index, final AABB bb) {
++            final double[] boxes = this.fastpaper$boxes;
++            final int o = index * 6;
++            boxes[o] = bb.minX;
++            boxes[o + 1] = bb.minY;
++            boxes[o + 2] = bb.minZ;
++            boxes[o + 3] = bb.maxX;
++            boxes[o + 4] = bb.maxY;
++            boxes[o + 5] = bb.maxZ;
++        }
++
++        private void fastpaper$attach(final E entity, final int index) {
++            entity.fastpaper$boxList = this;
++            entity.fastpaper$boxIndex = index;
++            if (io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) {
++                this.fastpaper$markStale();
++            } else {
++                this.fastpaper$writeBox(index, entity.getBoundingBox());
++            }
++        }
++
++        private void fastpaper$detach(final E entity) {
++            if (entity.fastpaper$boxList == this) {
++                entity.fastpaper$boxList = null;
++            }
++        }
++
++        @Override
++        public void fastpaper$boxChanged(final Entity entity) {
++            if (io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) {
++                this.fastpaper$markStale();
++                return;
++            }
++            final int index = entity.fastpaper$boxIndex;
++            if (index < this.size && this.storage[index] == entity && this.fastpaper$boxes != null) {
++                this.fastpaper$writeBox(index, entity.getBoundingBox());
++            } else {
++                this.fastpaper$refresh(); // cannot happen; repair rather than read a wrong box
++            }
++        }
++
++        private void fastpaper$markStale() {
++            if (!this.fastpaper$stale) {
++                synchronized (this) {
++                    if (!this.fastpaper$stale) {
++                        this.fastpaper$stale = true;
++                        FASTPAPER$STALE.add(this);
++                    }
++                }
++            }
++        }
++
++        /** Copies every entity's box and slot again (after the parallel phase or a compaction). */
++        private void fastpaper$refresh() {
++            if (this.fastpaper$boxes == null) {
++                return;
++            }
++            if (this.fastpaper$boxes.length < this.storage.length * 6) {
++                this.fastpaper$boxes = new double[this.storage.length * 6];
++            }
++            final E[] storage = this.storage;
++            for (int i = 0, len = this.size; i < len; ++i) {
++                final E entity = storage[i];
++                if (entity != null) {
++                    entity.fastpaper$boxList = this;
++                    entity.fastpaper$boxIndex = i;
++                    this.fastpaper$writeBox(i, entity.getBoundingBox());
++                }
++            }
++            this.fastpaper$stale = false;
++        }
++        // FastPaper end - packed boxes
+ 
+         public BasicEntityList() {
+             this(0);
+@@ -449,6 +557,9 @@ public final class ChunkEntitySlices {
+             } else {
+                 this.storage = Arrays.copyOf(this.storage, this.storage.length * 2);
+             }
++            if (this.fastpaper$boxes != null) { // FastPaper - packed boxes
++                this.fastpaper$boxes = Arrays.copyOf(this.fastpaper$boxes, this.storage.length * 6); // FastPaper
++            } // FastPaper
+         }
+ 
+         public void add(final E entity) {
+@@ -459,6 +570,9 @@ public final class ChunkEntitySlices {
+             } else {
+                 this.storage[idx] = entity;
+             }
++            if (this.fastpaper$boxes != null) { // FastPaper - packed boxes
++                this.fastpaper$attach(entity, idx); // FastPaper
++            } // FastPaper
+         }
+ 
+         public int indexOf(final E entity) {
+@@ -484,6 +598,9 @@ public final class ChunkEntitySlices {
+                     return false;
+                 }
+                 this.storage[idx] = null;
++                if (this.fastpaper$boxes != null) { // FastPaper - packed boxes
++                    this.fastpaper$detach(entity); // FastPaper
++                } // FastPaper
+                 if (this.fastpaper$tombstones++ == 0) {
+                     io.papermc.paper.fastpaper.async.FastPaperAsync.compactAfterPhase(this::fastpaper$compact);
+                 }
+@@ -502,9 +619,22 @@ public final class ChunkEntitySlices {
+             final E[] storage = this.storage;
+             if (idx != size) {
+                 System.arraycopy(storage, idx + 1, storage, idx, size - idx);
++                // FastPaper start - packed boxes: the boxes move with the entities, which get their new slots
++                if (this.fastpaper$boxes != null) {
++                    System.arraycopy(this.fastpaper$boxes, (idx + 1) * 6, this.fastpaper$boxes, idx * 6, (size - idx) * 6);
++                    for (int i = idx; i < size; ++i) {
++                        if (storage[i] != null && storage[i].fastpaper$boxList == this) {
++                            storage[i].fastpaper$boxIndex = i;
++                        }
++                    }
++                }
++                // FastPaper end
+             }
+ 
+             storage[size] = null;
++            if (this.fastpaper$boxes != null) { // FastPaper - packed boxes
++                this.fastpaper$detach(entity); // FastPaper
++            } // FastPaper
+ 
+             return true;
+         }
+@@ -527,6 +657,7 @@ public final class ChunkEntitySlices {
+             }
+             this.size = to;
+             this.fastpaper$tombstones = 0;
++            this.fastpaper$refresh(); // FastPaper - packed boxes: slots moved
+         }
+         // FastPaper end - async entities
+ 
+@@ -540,6 +671,7 @@ public final class ChunkEntitySlices {
+         private final ChunkEntitySlices slices;
+         private final BasicEntityList<Entity>[] entitiesBySection;
+         private int count;
++        private boolean fastpaper$packed; // FastPaper - packed boxes: this collection's lists keep box copies
+ 
+         public EntityCollectionBySection(final ChunkEntitySlices slices) {
+             this.slices = slices;
+@@ -558,6 +690,9 @@ public final class ChunkEntitySlices {
+ 
+             if (list == null) {
+                 this.entitiesBySection[sectionIndex] = list = new BasicEntityList<>();
++                if (this.fastpaper$packed) { // FastPaper - packed boxes
++                    list.fastpaper$enablePacked(); // FastPaper
++                } // FastPaper
+             }
+ 
+             list.add(entity);
+@@ -601,6 +736,37 @@ public final class ChunkEntitySlices {
+ 
+                 final Entity[] storage = list.storage;
+ 
++                // FastPaper start - packed boxes: the same test as AABB#intersects (entity box vs. search box), on the copies
++                final double[] boxes = list.fastpaper$boxes;
++                if (boxes != null && fastpaper$readPackedBoxes && !list.fastpaper$stale && !io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) {
++                    FASTPAPER$PACKED_SEARCHES.increment();
++                    final double bMinX = box.minX, bMinY = box.minY, bMinZ = box.minZ, bMaxX = box.maxX, bMaxY = box.maxY, bMaxZ = box.maxZ;
++                    final boolean verify = io.papermc.paper.fastpaper.FastPaperVerify.ENABLED;
++                    for (int i = 0, len = Math.min(storage.length, list.size()); i < len; ++i) {
++                        final Entity entity = storage[i];
++                        if (entity == null || entity == except) {
++                            continue;
++                        }
++                        final int o = i * 6;
++                        final boolean hit = boxes[o] < bMaxX && boxes[o + 3] > bMinX && boxes[o + 1] < bMaxY && boxes[o + 4] > bMinY && boxes[o + 2] < bMaxZ && boxes[o + 5] > bMinZ;
++                        if (verify) {
++                            io.papermc.paper.fastpaper.FastPaperVerify.checked();
++                            if (hit != entity.getBoundingBox().intersects(box)) {
++                                io.papermc.paper.fastpaper.FastPaperVerify.mismatch("packed boxes", entity + ": copy " + Arrays.toString(Arrays.copyOfRange(boxes, o, o + 6)) + ", box " + entity.getBoundingBox());
++                            }
++                        }
++                        if (!hit) {
++                            continue;
++                        }
++                        if (predicate != null && !predicate.test(entity)) {
++                            continue;
++                        }
++                        into.add(entity);
++                    }
++                    continue;
++                }
++                // FastPaper end - packed boxes
++
+                 for (int i = 0, len = Math.min(storage.length, list.size()); i < len; ++i) {
+                     final Entity entity = storage[i];
+ 
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index df90a8f75807ebf87a37d0d2011425e42e101966..33f41c818906e6cb88493a04f8735ca01f01911a 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4757,8 +4757,19 @@ public abstract class Entity
+         if (len > 64) maxZ = minZ + 64.0;
+         this.bb = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+         // CraftBukkit end
++        // FastPaper start - packed boxes: keep the copy in this entity's section list (see ChunkEntitySlices) current
++        final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices.FastPaperBoxList boxList = this.fastpaper$boxList;
++        if (boxList != null) {
++            boxList.fastpaper$boxChanged(this);
++        }
++        // FastPaper end
+     }
+ 
++    // FastPaper start - packed boxes: the "all entities" section list this entity is in, and its slot there
++    public ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices.@org.jspecify.annotations.Nullable FastPaperBoxList fastpaper$boxList;
++    public int fastpaper$boxIndex;
++    // FastPaper end
++
+     public final float getEyeHeight(final Pose pose) {
+         return this.getDimensions(pose).eyeHeight();
+     }

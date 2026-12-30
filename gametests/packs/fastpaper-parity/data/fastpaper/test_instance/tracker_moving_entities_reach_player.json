@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:tracker_moving_entities_reach_player",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 100,
+  "setup_ticks": 0,
+  "required": true
+}

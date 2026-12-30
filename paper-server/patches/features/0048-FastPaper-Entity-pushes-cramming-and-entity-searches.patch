@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 00:10:25 +0100
+Subject: [PATCH] FastPaper: Entity pushes, cramming and entity searches stay
+ consistent during parallel ticking
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 33f1e58375ac9b8b00fe05324a5afa7308c1d95b..1fa2caee0059ba5e2dd572e1f6c3da63fb7a8b6e 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -425,6 +425,7 @@ public final class ChunkEntitySlices {
+ 
+         private E[] storage;
+         private int size;
++        private int fastpaper$tombstones; // FastPaper - async entities: slots cleared during the parallel phase, compacted after it
+ 
+         public BasicEntityList() {
+             this(0);
+@@ -435,7 +436,7 @@ public final class ChunkEntitySlices {
+         }
+ 
+         public boolean isEmpty() {
+-            return this.size == 0;
++            return this.size - this.fastpaper$tombstones == 0; // FastPaper - async entities: cleared slots do not count
+         }
+ 
+         public int size() {
+@@ -473,6 +474,25 @@ public final class ChunkEntitySlices {
+         }
+ 
+         public boolean remove(final E entity) {
++            // FastPaper start - async entities: during the parallel phase only clear the slot. Searches on other threads
++            // may be walking this array; shifting it in place would make them skip an entity (pairs not pushing
++            // apart, mobs clumping and cramming). The list is compacted, in order, right after the phase, so it
++            // ends up exactly as in-place removal would leave it. All removals run under FastPaperAsync.LOCK.
++            if (io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) {
++                final int idx = this.indexOf(entity);
++                if (idx == -1) {
++                    return false;
++                }
++                this.storage[idx] = null;
++                if (this.fastpaper$tombstones++ == 0) {
++                    io.papermc.paper.fastpaper.async.FastPaperAsync.compactAfterPhase(this::fastpaper$compact);
++                }
++                return true;
++            }
++            if (this.fastpaper$tombstones != 0) {
++                this.fastpaper$compact();
++            }
++            // FastPaper end - async entities
+             final int idx = this.indexOf(entity);
+             if (idx == -1) {
+                 return false;
+@@ -489,6 +509,27 @@ public final class ChunkEntitySlices {
+             return true;
+         }
+ 
++        // FastPaper start - async entities: drop the slots cleared during the parallel phase, keeping the order
++        private void fastpaper$compact() {
++            if (this.fastpaper$tombstones == 0) {
++                return;
++            }
++            final E[] storage = this.storage;
++            int to = 0;
++            for (int from = 0, len = this.size; from < len; ++from) {
++                final E entity = storage[from];
++                if (entity != null) {
++                    storage[to++] = entity;
++                }
++            }
++            for (int i = to; i < this.size; ++i) {
++                storage[i] = null;
++            }
++            this.size = to;
++            this.fastpaper$tombstones = 0;
++        }
++        // FastPaper end - async entities
++
+         public boolean has(final E entity) {
+             return this.indexOf(entity) != -1;
+         }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 5b14cc43644719cc6194577fd67c68a4b19d2590..df90a8f75807ebf87a37d0d2011425e42e101966 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -2473,6 +2473,18 @@ public abstract class Entity
+                     za *= pow;
+                     xa *= 0.05F;
+                     za *= 0.05F;
++                    // FastPaper start - async entities: during parallel ticking the other entity may be ticking on another
++                    // thread and writing its own motion; collect both halves and apply them after the phase, so none is lost
++                    if (io.papermc.paper.fastpaper.async.FastPaperAsync.parallel && io.papermc.paper.fastpaper.async.FastPaperAsync.deferPushes) {
++                        if (!this.isVehicle() && this.isPushable()) {
++                            io.papermc.paper.fastpaper.async.FastPaperAsync.deferPush(this, -xa, -za);
++                        }
++                        if (!entity.isVehicle() && entity.isPushable()) {
++                            io.papermc.paper.fastpaper.async.FastPaperAsync.deferPush(entity, xa, za);
++                        }
++                        return;
++                    }
++                    // FastPaper end - async entities
+                     if (!this.isVehicle() && this.isPushable()) {
+                         this.push(-xa, 0.0, -za);
+                     }
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index f12dd8dc5e53f650bd3c813b64036dd42d930e9c..10ffd594c71ea7bfda1de49fc26a821caa5a9ac1 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3924,6 +3924,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+                         }
+                     }
+ 
++                    if (count > maxCramming - 1 && io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) { // FastPaper - async entities: a search racing an entity's move to another chunk can list it twice
++                        count = io.papermc.paper.fastpaper.async.FastPaperAsync.countDistinctNonPassengers(pushableEntities); // FastPaper - async entities
++                    } // FastPaper - async entities
+                     if (count > maxCramming - 1) {
+                         this.hurtServer(serverLevel, this.damageSources().cramming(), 6.0F);
+                     }

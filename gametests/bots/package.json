@@ -1,7 +1,7 @@
 {
-  "name": "swift-selector-bots",
+  "name": "fastpaper-selector-bots",
   "version": "1.0.0",
-  "description": "Network bot tests for Swift Paper entity selectors",
+  "description": "Network bot tests for FastPaper entity selectors",
   "scripts": {
     "compare": "node compare.mjs"
   },

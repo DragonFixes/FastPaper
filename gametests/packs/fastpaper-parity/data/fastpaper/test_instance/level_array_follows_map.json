@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:level_array_follows_map",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:platform",
+  "max_ticks": 20,
+  "setup_ticks": 0,
+  "required": true
+}

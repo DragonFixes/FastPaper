@@ -50,7 +50,7 @@ public final class MoonriseCommon {
         } else {
             defaultWorkerThreads = defaultWorkerThreads / 2;
         }
-        defaultWorkerThreads = swift$smallHostWorkers(OSNuma.getNativeInstance().getTotalCores(), defaultWorkerThreads); // Swift - small-host chunk workers
+        defaultWorkerThreads = fastpaper$smallHostWorkers(OSNuma.getNativeInstance().getTotalCores(), defaultWorkerThreads); // FastPaper - small-host chunk workers
         defaultWorkerThreads = Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount", Integer.valueOf(defaultWorkerThreads));
 
         int workerThreads = configWorkerThreads;
@@ -70,54 +70,54 @@ public final class MoonriseCommon {
         IO_POOL.adjustThreadCount(ioThreads);
 
         LOGGER.info(PlatformHooks.get().getBrand() + " is using " + workerThreads + " worker threads, " + ioThreads + " I/O threads");
-        // Swift start - adaptive chunk workers: only when nobody named a worker count
+        // FastPaper start - adaptive chunk workers: only when nobody named a worker count
         final boolean automatic = configWorkerThreads <= 0 && Integer.getInteger(PlatformHooks.get().getBrand() + ".WorkerThreadCount") == null;
         AdaptiveChunkWorkers.restart(automatic, workerThreads, OSNuma.getNativeInstance().getTotalCores());
-        // Swift end - adaptive chunk workers
+        // FastPaper end - adaptive chunk workers
     }
 
-    // Swift start - small-host chunk workers
-    /** {@code swift.smallHostChunkWorkers} (on by default): on a host with 4 to 8 cores the default above gives
+    // FastPaper start - small-host chunk workers
+    /** {@code fastpaper.smallHostChunkWorkers} (on by default): on a host with 4 to 8 cores the default above gives
      * one or two chunk workers (5 cores -> 1), which leaves world generation on one thread while the main thread
      * idles; measured on a 5-thread container, 1 worker = 94 chunks/s and 3 workers = 224 chunks/s. With the switch on,
      * such a host uses up to cores - 2 workers (at most 60% of the cores), but never more than the cores left after the
-     * main thread and the fork's own enabled thread pools ({@link #swift$reservedCores}). Never fewer than Paper's own
+     * main thread and the fork's own enabled thread pools ({@link #fastpaper$reservedCores}). Never fewer than Paper's own
      * default. Hosts outside 4..8 cores, an explicit worker-threads config and -D<brand>.WorkerThreadCount are unchanged. */
-    static int swift$smallHostWorkers(final int cores, final int paperDefault) {
-        if (!Boolean.parseBoolean(System.getProperty("swift.smallHostChunkWorkers", "true")) || cores < 4 || cores > 8) {
+    static int fastpaper$smallHostWorkers(final int cores, final int paperDefault) {
+        if (!Boolean.parseBoolean(System.getProperty("fastpaper.smallHostChunkWorkers", "true")) || cores < 4 || cores > 8) {
             return paperDefault;
         }
         final int wanted = Math.min(cores - 2, (cores * 3 + 4) / 5);
-        final int reserved = swift$reservedCores(cores);
+        final int reserved = fastpaper$reservedCores(cores);
         final int workers = Math.max(paperDefault, Math.min(wanted, cores - reserved));
         LOGGER.info("FastPaper small-host chunk workers: " + cores + " cores, " + reserved + " reserved for the main thread and"
             + " enabled thread pools, " + workers + " chunk workers (Paper default " + paperDefault + ")");
         return workers;
     }
 
-    /** Cores the main thread and the fork's enabled thread pools need, read from the system properties SwiftConfig set
+    /** Cores the main thread and the fork's enabled thread pools need, read from the system properties FastPaperConfig set
      * (the pool classes are not loaded here, so their static thread pools are not created early). Pools that run for
      * most of the tick count all their threads: parallel entity ticking (its pool also serves the tracker) and async
      * pathfinding. The parallel entity tracker on its own only runs in a short phase of the tick and counts one core. */
-    static int swift$reservedCores(final int cores) {
+    static int fastpaper$reservedCores(final int cores) {
         int reserved = 1; // the main thread
         final int defaultPool = Math.min(8, Math.max(1, cores - 1));
-        if (Boolean.getBoolean("swift.asyncEntities")) {
-            reserved += swift$threads("swift.asyncEntities.threads", defaultPool);
-        } else if (Boolean.getBoolean("swift.asyncTracker")) {
+        if (Boolean.getBoolean("fastpaper.asyncEntities")) {
+            reserved += fastpaper$threads("fastpaper.asyncEntities.threads", defaultPool);
+        } else if (Boolean.getBoolean("fastpaper.asyncTracker")) {
             reserved += 1;
         }
-        if (Boolean.getBoolean("swift.asyncPathfinding")) {
-            reserved += swift$threads("swift.asyncPathfinding.threads", 2);
+        if (Boolean.getBoolean("fastpaper.asyncPathfinding")) {
+            reserved += fastpaper$threads("fastpaper.asyncPathfinding.threads", 2);
         }
         return reserved;
     }
 
-    private static int swift$threads(final String property, final int automatic) {
+    private static int fastpaper$threads(final String property, final int automatic) {
         final int configured = Integer.getInteger(property, 0);
         return configured > 0 ? configured : automatic;
     }
-    // Swift end - small-host chunk workers
+    // FastPaper end - small-host chunk workers
     public static final long IO_QUEUE_HOLD_TIME = (long)(25.0e6); // 25ms
     public static final BalancedPrioritisedThreadPool IO_POOL = new BalancedPrioritisedThreadPool(
         IO_QUEUE_HOLD_TIME,
@@ -144,7 +144,7 @@ public final class MoonriseCommon {
     public static final BalancedPrioritisedThreadPool.OrderedStreamGroup SERVER_IO_GROUP = IO_POOL.createOrderedStreamGroup();
 
     public static void haltExecutors() {
-        AdaptiveChunkWorkers.stop(); // Swift - adaptive chunk workers
+        AdaptiveChunkWorkers.stop(); // FastPaper - adaptive chunk workers
         MoonriseCommon.WORKER_POOL.shutdown(false);
         LOGGER.info("Awaiting termination of worker pool for up to 60s...");
         if (!MoonriseCommon.WORKER_POOL.join(TimeUnit.SECONDS.toMillis(60L))) {

@@ -1,0 +1,91 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:39:55 +0100
+Subject: [PATCH] FastPaper: one density-volume index per block for every
+ prefill density getter (fastpaper.sharedDensityIndex)
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index 37887ca40a8620bf0b26f2ed3bdc2d181fb44143..27a31fc517dc8c9ac1c00ba89c7e4af43cb019c6 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -39,6 +39,19 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+     private @Nullable DensityBuffer preliminarySurfaceBuffer;
+     private final Map<ResourceKey<NormalNoise>, DoubleSupplier> noiseSamplers2d = new IdentityHashMap<>();
+     private final Map<ResourceKey<NormalNoise>, DoubleSupplier> noiseSamplers3d = new IdentityHashMap<>();
++    // FastPaper start - one density index per block (patch 0259)
++    /** {@code fastpaper.sharedDensityIndex} - every prefill density getter of this context shares one cached
++     * {@code expectedVolume.indexOfBlock} answer for the block being evaluated. Default on: the index is a pure function
++     * of the volume (fixed for the lifetime of the context) and the three block coordinates, so the answer cannot differ. */
++    public static volatile boolean FASTPAPER_SHARED_DENSITY_INDEX = Boolean.parseBoolean(System.getProperty("fastpaper.sharedDensityIndex", "true")); // not final: tests compare both paths
++    public static long fastPaperDensityIndexHits; // test counter: prefill getter calls that reused the cached index
++    public static volatile boolean fastPaperCountDensityIndexHits; // tests only: off in production, so chunk workers never share a counter
++    private int fastpaper$indexX;
++    private int fastpaper$indexY;
++    private int fastpaper$indexZ;
++    private int fastpaper$index;
++    private boolean fastpaper$indexValid;
++    // FastPaper end - one density index per block (0259)
+     private long lastUpdateXZ = -9223372036854775807L;
+     private int blockX;
+     private int blockZ;
+@@ -223,7 +236,11 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+             // Paper end - optimise chunk generation
+             sampler.sampleVolume(buffer, this.expectedVolume);
+             return () -> {
+-                int index = this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++                // FastPaper start - one density index per block (patch 0259)
++                int index = FASTPAPER_SHARED_DENSITY_INDEX
++                    ? this.fastpaper$indexOfCurrentBlock()
++                    : this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
++                // FastPaper end - one density index per block (0259)
+                 return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
+             };
+         } else {
+@@ -231,6 +248,46 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+         }
+     }
+ 
++    // FastPaper start - one density index per block (patch 0259)
++    /**
++     * The prefill getters'
++     * {@code expectedVolume.indexOfBlock(blockX, blockY, blockZ)}, computed once per block for every getter that asks
++     * about it in one material pass. The volume is a final field of this context and the coordinates are the three
++     * ints a context is driven by, so the cached answer is the same index the volume would compute. The cache is
++     * per context (one chunk, one thread): no synchronisation.
++     */
++    private int fastpaper$indexOfCurrentBlock() {
++        final int blockX = this.blockX;
++        final int blockY = this.blockY;
++        final int blockZ = this.blockZ;
++        if (this.fastpaper$indexValid && blockX == this.fastpaper$indexX && blockY == this.fastpaper$indexY && blockZ == this.fastpaper$indexZ) {
++            if (fastPaperCountDensityIndexHits) {
++                fastPaperDensityIndexHits++;
++            }
++            if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
++                // verify: the volume decides; the cache may only ever answer what it computes
++                final int fresh = this.expectedVolume.indexOfBlock(blockX, blockY, blockZ);
++                io.papermc.paper.fastpaper.FastPaperVerify.checked();
++                if (fresh != this.fastpaper$index) {
++                    io.papermc.paper.fastpaper.FastPaperVerify.mismatch("sharedDensityIndex",
++                        "at " + blockX + "," + blockY + "," + blockZ + ": cached " + this.fastpaper$index + ", volume " + fresh);
++                    this.fastpaper$index = fresh;
++                }
++                return fresh;
++            }
++            return this.fastpaper$index;
++        }
++
++        final int index = this.expectedVolume.indexOfBlock(blockX, blockY, blockZ);
++        this.fastpaper$indexX = blockX;
++        this.fastpaper$indexY = blockY;
++        this.fastpaper$indexZ = blockZ;
++        this.fastpaper$index = index;
++        this.fastpaper$indexValid = true;
++        return index;
++    }
++    // FastPaper end - one density index per block (0259)
++
+     public @Nullable Set<Holder<Biome>> possibleBiomes() {
+         return this.possibleBiomes;
+     }

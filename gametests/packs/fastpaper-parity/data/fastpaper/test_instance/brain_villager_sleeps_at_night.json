@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:brain_villager_sleeps_at_night",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:platform",
+  "max_ticks": 1200,
+  "setup_ticks": 0,
+  "required": true
+}

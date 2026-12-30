@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 17:29:38 +0100
+Subject: [PATCH] FastPaper lab: ore sphere tables + inside-effect flag cached
+ on BlockState
+
+
+diff --git a/net/minecraft/world/level/block/state/BlockBehaviour.java b/net/minecraft/world/level/block/state/BlockBehaviour.java
+index 1c1b727a657429c576c36ff4b044178a82a23f1a..423b3c5836545a15f4f59af008a933eaec513157 100644
+--- a/net/minecraft/world/level/block/state/BlockBehaviour.java
++++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
+@@ -440,6 +440,7 @@ public abstract class BlockBehaviour implements FeatureElement, net.caffeinemc.m
+ 
+     public abstract static class BlockStateBase extends StateHolder<Block, BlockState> implements TypedInstance<Block>, ca.spottedleaf.moonrise.patches.starlight.blockstate.StarlightAbstractBlockState, ca.spottedleaf.moonrise.patches.collisions.block.CollisionBlockState { // Paper - rewrite chunk system // Paper - optimise collisions
+         private static final Direction[] DIRECTIONS = Direction.values();
++        public byte fastpaper$insideEffect; // FastPaper - FastPaperInsideBlocks flag cached on the state: 0 unknown, 1 true, -1 false
+         private static final VoxelShape[] EMPTY_OCCLUSION_SHAPES = Util.make(new VoxelShape[DIRECTIONS.length], s -> Arrays.fill(s, Shapes.empty()));
+         private static final VoxelShape[] FULL_BLOCK_OCCLUSION_SHAPES = Util.make(new VoxelShape[DIRECTIONS.length], s -> Arrays.fill(s, Shapes.block()));
+         private final int lightEmission;
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 7fa93e85b9ac7f2be6584c0a4eda4c0c84f35176..f33a00b407f601a923fb8dc366e25e9b2a9d9822 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -139,6 +139,8 @@ public class OreFeature extends AbstractOreFeature {
+             }
+         }
+ 
++        double[] fastPaperYsqBuffer = new double[16]; // FastPaper - sphere tables, grown on demand
++        double[] fastPaperZsqBuffer = new double[16]; // FastPaper - sphere tables
+         try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
+             for (int i = 0; i < this.size; i++) {
+                 double r = data[i * 4 + 3];
+@@ -152,17 +154,57 @@ public class OreFeature extends AbstractOreFeature {
+                     int xMax = Math.max(Mth.floor(xx + r), xMin);
+                     int yMax = Math.max(Mth.floor(yy + r), yMin);
+                     int zMax = Math.max(Mth.floor(zz + r), zMin);
++                    // FastPaper start - sphere tables: yd*yd and zd*zd once per row (fastpaper.oreSphereTables)
++                    final boolean fastPaperTables = FastPaperOreHeight.SPHERE_TABLES;
++                    final double[] fastPaperYsq;
++                    final double[] fastPaperZsq;
++                    if (fastPaperTables) {
++                        if (fastPaperYsqBuffer.length < yMax - yMin + 1) {
++                            fastPaperYsqBuffer = new double[yMax - yMin + 1];
++                        }
++                        if (fastPaperZsqBuffer.length < zMax - zMin + 1) {
++                            fastPaperZsqBuffer = new double[zMax - zMin + 1];
++                        }
++                        fastPaperYsq = fastPaperYsqBuffer;
++                        for (int y = yMin; y <= yMax; y++) {
++                            double yd = (y + 0.5 - yy) / r;
++                            fastPaperYsq[y - yMin] = yd * yd;
++                        }
++                        fastPaperZsq = fastPaperZsqBuffer;
++                        for (int z = zMin; z <= zMax; z++) {
++                            double zd = (z + 0.5 - zz) / r;
++                            fastPaperZsq[z - zMin] = zd * zd;
++                        }
++                    } else {
++                        fastPaperYsq = null;
++                        fastPaperZsq = null;
++                    }
++                    // FastPaper end - sphere tables
+ 
+                     for (int x = xMin; x <= xMax; x++) {
+                         double xd = (x + 0.5 - xx) / r;
+                         if (xd * xd < 1.0) {
+                             for (int y = yMin; y <= yMax; y++) {
+-                                double yd = (y + 0.5 - yy) / r;
+-                                if (xd * xd + yd * yd < 1.0) {
++                                // FastPaper start - sphere tables: the same doubles the expressions below compute
++                                final double fastPaperXY;
++                                if (fastPaperTables) {
++                                    fastPaperXY = xd * xd + fastPaperYsq[y - yMin];
++                                } else {
++                                    double yd = (y + 0.5 - yy) / r;
++                                    fastPaperXY = xd * xd + yd * yd;
++                                }
++                                if (fastPaperXY < 1.0) {
+                                     for (int z = zMin; z <= zMax; z++) {
+-                                        double zd = (z + 0.5 - zz) / r;
++                                        final double fastPaperZsqValue;
++                                        if (fastPaperTables) {
++                                            fastPaperZsqValue = fastPaperZsq[z - zMin];
++                                        } else {
++                                            double zd = (z + 0.5 - zz) / r;
++                                            fastPaperZsqValue = zd * zd;
++                                        }
++                                        // FastPaper end - sphere tables
+                                         // FastPaper start - read the build height once per vein (patch 0260)
+-                                        if (xd * xd + yd * yd + zd * zd < 1.0
++                                        if (fastPaperXY + fastPaperZsqValue < 1.0
+                                             && (fastPaperHeightHoist ? y >= fastPaperMinY && y <= fastPaperMaxY : !level.isOutsideBuildHeight(y))) {
+                                             // FastPaper end - read the build height once per vein (patch 0260)
+                                             int bitSetIndex = x - xStart + (y - yStart) * sizeXZ + (z - zStart) * sizeXZ * sizeY;

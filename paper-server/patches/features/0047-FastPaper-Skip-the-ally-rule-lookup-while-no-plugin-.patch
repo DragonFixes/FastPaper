@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 20 Nov 2026 23:52:06 +0100
+Subject: [PATCH] FastPaper: Skip the ally-rule lookup while no plugin added a
+ rule
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 503cdece03a558869f4ba1571c00a232bb2c8a1e..5b14cc43644719cc6194577fd67c68a4b19d2590 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3847,11 +3847,12 @@ public abstract class Entity
+     }
+ 
+     protected boolean considersEntityAsAlly(final Entity other) {
+-        return this.isAlliedTo(other.getTeam()) || this.getBukkitEntity().considersEntityAsAlly0(other.getBukkitEntity()); // Paper - Allies API
++        return this.isAlliedTo(other.getTeam()) || io.papermc.paper.fastpaper.entity.FastPaperAllies.pluginConsidersAlly(this, other); // Paper - Allies API // FastPaper - ally fast path: skip the rule lookup while no rule exists
+     }
+ 
+     public boolean isAlliedTo(final @Nullable Team other) {
+-        return this.getTeam() != null && this.getTeam().isAlliedTo(other);
++        final PlayerTeam team = this.getTeam(); // FastPaper - ally fast path: look the team up once
++        return team != null && team.isAlliedTo(other); // FastPaper - ally fast path
+     }
+ 
+     public void setInvisible(final boolean invisible) {

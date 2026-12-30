@@ -1,6 +1,6 @@
-# Swift Paper: changes
+# FastPaper: changes
 
-Swift is a fork of [Paper](https://github.com/PaperMC/Paper) (Minecraft 26.3) with performance changes.
+FastPaper is a fork of [Paper](https://github.com/PaperMC/Paper) (Minecraft 26.3) with performance changes.
 The rule for every change: **gameplay stays exactly the same.** Nothing here alters what a player,
 command block or datapack can observe: the same entities are found, in the same order, with the
 same random rolls and the same side effects. Each change makes the server do *less work* to reach
@@ -20,39 +20,39 @@ arrive ticks later), async plugin enabling (startup only: plugins enable in no f
 rule above; each says what differs, and each can be turned off on its own. Defaults only fill in keys that are
 missing from a settings file: a server whose file already has `enabled: false` keeps it.
 
-Branches: `swift` has patches 0036-0043; `swift-invasive` adds 0044 and further changes.
+Patches 0036 to 0058 started on the upstream branches (Swift-ality/Paper); see the README for credits.
 
 | Patch | What | Switch (set to `false` to disable) |
 |---|---|---|
-| 0036 | `nbt=` checks only build the requested NBT keys | `swift.nbtKeyFilter` |
-| 0037 | `@e[type=...]` goes straight to entities of that type | `swift.selectorIndex` |
-| 0038 | `@e[tag=...]` goes straight to entities with that tag | `swift.selectorTagIndex` |
+| 0036 | `nbt=` checks only build the requested NBT keys | `fastpaper.nbtKeyFilter` |
+| 0037 | `@e[type=...]` goes straight to entities of that type | `fastpaper.selectorIndex` |
+| 0038 | `@e[tag=...]` goes straight to entities with that tag | `fastpaper.selectorTagIndex` |
 | 0039 | Test-framework fix only (no gameplay code) | - |
-| 0040 | Villager/portal POI search uses a bit array instead of a hash set | `swift.poiSearchBitset` |
-| 0041 | Mob brains loop over a prepared flat list | `swift.flatBrainLoop` |
-| 0042 | Far-away job-site data stays loaded for 30 s | `swift.poiRetain` |
-| 0043 | Villagers skip searches that cannot find anything | `swift.poiEmptySearchCache` |
-| 0044 | Spawning skips biome lookups that can only say "no cost" | `swift.spawnCostSkip` |
-| 0045 | Mobs tick on several threads at once (Async-style; **changes tick order**) | `swift.asyncEntities` |
-| 0046 | Entity tracker (who sees what, entity packets) runs on several threads | `swift.asyncTracker` |
-| 0047 | Mob target searches skip the plugin ally-rule lookup while no plugin uses it | `swift.allyFastPath` |
-| 0048 | Parallel ticking: entity pushes, cramming and entity searches behave like serial ticking | part of `swift.asyncEntities` |
-| 0049 | Nearest-target searches trace line of sight nearest-first | `swift.nearestFirstLineOfSight` |
-| 0050 | Brain sensors sort nearby entities on plain numbers (same order) | `swift.sensorSort` |
-| 0051 | Ground mobs search paths on pathfinding threads (**mobs react one tick later**) | `swift.asyncPathfinding` |
-| 0052 | Parallel ticking: village-distance queries take turns (fixes a crash in the tracker's queue) | part of `swift.asyncEntities` |
-| 0053 | Natural spawning looks up the biome only for water ambient mobs | `swift.spawnLazyBiome` |
-| 0054 | Box searches (pushing, `getEntities`) read entity boxes from flat copies, same order | `swift.packedBoxes` |
-| 0057 | Region files (chunks, entities, POI) are compressed by libdeflate through FFM, same zlib format | `swift.nativeDeflate` |
-| 0058 | Inside-block effects (fire, water, powder snow ...) skip their per-entity flush when nothing was collected | `swift.insideEffectSkipEmpty` |
-| 0059 | Villagers/piglins looking for a nearby player check the entity type before the distance | `swift.lookInteractTypeFirst` |
-| 0060 | Brain behaviours remember their Paper tick-rate setting instead of looking it up every tick | `swift.behaviorRateCache` |
-| 0061 | Brain behaviours check their required memories from a flat array | `swift.flatMemoryCheck` |
-| 0062 | Grouped brain behaviours loop over their children by index | `swift.gateIndexLoop` |
-| 0063 | Brain loops call behaviours through their class, so the JIT can inline them | `swift.brainDirectDispatch` |
+| 0040 | Villager/portal POI search uses a bit array instead of a hash set | `fastpaper.poiSearchBitset` |
+| 0041 | Mob brains loop over a prepared flat list | `fastpaper.flatBrainLoop` |
+| 0042 | Far-away job-site data stays loaded for 30 s | `fastpaper.poiRetain` |
+| 0043 | Villagers skip searches that cannot find anything | `fastpaper.poiEmptySearchCache` |
+| 0044 | Spawning skips biome lookups that can only say "no cost" | `fastpaper.spawnCostSkip` |
+| 0045 | Mobs tick on several threads at once (Async-style; **changes tick order**) | `fastpaper.asyncEntities` |
+| 0046 | Entity tracker (who sees what, entity packets) runs on several threads | `fastpaper.asyncTracker` |
+| 0047 | Mob target searches skip the plugin ally-rule lookup while no plugin uses it | `fastpaper.allyFastPath` |
+| 0048 | Parallel ticking: entity pushes, cramming and entity searches behave like serial ticking | part of `fastpaper.asyncEntities` |
+| 0049 | Nearest-target searches trace line of sight nearest-first | `fastpaper.nearestFirstLineOfSight` |
+| 0050 | Brain sensors sort nearby entities on plain numbers (same order) | `fastpaper.sensorSort` |
+| 0051 | Ground mobs search paths on pathfinding threads (**mobs react one tick later**) | `fastpaper.asyncPathfinding` |
+| 0052 | Parallel ticking: village-distance queries take turns (fixes a crash in the tracker's queue) | part of `fastpaper.asyncEntities` |
+| 0053 | Natural spawning looks up the biome only for water ambient mobs | `fastpaper.spawnLazyBiome` |
+| 0054 | Box searches (pushing, `getEntities`) read entity boxes from flat copies, same order | `fastpaper.packedBoxes` |
+| 0057 | Region files (chunks, entities, POI) are compressed by libdeflate through FFM, same zlib format | `fastpaper.nativeDeflate` |
+| 0058 | Inside-block effects (fire, water, powder snow ...) skip their per-entity flush when nothing was collected | `fastpaper.insideEffectSkipEmpty` |
+| 0059 | Villagers/piglins looking for a nearby player check the entity type before the distance | `fastpaper.lookInteractTypeFirst` |
+| 0060 | Brain behaviours remember their Paper tick-rate setting instead of looking it up every tick | `fastpaper.behaviorRateCache` |
+| 0061 | Brain behaviours check their required memories from a flat array | `fastpaper.flatMemoryCheck` |
+| 0062 | Grouped brain behaviours loop over their children by index | `fastpaper.gateIndexLoop` |
+| 0063 | Brain loops call behaviours through their class, so the JIT can inline them | `fastpaper.brainDirectDispatch` |
 | 0064-0068 | Leaf 26.3 patches (Purpur, Gale, Leaf); **not gameplay-identical**, see their section and the Leaf/Gale defaults | Leaf, Gale and Purpur config files |
-| 0069 | Villagers/piglins looking for a nearby player only visit the players their sensor saw | `swift.lookInteractTypeIndex` |
-| 0050+ | Brain sensors sort one packed array instead of two (same order) | `swift.sensorSortPacked` |
+| 0069 | Villagers/piglins looking for a nearby player only visit the players their sensor saw | `fastpaper.lookInteractTypeIndex` |
+| 0050+ | Brain sensors sort one packed array instead of two (same order) | `fastpaper.sensorSortPacked` |
 | 0071 | `/locate`, eyes of ender and dolphins search on locate threads (**answers arrive ticks later**) | `fastpaper.asyncLocate` |
 | 0113 | Server side of the Jade, AppleSkin, AsteorBar and Xaero map mods (Leaves via Leaf) | off unless `network.protocol-support.*` in `leaf-global.yml` |
 | 0114 | Secure seed fixes; structure randoms stay vanilla while only gameplay uses the faster random generator | `misc.secure-seed.enabled` (off), `performance.faster-random-generator.enable-for-worldgen` (off) in `leaf-global.yml` |
@@ -80,7 +80,7 @@ is identical.
 **Gain:** one check against a player with a full inventory: about 53 us -> 2.6 us (about 20x). No gain if
 the pattern itself asks for `Inventory` or `EnderItems`.
 
-**Code:** `io.papermc.paper.swift.nbt.SwiftEntityNbt`, hooks in `EntitySelectorOptions` (`nbt` option)
+**Code:** `io.papermc.paper.fastpaper.nbt.FastPaperEntityNbt`, hooks in `EntitySelectorOptions` (`nbt` option)
 and `NbtPredicate`.
 
 ## 0037: index for `@e[type=...]`
@@ -96,7 +96,7 @@ needs it. Untyped `@e` walks the snapshot as a plain array, which is also faster
 
 **Gain:** with ~3000 entities: `@e[type=zombie]` 24 us -> 2 us (11x); untyped `@e` about 1.7x.
 
-**Code:** `io.papermc.paper.swift.entity.SelectorEntityIndex`, hooks in Moonrise's `EntityLookup`,
+**Code:** `io.papermc.paper.fastpaper.entity.SelectorEntityIndex`, hooks in Moonrise's `EntityLookup`,
 `ServerLevel`, `EntitySelector`.
 
 ## 0038: index for `@e[tag=...]`
@@ -112,7 +112,7 @@ API). The list is only used when **all** other filters in the selector are side-
 
 **Gain:** with ~3000 entities: `@e[tag=X]` 66 us -> 5.6 us; `@e[type=marker,tag=X]` 76 us -> 5 us.
 
-**Code:** `io.papermc.paper.swift.entity.SwiftTagSet` (the entity tag set), tag lists in
+**Code:** `io.papermc.paper.fastpaper.entity.FastPaperTagSet` (the entity tag set), tag lists in
 `SelectorEntityIndex`, option allow-list in `EntitySelectorParser`.
 
 ## 0040: POI search without a growing hash set
@@ -126,7 +126,7 @@ fill visits the same sections in the same order and returns the same results.
 
 **Gain:** 1.2-2.4x per empty 48-block search (the rest of the search cost remains; see 0043).
 
-**Code:** `io.papermc.paper.swift.poi.SectionVisitSet`, used in Moonrise's `PoiAccess`.
+**Code:** `io.papermc.paper.fastpaper.poi.SectionVisitSet`, used in Moonrise's `PoiAccess`.
 
 ## 0041: flat brain behaviour loop
 
@@ -141,7 +141,7 @@ activity for the groups after it.
 
 **Gain:** a whole villager brain tick about 4.1 us -> 2.5 us (1.5-1.7x).
 
-**Code:** `Brain` (patch). Also introduced **shadow verify** (`-Dswift.verify=true`): the original code
+**Code:** `Brain` (patch). Also introduced **shadow verify** (`-Dfastpaper.verify=true`): the original code
 does the real work and the new path is checked against it step by step; any difference is reported.
 
 ## 0042: keep far-away job-site data loaded for a while
@@ -158,7 +158,7 @@ way.
 **Gain:** 192 -> 0 blocking reads per 200 ticks in that test; about 0.5 ms/tick of waiting on one
 profiled server.
 
-**Code:** `io.papermc.paper.swift.poi.PoiRetention`, Moonrise `ChunkHolderManager#loadPoiChunk`.
+**Code:** `io.papermc.paper.fastpaper.poi.PoiRetention`, Moonrise `ChunkHolderManager#loadPoiChunk`.
 
 ## 0043: villagers skip searches that cannot find anything
 
@@ -175,10 +175,10 @@ the retry bookkeeping and the pathfinding step still run as before.
 **Gain:** about half of all searches skipped for 30 wandering villagers; villagers locked in one block
 skip nearly all. One profiled server spent about 1.4 ms/tick on these searches.
 
-**Code:** `io.papermc.paper.swift.poi.EmptySearchCache`, counters in `PoiManager#setDirty`, used in
+**Code:** `io.papermc.paper.fastpaper.poi.EmptySearchCache`, counters in `PoiManager#setDirty`, used in
 `AcquirePoi`.
 
-## 0044: spawning skips biome lookups that can only say "no cost" (`swift-invasive`)
+## 0044: spawning skips biome lookups that can only say "no cost"
 
 **Before:** natural spawning rebuilds its mob counts every tick by visiting every mob, and for each one
 samples the biome-based `NATURAL_MOB_SPAWNS` setting at the mob's position, only to ask for that
@@ -193,12 +193,12 @@ give it a cost, so the lookup is skipped and treated as "no cost", exactly what 
 **Gain:** the per-tick mob count rebuild with 300 mobs: about 30 us -> 6 us (5x). One profiled server
 spent 2.6 ms/tick in these lookups.
 
-**Code:** `io.papermc.paper.swift.spawn.SpawnCosts`, hooks in `MobSpawnSettings` and `NaturalSpawner`.
+**Code:** `io.papermc.paper.fastpaper.spawn.SpawnCosts`, hooks in `MobSpawnSettings` and `NaturalSpawner`.
 
-## 0045: parallel entity ticking, modelled on the Async mod (`swift-invasive`, on by default)
+## 0045: parallel entity ticking, modelled on the Async mod (on by default)
 
 **This one is different:** it does **not** keep gameplay identical (tick order). It is on by default; turn it off
-with `parallel-entity-ticking.enabled: false` in `config/fastpaper-global.yml` or `-Dswift.asyncEntities=false`.
+with `parallel-entity-ticking.enabled: false` in `config/fastpaper-global.yml` or `-Dfastpaper.asyncEntities=false`.
 With it off, the original loop runs unchanged.
 
 **Before:** every entity in a world ticks one after another on the main thread. A server with a few thousand
@@ -211,9 +211,9 @@ the same time:
   projectiles, minecarts, boats, items, XP orbs, falling blocks, TNT, displays, ...) ticks on the main thread
   in its usual order afterwards, as do mobs that ride or are ridden, are in a portal, or are bosses, shulkers,
   raiders or copper golems. Extra types can be pinned to the main thread with
-  `-Dswift.asyncEntities.sync=minecraft:bee,...`.
+  `-Dfastpaper.asyncEntities.sync=minecraft:bee,...`.
 - Parallel mobs are grouped by 64x64-block area (neighbours usually land on the same thread) and the groups
-  are shared out to worker threads (`-Dswift.asyncEntities.threads`, default up to 8) and the main thread.
+  are shared out to worker threads (`-Dfastpaper.asyncEntities.threads`, default up to 8) and the main thread.
 - **Anything that changes shared state** takes one shared lock while the parallel phase runs, so two
   threads never change it at once: block changes and block breaking, entities being added, removed or
   moving to another chunk section, plugin events (plugins see one event at a time), damage and mob attacks,
@@ -225,7 +225,7 @@ the same time:
 - A worker that needs a chunk loaded from disk hands the load to the main thread, which serves such
   requests while it waits for the workers (loading a chunk drives the main thread's chunk queue, which must
   not run on two threads).
-- Fewer than `-Dswift.asyncEntities.minParallel` (default 32) mobs in a world: plain serial loop.
+- Fewer than `-Dfastpaper.asyncEntities.minParallel` (default 32) mobs in a world: plain serial loop.
 
 **What changes for gameplay:** the order in which mobs act within one tick is no longer fixed. Two mobs
 racing for the same thing (a bed, an item, a target) may resolve differently from run to run, and plugins
@@ -268,13 +268,13 @@ over 300 villagers takes 2.9 ms serially and 0.65 ms in parallel with 8 workers 
 (**4.5x**). How much a real server gains depends on how many mobs it has and how much of their tick is reading
 (AI, pathfinding, sensors, collisions) rather than locked writes.
 
-**Code:** `io.papermc.paper.swift.async.SwiftAsync`, hook in `ServerLevel#tick`, fixes in `Entity`,
+**Code:** `io.papermc.paper.fastpaper.async.FastPaperAsync`, hook in `ServerLevel#tick`, fixes in `Entity`,
 `ChunkEntitySlices` and `NearestLivingEntitySensor`, lock calls in `Level`,
 `ServerLevel`, `LivingEntity`, `Mob`, `Villager`, `BreedGoal`, `AnimalMakeLove`, `VillagerMakeLove`,
 `PoiManager`, `BeehiveBlockEntity`, `LevelTicks`, Moonrise's `EntityLookup`, `ServerChunkCache#syncLoad` and
 `PaperEventManager`.
 
-**Tests** (`SwiftAsyncTests`, run with `-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1`):
+**Tests** (`FastPaperAsyncTests`, run with `-Dfastpaper.asyncEntities=true -Dfastpaper.asyncEntities.minParallel=1`):
 64 mixed mobs fighting, burning and wandering for 300 ticks with no entity tick errors and a consistent
 entity storage (every entity found by id, UUID and position, exactly once, in the right chunk section); 40
 husks over 40 swords (no sword duplicated); 16 cows and 16 goats breeding (babies between half and all of
@@ -282,14 +282,14 @@ the adults that bred); 12 villagers and 12 workstations (no workstation claimed 
 loading far chunks, with and without the lock held, without deadlock. Each test also requires that worker
 threads really ticked entities. With the lock switched off on purpose, the same tests crash the server.
 
-## 0046: parallel entity tracker (`swift-invasive`, on by default)
+## 0046: parallel entity tracker (on by default)
 
 **Before:** after entities tick, the tracker visits every entity on the main thread: it works out which
 nearby players should see it (pairing: spawn packet; unpairing: remove packet) and sends its movement,
 rotation and data changes to them. Its cost grows with entities x players near them (0.9 ms/tick in a profile
 with 8,000 zombies and one player).
 
-**Now (on by default; `-Dswift.asyncTracker=false` or `parallel-entity-tracker.enabled: false` in `config/fastpaper-global.yml` turns it off):**
+**Now (on by default; `-Dfastpaper.asyncTracker=false` or `parallel-entity-tracker.enabled: false` in `config/fastpaper-global.yml` turns it off):**
 the same per-entity work is shared out to the worker threads of patch 0045 (the main thread helps). Entity
 ticking is finished at that point, so no entity changes while its packets are built.
 
@@ -307,14 +307,14 @@ ticking is finished at that point, so no entity changes while its packets are bu
 0.3-0.4 ms in parallel (`bench_async_tracker`, noisy at this size). It scales with players x entities, so it
 matters on busy servers.
 
-**Tests** (`SwiftTrackerTests`, real packets through fake players): two players pair with 80 cows (spawn
+**Tests** (`FastPaperTrackerTests`, real packets through fake players): two players pair with 80 cows (spawn
 packets), one leaves 3,000 blocks and is unpaired from all (remove packets) while the other keeps them, then
 comes back and is paired again; 80 cows moved every tick all deliver movement packets. While writing them,
 the fake players turned out to send every packet straight from the calling thread (their connection was
 never marked live the way a real one is), which loses packets when several threads send at once; they now
 behave like real players.
 
-## 0047: target searches skip the unused ally-rule lookup (`swift-invasive`)
+## 0047: target searches skip the unused ally-rule lookup
 
 **Before:** when a mob looks for something to attack (a zombie scanning for villagers, an iron golem for
 monsters), every candidate is checked with `isAlliedTo`. That asks both mobs whether the other is an ally, and
@@ -338,10 +338,10 @@ catches a missing flag), `ally_zombie_targets_villager` (vanilla targeting still
 
 ---
 
-## 0048: crowds behave like serial ticking under parallel ticking (`swift-invasive`)
+## 0048: crowds behave like serial ticking under parallel ticking
 
 **Found by:** the 20k bench. With parallel ticking, tightly packed villagers died of entity cramming
-("squished too much") about 1.5x as often per tick as on stock Paper. Serial Swift matched stock Paper.
+("squished too much") about 1.5x as often per tick as on stock Paper. Serial FastPaper matched stock Paper.
 
 **Cause:** when an entity leaves a chunk section, Moonrise removes it from that section's list by shifting the
 rest of the list down, in place. A search on another thread walking that list at the same moment skips one
@@ -355,17 +355,17 @@ tick, so mobs separate less, clump, and pass the cramming limit more often.
   entity;
 - the push between two mobs (`Entity#push(Entity)`) is recorded and applied on the main thread right after the
   parallel phase, because the other mob may be writing its own motion on another thread at that moment and
-  one of the two updates would be lost (`-Dswift.asyncEntities.deferPushes=false` turns this part off);
+  one of the two updates would be lost (`-Dfastpaper.asyncEntities.deferPushes=false` turns this part off);
 - before cramming damage, the entities found are recounted without duplicates.
 
 **Result** (2,000 villagers, ~5.5 per block, the same number of ticks): squish deaths in the first 1,200
-ticks: stock Paper 91, Swift serial 103, Swift parallel before the fix 141, with the fix 101 (measured with a
+ticks: stock Paper 91, FastPaper serial 103, FastPaper parallel before the fix 141, with the fix 101 (measured with a
 first version that copied the list on every removal; that was too slow in 20k crowds, so it was replaced by
 the clear-then-compact removal above, which needs no copying).
 
 ---
 
-## 0049: nearest-target searches trace line of sight nearest-first (`swift-invasive`)
+## 0049: nearest-target searches trace line of sight nearest-first
 
 **Before:** when a mob looks for the nearest thing to attack or flee from (`NearestAttackableTargetGoal` for
 zombies, skeletons, golems, wolves ..., avoid-entity goals, `getNearestPlayer`), every candidate in range went
@@ -383,7 +383,7 @@ is visible, every ray is still traced, as before.
 **Only difference:** a mob caches its line-of-sight answers for one tick. Skipped candidates are not in that
 cache, so if the same mob checks one of them again later in the same tick, it traces a fresh ray. That gives
 the same answer unless a block on that ray changed in between, within that one tick.
-`-Dswift.verify=true` runs the vanilla loop as well (filling the cache exactly as vanilla does), uses its
+`-Dfastpaper.verify=true` runs the vanilla loop as well (filling the cache exactly as vanilla does), uses its
 answer and reports any difference.
 
 **Gain:** 150 zombies searching 150 villagers in sight: 2.15x (`bench_los_nearest_target`); behind glass
@@ -400,7 +400,7 @@ targets the visible one).
 
 ---
 
-## 0050: brain sensors sort nearby entities on plain numbers (`swift-invasive`)
+## 0050: brain sensors sort nearby entities on plain numbers
 
 **Before:** every 20 ticks, each villager, piglin, axolotl, frog, etc. lists all living entities within its
 follow range and sorts them by distance (`NearestLivingEntitySensor`); mobs that pick up items do the same
@@ -419,13 +419,13 @@ valid while other threads move entities, so the separate parallel-ticking sort f
 **Tests:** `sort_differential` (60 random layouts of villagers, piglins and items on a quarter-block grid,
 so many share a spot or a distance: 5,760 sorts with 10,381 equal-distance neighbours, same order as the
 comparator sort), `sort_sensor_memory_nearest_first` (a real villager's sensor memory is nearest first).
-`-Dswift.verify=true` also sorts the vanilla way on every sensor tick and reports any difference.
+`-Dfastpaper.verify=true` also sorts the vanilla way on every sensor tick and reports any difference.
 
 ---
-## 0051: async pathfinding (`swift-invasive`, on by default)
+## 0051: async pathfinding (on by default)
 
 **Like 0045, this changes timing.** It is on by default; `async-pathfinding.enabled: false` in fastpaper-global.yml
-(`-Dswift.asyncPathfinding=false`) turns it off. Threads: `async-pathfinding.threads` (default 2).
+(`-Dfastpaper.asyncPathfinding=false`) turns it off. Threads: `async-pathfinding.threads` (default 2).
 
 **Before:** every path search (A* over the blocks around the mob) runs on the main thread inside the mob's
 tick. Where mobs chase something (1500 zombies hunting 300 villagers through a maze, `SCENARIO=chase`) that
@@ -467,7 +467,7 @@ Same hits and misses on one thread.
 
 **Gain:** 64 zombies requesting paths across an obstacle arena: 9-10x less main-thread time per request
 (`bench_async_pathfinding`). Chase scenario (serial ticking): 14.1 -> 11.6 ms/tick (-18%,
-`SCENARIO=chase perf-bench.mjs swift asyncpath`). With parallel ticking on it makes no difference (3.9 vs 4.2 ms, noise).
+`SCENARIO=chase perf-bench.mjs fastpaper asyncpath`). With parallel ticking on it makes no difference (3.9 vs 4.2 ms, noise).
 
 **Tests:**
 - `path_async_differential`: 30 random obstacle layouts with doors, fences, walls, water, slabs, trapdoors,
@@ -483,7 +483,7 @@ Same hits and misses on one thread.
 - The whole suite also runs with async pathfinding on, alone and with parallel ticking.
 
 ---
-## 0052: parallel ticking takes turns on the village distance tracker (`swift-invasive`)
+## 0052: parallel ticking takes turns on the village distance tracker
 
 **The bug (0045, parallel ticking only):** "how close is this to a village" (`ServerLevel#isCloseToVillage`:
 zombies' `MoveThroughVillageGoal`, raids, cats, iron golem spawning ...) is answered by Moonrise's village
@@ -494,7 +494,7 @@ time and corrupted those queues: `ArrayIndexOutOfBoundsException` in
 by Paper's entity-crash guard. Found by looping the full suite with parallel ticking (run 66 of 66). It was
 the cause of the earlier unexplained `async_mob_crowd` failure ("1 entity ticks threw").
 
-**Fix:** queries and source updates take the parallel-ticking lock (`SwiftAsync.lock`, a no-op outside the
+**Fix:** queries and source updates take the parallel-ticking lock (`FastPaperAsync.lock`, a no-op outside the
 parallel phase). The answer does not depend on which thread does the pending work, so gameplay is
 unchanged.
 
@@ -505,7 +505,7 @@ fix nothing throws, and every parallel answer equals a single-thread query. The 
 threads whatever the suite setting.
 
 ---
-## 0053: natural spawning looks up the biome only when it is used (`swift-invasive`)
+## 0053: natural spawning looks up the biome only when it is used
 
 **Before:** every natural spawn attempt (`NaturalSpawner#getRandomSpawnMobAt`) looked up the biome at the
 position, but only used it for water ambient mobs (in reduced-water-ambient biomes such as rivers, 98% of
@@ -531,7 +531,7 @@ afterwards must be identical, and the two runs with the same setting must agree 
 cleanup is broken). Result: about 290 mobs spawn per run, all identical.
 
 ---
-## 0054: box searches read entity boxes from flat copies (`swift-invasive`)
+## 0054: box searches read entity boxes from flat copies
 
 **Before:** every entity's push check (`LivingEntity#pushEntities` -> `Level#getPushableEntities`), and every
 other box search without an entity class, walks each overlapping 16x16x16 section's entity list and follows
@@ -555,13 +555,13 @@ crowds that do not fit in the cache. Parallel ticking does not use the copies du
 **Tests:** `boxes_differential`: 150 entities in the arena (cows and zombies with AI, slimes of sizes 1-4,
 items, armor stands) for 150 ticks. Every tick some are teleported (some into the next section and back),
 killed or spawned. Then each entity's pushing search and two wider box searches run with the copies and
-with the entities' own boxes. 63,435 searches compared, all identical, same order. `-Dswift.verify=true`
+with the entities' own boxes. 63,435 searches compared, all identical, same order. `-Dfastpaper.verify=true`
 checks every copy against the entity's own box during every search. The whole suite also runs with
 parallel ticking, which exercises the stale-and-rebuild path.
 
 ---
 
-## 0057: region files are compressed by libdeflate through FFM (`swift-invasive`)
+## 0057: region files are compressed by libdeflate through FFM
 
 **Before:** every chunk, entity and POI save goes through `java.util.zip` (`DeflaterOutputStream`, the JDK's
 stock zlib) and every load through `InflaterInputStream`. That work runs on the chunk I/O and worker threads,
@@ -582,9 +582,9 @@ before decoding, and saves collect into a `ChunkBuffer`, so nothing is streamed 
 - One compressor and one decompressor per thread; they are freed when the thread dies.
 - Natives in the jar: `linux_x86_64/libdeflate.so` (needs glibc 2.14+) and `windows_x86_64/libdeflate.dll`,
   built from the libdeflate 1.26 source with `-O2`; libdeflate picks its AVX2/BMI2 code at run time.
-- Switches: `swift.nativeDeflate` (fastpaper-global.yml `optimizations.native-region-deflate`), level
-  `swift.nativeDeflate.level` (0-12, default 6 = the JDK's default, same file size), and
-  `swift.nativeDeflate.library=<path>` to use a system libdeflate instead.
+- Switches: `fastpaper.nativeDeflate` (fastpaper-global.yml `optimizations.native-region-deflate`), level
+  `fastpaper.nativeDeflate.level` (0-12, default 6 = the JDK's default, same file size), and
+  `fastpaper.nativeDeflate.library=<path>` to use a system libdeflate instead.
 
 **Gain:** 3,715 real chunks from the test world (7.1 MB compressed, 53 MB raw), one thread, Windows, this PC:
 
@@ -597,13 +597,13 @@ before decoding, and saves collect into a `ChunkBuffer`, so nothing is streamed 
 Per chunk that is about 24 -> 7 us to load and 184 -> 55 us to save. The time to build the NBT itself is
 not included and does not change. Main-thread MSPT only gains where the main thread waits for a chunk.
 
-**Tests:** JUnit `SwiftNativeDeflateTest`: library loads on Linux/Windows x86_64; six payloads (empty, 1 byte,
+**Tests:** JUnit `FastPaperNativeDeflateTest`: library loads on Linux/Windows x86_64; six payloads (empty, 1 byte,
 text, 300 KB noise, 24 MB of zeros to force buffer growth, 2 MB mixed) written in uneven pieces, each codec
 reading the other's output back bit-exact; 600+ corrupt, truncated and trailing-junk streams give the same
 bytes or the same exception class as the JDK; 40 chunks (one big enough for an external `.mcc` file) written
 and read through a real `RegionFile` in all four native/JDK combinations. GameTest `native_deflate_real_chunks`:
 the chunks around the test (with a chest, water and redstone placed) serialised by the real save code and
-round-tripped through all four combinations. `-Dswift.verify=true` decodes every native read with the JDK as
+round-tripped through all four combinations. `-Dfastpaper.verify=true` decodes every native read with the JDK as
 well and checks that the JDK reads back every native save. A planted bug (native saves lose their last byte)
 fails `bothCodecsReadEachOther`.
 
@@ -612,7 +612,7 @@ fails `bothCodecsReadEachOther`.
 
 ---
 
-## 0058: inside-block effects skip empty flushes (`swift-invasive`)
+## 0058: inside-block effects skip empty flushes
 
 **Before:** every entity, every tick, runs `Entity#applyEffectsFromBlocks`, which collects what the blocks
 it is inside do to it (fire, lava, water, powder snow, cauldrons) in an `InsideBlockEffectApplier.StepBasedCollector`.
@@ -636,7 +636,7 @@ new profile).
 `inside_water_cauldron_drains` (burning pig is put out and the cauldron drops a level),
 `inside_powder_snow_freezes`, `inside_burning_melts_powder_snow`, plus `inside_mixed_field` (24 burning and
 normal mobs on a random field of fire, water, lava, powder snow, cobwebs, berries and pressure plates for
-80 ticks). `-Dswift.verify=true` checks at every skipped flush that the lists really are empty. A planted bug
+80 ticks). `-Dfastpaper.verify=true` checks at every skipped flush that the lists really are empty. A planted bug
 (`runBefore` not counted) fails `inside_water_cauldron_drains`.
 
 **Not covered:** the estimate for moving mobs, and parallel entity ticking (0045) was not run separately
@@ -674,13 +674,13 @@ ticked. Shuffling is unchanged, so the same random rolls are used.
 dozens of behaviour classes from one call site, which the JIT cannot inline. Each call became an interface
 table lookup (`itable stub`, about 15% of villager tick time). Nearly every behaviour is a `OneShot`, `Behavior`
 or `GateBehavior`, whose versions are final (or never overridden), so the loop tests the class and calls the
-method directly. Anything else still goes through the interface. The same methods run (`SwiftBehaviors`).
+method directly. Anything else still goes through the interface. The same methods run (`FastPaperBehaviors`).
 
 **Gain:** villager brain tick with 150 crowded villagers: 3378 ns -> 2442 ns (1.38x, `bench_brain_switches`).
 With all on but one, the brain tick is slower by: 0059 +292 ns, 0060 +359 ns, 0061 +164 ns, 0062 +577 ns, 0063 +708 ns.
 
 **Tests:** the whole suite (72 tests) passes with all switches on, with the five switches off, with parallel
-entity ticking three times, and with `-Dswift.verify=true` (56.9 million checks, 0 mismatches).
+entity ticking three times, and with `-Dfastpaper.verify=true` (56.9 million checks, 0 mismatches).
 0059, 0060 and 0061 compute the original answer next to the cached/fast one under shadow verify.
 
 ---
@@ -703,27 +703,27 @@ The paper-side Leaf and Purpur patches, Leaf's sources (`org.dreeam.leaf`, `org.
 `paper-api/src` and `build-data/paper.at`.
 
 **These patches do not follow the "same gameplay" rule.** Switches live in Leaf's, Gale's and Purpur's config
-files, not in `-Dswift.*` flags. Several of them (MC bug fixes, Purpur options that default to non-vanilla
+files, not in `-Dfastpaper.*` flags. Several of them (MC bug fixes, Purpur options that default to non-vanilla
 values) change behaviour as shipped. Every Leaf and Gale performance option is on by default; see
 [Defaults of the Leaf and Gale options](#defaults-of-the-leaf-and-gale-options) for which ones change gameplay.
 
-Not included, because Swift already covers the same ground: Leaf's Rebrand, Petal async
-pathfinding (Swift 0051), SparklyPaper parallel world ticking and its API (Swift 0045), the
-Multithreaded Tracker (Swift 0046), Sakura's swap-remove entity list (it reorders entities and
-breaks Swift's packed boxes), Leaf's PoiAccess visited-section set (Swift 0040), the
+Not included, because FastPaper already covers the same ground: Leaf's Rebrand, Petal async
+pathfinding (0051), SparklyPaper parallel world ticking and its API (0045), the
+Multithreaded Tracker (0046), Sakura's swap-remove entity list (it reorders entities and
+breaks FastPaper's packed boxes), Leaf's PoiAccess visited-section set (0040), the
 limit-pushable-entity-queries push path and the per-level radix sort in sensors (both share
-per-level state that Swift's parallel entity ticking would race on). Purpur's `/tpsbar` and
+per-level state that FastPaper's parallel entity ticking would race on). Purpur's `/tpsbar` and
 `/rambar` are unregistered; FastPaper's own versions stay.
 
 FastPaper adaptations inside 0059-0063:
 
-- Swift's flat brain loop updates the running counts of Leaf's brain behaviour sets. Leaf's tick
+- FastPaper's flat brain loop updates the running counts of Leaf's brain behaviour sets. Leaf's tick
   loop skips sets whose count is zero.
 - Leaf's "unchecked" chunk accessors only use the non-synchronised chunk map on its owning thread,
-  and fall back to the concurrent map elsewhere (Swift's entity threads).
+  and fall back to the concurrent map elsewhere (FastPaper's entity threads).
 - Per-world MSPT tracking runs in the normal serial world loop.
-- Villager POI search radius (Purpur option) feeds Swift's empty-search cache.
-- Leaf's cached collision lists are per thread, not per world, so entities colliding on Swift's
+- Villager POI search radius (Purpur option) feeds FastPaper's empty-search cache.
+- Leaf's cached collision lists are per thread, not per world, so entities colliding on FastPaper's
   entity threads do not share them.
 - The global temptation lookup publishes each per-tick result once (compare-and-set), so mobs on
   several threads never see a half-filled set.
@@ -731,9 +731,9 @@ FastPaper adaptations inside 0059-0063:
 - Unflushed packet sending (Paper PR via Leaf) falls back to normal sending on channels whose
   event loop is not a `SingleThreadEventLoop` (embedded and local channels).
 
-The gameplay-parity suite passed with Leaf in `swift.asyncEntities` mode (several runs) and with
-`swift.verify`, with Leaf's options at their earlier defaults (most performance options off).
-`swift.asyncPathfinding` together with Leaf, and the suite with every Leaf option at its new default
+The gameplay-parity suite passed with Leaf in `fastpaper.asyncEntities` mode (several runs) and with
+`fastpaper.verify`, with Leaf's options at their earlier defaults (most performance options off).
+`fastpaper.asyncPathfinding` together with Leaf, and the suite with every Leaf option at its new default
 (`-PgameTestShippedDefaults=true`), have not been run yet.
 
 ### Defaults of the Leaf and Gale options
@@ -825,10 +825,10 @@ neighbours) is now 4.27x faster than the comparator sort, against 1.87x for 0050
 sensed entities searched for four types at five distances, indexed and full walk, the same entity; some
 searches must find a player), `look_interact_villager_targets_player` (a villager next to a player in a crowd
 picks the player as its interaction target), `sort_differential` (now alternates the packed and two-array
-sorts), and the `SwiftSortPackedTest` unit test (random distances, exact ties, distances differing only in the
-truncated bits, the largest packed list). `-Dswift.verify=true` also runs the full walk for every
+sorts), and the `FastPaperSortPackedTest` unit test (random distances, exact ties, distances differing only in the
+truncated bits, the largest packed list). `-Dfastpaper.verify=true` also runs the full walk for every
 look-and-interact search and reports any difference. A planted bug (the index skipping its first entry) fails
-both look-and-interact tests. The whole suite (74 tests) passes normally, with `-Dswift.verify=true` (56.8
+both look-and-interact tests. The whole suite (74 tests) passes normally, with `-Dfastpaper.verify=true` (56.8
 million checks, 0 mismatches) and three times with parallel entity ticking.
 
 ---
@@ -916,14 +916,14 @@ structure replies arrive after the command, not inside it, and match the main-th
 
 ---
 
-## 0072 and up: ported from Swift's `upstream/main` (December 2026)
+## 0072 and up: ported from `upstream/main` (December 2026)
 
-Swift rewrote its history and moved to `upstream/main` (patches up to 0284). Most of its new patches are
+Upstream rewrote its history and moved to `upstream/main` (patches up to 0284). Most of its new patches are
 one-by-one re-ports of Leaf patches that FastPaper already has through 0064-0068; those were not ported again.
-The patches below are Swift's own (or from forks Leaf does not carry). Each section names the Swift patch
+The patches below are upstream's own (or from forks Leaf does not carry). Each section names the upstream patch
 number in brackets; the FastPaper patch number differs. All switches are on by default.
 
-### 0072 (Swift 0055): the path-type cache never keeps a stale entry
+### 0072 (upstream 0055): the path-type cache never keeps a stale entry
 
 A fix for parallel entity ticking (0045) and async pathfinding (0051), which share `PathTypeCache` between
 threads. A search that read a block before it changed could write the old path type back after the change's
@@ -932,7 +932,7 @@ is still what it saw before reading the block (compare-and-set), and an invalida
 A path type is a pure function of the blocks, so on one thread the cache answers exactly as before.
 No switch (a correctness fix). **Tests:** `path_type_cache_block_change`, `path_type_cache_air_gap_wall`.
 
-### Small-host chunk workers (Swift ps02, plain source)
+### Small-host chunk workers (upstream ps02, plain source)
 
 Moonrise picks `cores / 2` chunk workers and turns anything up to 3 into 1 and 4 into 2, so a 5-core host
 generates chunks on one thread while the main thread idles. On a host with 4 to 8 cores FastPaper uses
@@ -942,45 +942,45 @@ threads, the parallel tracker alone counts one. An explicit `chunk-system.worker
 `-D<brand>.WorkerThreadCount` is unchanged. Chunk contents are the normal multi-worker behaviour any larger
 host already has.
 
-**Gain (Swift's PerfBench, 5-thread container):** 93.6-94.2 -> 222.5-225.7 chunks/s (2.4x), 3 workers.
-**Switch:** `optimizations.small-host-chunk-workers` (`-Dswift.smallHostChunkWorkers`, default on).
+**Gain (upstream's PerfBench, 5-thread container):** 93.6-94.2 -> 222.5-225.7 chunks/s (2.4x), 3 workers.
+**Switch:** `optimizations.small-host-chunk-workers` (`-Dfastpaper.smallHostChunkWorkers`, default on).
 **Tests:** `SmallHostWorkersTest` (unit).
 
-### 0073-0100: faster world generation (Swift 0196-0198, 0241-0246, 0254-0262, 0263-0276)
+### 0073-0100: faster world generation (upstream 0196-0198, 0241-0246, 0254-0262, 0263-0276)
 
-Swift's whole world-generation line, applied in Swift's order. Every step writes the same chunks (blocks,
+Upstream's whole world-generation line, applied in upstream's order. Every step writes the same chunks (blocks,
 biomes, heightmaps, Moonrise counters, ticking lists, post-processing marks) and has its own switch; the code
-lives in `io.papermc.paper.swift.worldgen` and the patches named below. Leaf barely touches these classes.
+lives in `io.papermc.paper.fastpaper.worldgen` and the patches named below. Leaf barely touches these classes.
 
-| FastPaper | Swift | What | Switch (`-D`) |
+| FastPaper | Upstream | What | Switch (`-D`) |
 |---|---|---|---|
-| 0073 | 0196 | A still-air chunk is filled straight from the density buffer into packed sections (FastNoise); falls back for anti-xray presets, retrogen, non-empty chunks | `swift.fastNoiseFill` |
-| 0074 | 0197 | Fixed-biome worlds fill sections with the one biome; the End samples biomes per quart-y layer | `swift.fastBiomeFill`, `swift.fastEndBiome` |
-| 0075 | 0198 | The surface pass walks columns from section palettes; the surface biome comes from a quart cube whose corners agree | `swift.fastSurface`, `swift.fastSurfaceBiome` |
-| 0076-0081 | 0241-0246 | Noise maths (perlin, smeared perlin, End islands, biome corner choice, nested noise stacks) in the bundled C2ME kernels (DivineMC dv0063), bit-exact with Moonrise's FMA and non-FMA paths | `swift.nativeNoise` |
-| 0082 | 0254 | The aquifer reuses its 12 decoded neighbour locations while the grid anchor is unchanged | `swift.aquiferAnchorCache` |
-| 0083 | 0255 | `LinearPalette#idFor` tries the index it returned last | `swift.paletteLastHit` |
-| 0084 | 0259 | Density getters of the surface pass share one volume index per block | `swift.sharedDensityIndex` |
-| 0085 | 0260 | Ore placement reads the build height once per vein | `swift.oreHeightHoist` |
-| 0086 | 0262 | Surface rules run as one flat instruction array (and, from 0096, generated bytecode) | `swift.flatSurfaceRules`, `swift.surfaceRuleBytecode` |
-| 0087-0099 | 0263-0275 | Noise lab: uniform sections, interval-proven lazy density, fill counts, fill fast path, lazy nearest-four aquifer, ore vein sections and columns, ore sphere tables, beard cull, surface test once, flat climate tree bounds, per-thread climate resolver state | `swift.uniformSections`, `swift.lazyDensity`, `swift.classifyFromProofs`, `swift.fillCounts`, `swift.fillFastPath`, `swift.cornerShare`, `swift.aquiferTop2Lazy`, `swift.oreVeinSections`, `swift.oreVeinColumns`, `swift.oreSphereTables`, `swift.beardCull`, `swift.surfaceTestOnce`, `swift.surfaceDirectWrites`, `swift.climateFlatBounds`, `swift.climateResolverState` |
-| 0100 | 0276 | Worldgen allocation cuts: positional randoms without allocation, hoisted method references | `swift.positionalNoAlloc` |
+| 0073 | 0196 | A still-air chunk is filled straight from the density buffer into packed sections (FastNoise); falls back for anti-xray presets, retrogen, non-empty chunks | `fastpaper.fastNoiseFill` |
+| 0074 | 0197 | Fixed-biome worlds fill sections with the one biome; the End samples biomes per quart-y layer | `fastpaper.fastBiomeFill`, `fastpaper.fastEndBiome` |
+| 0075 | 0198 | The surface pass walks columns from section palettes; the surface biome comes from a quart cube whose corners agree | `fastpaper.fastSurface`, `fastpaper.fastSurfaceBiome` |
+| 0076-0081 | 0241-0246 | Noise maths (perlin, smeared perlin, End islands, biome corner choice, nested noise stacks) in the bundled C2ME kernels (DivineMC dv0063), bit-exact with Moonrise's FMA and non-FMA paths | `fastpaper.nativeNoise` |
+| 0082 | 0254 | The aquifer reuses its 12 decoded neighbour locations while the grid anchor is unchanged | `fastpaper.aquiferAnchorCache` |
+| 0083 | 0255 | `LinearPalette#idFor` tries the index it returned last | `fastpaper.paletteLastHit` |
+| 0084 | 0259 | Density getters of the surface pass share one volume index per block | `fastpaper.sharedDensityIndex` |
+| 0085 | 0260 | Ore placement reads the build height once per vein | `fastpaper.oreHeightHoist` |
+| 0086 | 0262 | Surface rules run as one flat instruction array (and, from 0096, generated bytecode) | `fastpaper.flatSurfaceRules`, `fastpaper.surfaceRuleBytecode` |
+| 0087-0099 | 0263-0275 | Noise lab: uniform sections, interval-proven lazy density, fill counts, fill fast path, lazy nearest-four aquifer, ore vein sections and columns, ore sphere tables, beard cull, surface test once, flat climate tree bounds, per-thread climate resolver state | `fastpaper.uniformSections`, `fastpaper.lazyDensity`, `fastpaper.classifyFromProofs`, `fastpaper.fillCounts`, `fastpaper.fillFastPath`, `fastpaper.cornerShare`, `fastpaper.aquiferTop2Lazy`, `fastpaper.oreVeinSections`, `fastpaper.oreVeinColumns`, `fastpaper.oreSphereTables`, `fastpaper.beardCull`, `fastpaper.surfaceTestOnce`, `fastpaper.surfaceDirectWrites`, `fastpaper.climateFlatBounds`, `fastpaper.climateResolverState` |
+| 0100 | 0276 | Worldgen allocation cuts: positional randoms without allocation, hoisted method references | `fastpaper.positionalNoAlloc` |
 
 All of them are in `config/fastpaper-global.yml` under `optimizations.*`, on by default. Two upstream switches
-stay `-D`-only and off: `swift.fastNoiseHeightmap` (slower than Paper's heightmap priming) and
-`swift.aquiferTop4` (replaced by `swift.aquiferTop2Lazy`). `swift.fillStats`, `swift.lazyDensity.timing`,
+stay `-D`-only and off: `fastpaper.fastNoiseHeightmap` (slower than Paper's heightmap priming) and
+`fastpaper.aquiferTop4` (replaced by `fastpaper.aquiferTop2Lazy`). `fastpaper.fillStats`, `fastpaper.lazyDensity.timing`,
 `.verify` and `.symbolic` are diagnostics.
 
-The native noise library is `swift-noise.dll` / `swift-noise.so` in
-`paper-server/src/main/resources/io/papermc/paper/swift/natives/` (prebuilt by Swift; sources and build script in
-`native/noise/`, MIT, see `swift-noise-COPYING.txt`). On any other platform, or when its load-time self test
-fails, generation stays on the Java path. `-Dswift.nativeNoise.library=<path>` loads another build.
+The native noise library is `fastpaper-noise.dll` / `fastpaper-noise.so` in
+`paper-server/src/main/resources/io/papermc/paper/fastpaper/natives/` (prebuilt by upstream; sources and build script in
+`native/noise/`, MIT, see `fastpaper-noise-COPYING.txt`). On any other platform, or when its load-time self test
+fails, generation stays on the Java path. `-Dfastpaper.nativeNoise.library=<path>` loads another build.
 
 FastPaper adaptations: the native biome corner choice sits in Leaf's cached `getBiome` (it keeps Leaf's
-same-chunk shortcut). Swift's noise-fill block counts also maintain its inside-block counter (Swift 0253), which
+same-chunk shortcut). Upstream's noise-fill block counts also maintain its inside-block counter (upstream 0253), which
 FastPaper does not have, so that line is left out.
 
-**Gain (Swift's PerfBench, one chunk worker):** the whole line 134.5 -> 200.9 chunks/s (+49%). Native noise
+**Gain (upstream's PerfBench, one chunk worker):** the whole line 134.5 -> 200.9 chunks/s (+49%). Native noise
 alone +3.7% (243.0 -> 251.9 chunks/s). Surface step 2741 -> 2256 us per overworld chunk (x1.21), End x1.70.
 Aquifer `computeSubstance` self time about 20% lower. Worldgen allocation batch -22% bytes.
 
@@ -994,36 +994,36 @@ and `masked` benchmarks; unit tests `LinearPaletteTestSuite` and `FlatSurfaceRul
 
 ### 0101-0112 and the async heartbeat: smaller exact main-thread changes
 
-Each one answers exactly what the code it replaces answers; Swift has no server measurement for them yet
+Each one answers exactly what the code it replaces answers; upstream has no server measurement for them yet
 (the figures are the spark-profile cost of the work removed, on a ~900-mob server).
 
-| FastPaper | Swift | What | Switch (`-D`) |
+| FastPaper | Upstream | What | Switch (`-D`) |
 |---|---|---|---|
-| 0101 | 0148 | `randomTeleport` (chorus fruit, endermen) reads the target column's chunk once instead of per block (DivineMC dv0024) | `swift.teleportChunkLookup` |
-| 0102 | 0152 | The job-site POI search is skipped when its predicate can never match (DivineMC dv0073) | `swift.nitwitJobSearch` |
-| 0103 | 0248 | The three per-tick level loops walk a `ServerLevel[]` rebuilt in `addLevel`/`removeLevel` instead of a new iterator (0.16 ms/tick profiled) | `swift.levelArrayIteration` |
-| 0104 | 0249 | `processTicketUpdates` reads its ThreadLocal once per call (0.04 ms/tick profiled) | `swift.ticketUpdateThreadLocal` |
-| 0105 | 0250 | `isInWall` answers false at once when every section its eye box touches is loaded and all air; unloaded chunks take the original path, loads included | `swift.inWallAirSkip` |
-| 0106 | 0258 | The tracker reads the entity's `visibleByDefault` while the player has no hide/show override, instead of building the entity's Bukkit wrapper (0.04 ms/tick profiled) | `swift.trackerVisibilityFast` |
-| 0107 | 0261 | A shared-flag write whose bit already has the value is skipped (`SynchedEntityData#set` ignored it anyway) | `swift.skipUnchangedEntityWrites` |
-| 0109 | 0256 | Class-filtered box searches return at once when the level holds no entity of that class (per-class counts kept by `EntityLookup` on its owning thread; touched from another thread they stop being trusted and the full search runs) | `swift.entityClassPresence` |
-| 0110 | 0251 | Grass and mycelium resolve their base (dirt) block once instead of a registry lookup per random tick (0.04 ms/tick profiled) | `swift.spreadBaseBlockCache` |
-| 0111 | 0252 | Snow and ice random ticks read light from the chunk being ticked; other threads, levels and chunks take the chunk-map lookup | `swift.randomTickLightChunk` |
-| 0112 | 0283 | With per-player mob spawns, consecutive mobs in one chunk reuse one nearby-player list for the per-player mob count (a memo created per `createState` call) | `swift.mobTypeMapChunkMemo` |
-| plain source | ps01 | The async scheduler only wakes its management thread when an async task can be due: it tracks the earliest pending tick and a changed flag set after every add or cancel (0.21 ms/tick profiled, mostly `unpark`) | `swift.asyncHeartbeatSkip` |
+| 0101 | 0148 | `randomTeleport` (chorus fruit, endermen) reads the target column's chunk once instead of per block (DivineMC dv0024) | `fastpaper.teleportChunkLookup` |
+| 0102 | 0152 | The job-site POI search is skipped when its predicate can never match (DivineMC dv0073) | `fastpaper.nitwitJobSearch` |
+| 0103 | 0248 | The three per-tick level loops walk a `ServerLevel[]` rebuilt in `addLevel`/`removeLevel` instead of a new iterator (0.16 ms/tick profiled) | `fastpaper.levelArrayIteration` |
+| 0104 | 0249 | `processTicketUpdates` reads its ThreadLocal once per call (0.04 ms/tick profiled) | `fastpaper.ticketUpdateThreadLocal` |
+| 0105 | 0250 | `isInWall` answers false at once when every section its eye box touches is loaded and all air; unloaded chunks take the original path, loads included | `fastpaper.inWallAirSkip` |
+| 0106 | 0258 | The tracker reads the entity's `visibleByDefault` while the player has no hide/show override, instead of building the entity's Bukkit wrapper (0.04 ms/tick profiled) | `fastpaper.trackerVisibilityFast` |
+| 0107 | 0261 | A shared-flag write whose bit already has the value is skipped (`SynchedEntityData#set` ignored it anyway) | `fastpaper.skipUnchangedEntityWrites` |
+| 0109 | 0256 | Class-filtered box searches return at once when the level holds no entity of that class (per-class counts kept by `EntityLookup` on its owning thread; touched from another thread they stop being trusted and the full search runs) | `fastpaper.entityClassPresence` |
+| 0110 | 0251 | Grass and mycelium resolve their base (dirt) block once instead of a registry lookup per random tick (0.04 ms/tick profiled) | `fastpaper.spreadBaseBlockCache` |
+| 0111 | 0252 | Snow and ice random ticks read light from the chunk being ticked; other threads, levels and chunks take the chunk-map lookup | `fastpaper.randomTickLightChunk` |
+| 0112 | 0283 | With per-player mob spawns, consecutive mobs in one chunk reuse one nearby-player list for the per-player mob count (a memo created per `createState` call) | `fastpaper.mobTypeMapChunkMemo` |
+| plain source | ps01 | The async scheduler only wakes its management thread when an async task can be due: it tracks the earliest pending tick and a changed flag set after every add or cancel (0.21 ms/tick profiled, mostly `unpark`) | `fastpaper.asyncHeartbeatSkip` |
 
 FastPaper adaptations: 0106 compares against SparklyPaper's `canSeeChunkMapUpdatePlayer` (Leaf), and
-`CraftPlayer#swift$hasVisibilityOverrides` reads its inverted-visibility map. Swift's 0261 also skips the
+`CraftPlayer#fastpaper$hasVisibilityOverrides` reads its inverted-visibility map. Upstream's 0261 also skips the
 frozen-tick decrement; Leaf's "Only update frozen ticks if changed" does that already, so only the shared-flag
-half is in 0107. ps01 keeps Leaf's async executor and includes Swift's `lab/heartbeat-verify` fix (verify mode
+half is in 0107. ps01 keeps Leaf's async executor and includes upstream's `lab/heartbeat-verify` fix (verify mode
 only checks a dropped heartbeat from a run submitted after it). 0110 caches inside Leaf's frozen-registry
-lookup (BuiltInRegistries.BLOCK). 0108 (Swift 0247) is test infrastructure: a test's AssertionError fails that
+lookup (BuiltInRegistries.BLOCK). 0108 (upstream 0247) is test infrastructure: a test's AssertionError fails that
 test instead of crashing the GameTest server.
 
 **Tests:** `level_array_follows_map`, `ticket_update_blocked_guard`, `in_wall_section_boundary`, `in_wall_damage`,
-`tracker_visibility_parity`, `entity_write_skip_parity`, `class_presence_parity`, `lab2_spread_base_block`, `lab2_random_tick_light` (GameTests), `SwiftSchedulerTestSuite` (unit, both switch
-positions, records the tick every task ran on). 0101 and 0102 have no ported test: Swift's live in its large
-`SwiftPortTests*` files next to tests for Leaf ports FastPaper does not carry in that form.
+`tracker_visibility_parity`, `entity_write_skip_parity`, `class_presence_parity`, `lab2_spread_base_block`, `lab2_random_tick_light` (GameTests), `FastPaperSchedulerTestSuite` (unit, both switch
+positions, records the tick every task ran on). 0101 and 0102 have no ported test: the upstream ones sit
+in large files next to tests for Leaf ports FastPaper does not carry in that form.
 
 
 ## 0113: mod protocol support for Jade, AppleSkin and Xaero maps (Leaves via Leaf, off by default)
@@ -1315,33 +1315,33 @@ instead of 8.2 to 12.1 s. The gain on real servers, and that of the class cache,
 
 ## 0122, chunk workers and /pregen: faster chunk generation (FastPaper)
 
-Patch 0122 and plain source in `io.papermc.paper.swift.{worldgen,feature,compression}`, `MoonriseCommon` and
+Patch 0122 and plain source in `io.papermc.paper.fastpaper.{worldgen,feature,compression}`, `MoonriseCommon` and
 `io.papermc.paper.fastpaper.pregen`. The generated chunks are the same; the order of a section's palette entries can
 differ.
 
 | What | Switch (`-D`) |
 |---|---|
-| Below the preliminary surface, surface rules are resolved once per layer, and deepslate is written 16 blocks at a time. Not in the Nether, near possible sulfur caves, or where the fast surface walk is skipped | `swift.surfaceDeepLayers` |
-| Ore vein richness is only sampled in chunks that read it | `swift.oreVeinLazyRichness` |
-| A block well inside one aquifer cell answers for the blocks below it | `swift.aquiferColumnRun` |
-| Interpolated density steps four columns side by side | `swift.interpolateColumns` |
-| Ore blobs look up the section once per row, stop a row at the sphere's edge and test the surface height per chunk | `swift.oreFastPlace` |
-| A feature's biome filter skips the lookup when every biome in the 3x3 chunks has the feature | `swift.biomeFilterSkip` |
-| Feature indices per biome and structures per step are built once per generator | `swift.featureIndexCache` |
-| Glow lichen and sculk veins (also live sculk) loop over directions instead of building streams | `swift.multifaceLoops` |
-| Section block states and biomes are saved without their codecs; stock servers read the same data | `swift.directSectionNbt` |
-| Each thread reuses the buffer that collects a chunk before compression | `swift.deflateBufferReuse` |
-| Light checks at chunk edges skip blocks that cannot receive light | `swift.lightEdgeShortcut` |
-| Light sources of a new chunk are found by palette index | `swift.lightSourceScan` |
-| The visibility anti-xray reads a chunk once a player comes near. An unread chunk counts as opaque, so nothing hidden is shown | `swift.lazyVisibilityMasks` |
-| The biome tree is searched once per quart column, and depth is applied to the winners of each depth range | `swift.climateColumns` |
-| The noise fill turns 16 densities into a mask, writes the solid blocks from it and asks the aquifer only about the others | `swift.fillColumns` |
-| Each aquifer anchor's 12 locations are decoded once per chunk | `swift.aquiferAnchorTable` |
-| Direct surface writes do not take the block container's lock | `swift.surfaceUnlockedWrites` |
-| Heightmaps of a generating chunk are primed from section storage, a row at a time | `swift.fastHeightmapPriming` |
-| Generation regions build their environment attributes only when something asks for them | `swift.lazyRegionAttributes` |
-| Loading a section counts storage words that hold one block state in one step | `swift.uniformBlockCounts` |
-| Scheduling a generation step looks up each neighbour's holder once instead of twice | `swift.scheduleNeighbourReuse` (`-D` only) |
+| Below the preliminary surface, surface rules are resolved once per layer, and deepslate is written 16 blocks at a time. Not in the Nether, near possible sulfur caves, or where the fast surface walk is skipped | `fastpaper.surfaceDeepLayers` |
+| Ore vein richness is only sampled in chunks that read it | `fastpaper.oreVeinLazyRichness` |
+| A block well inside one aquifer cell answers for the blocks below it | `fastpaper.aquiferColumnRun` |
+| Interpolated density steps four columns side by side | `fastpaper.interpolateColumns` |
+| Ore blobs look up the section once per row, stop a row at the sphere's edge and test the surface height per chunk | `fastpaper.oreFastPlace` |
+| A feature's biome filter skips the lookup when every biome in the 3x3 chunks has the feature | `fastpaper.biomeFilterSkip` |
+| Feature indices per biome and structures per step are built once per generator | `fastpaper.featureIndexCache` |
+| Glow lichen and sculk veins (also live sculk) loop over directions instead of building streams | `fastpaper.multifaceLoops` |
+| Section block states and biomes are saved without their codecs; stock servers read the same data | `fastpaper.directSectionNbt` |
+| Each thread reuses the buffer that collects a chunk before compression | `fastpaper.deflateBufferReuse` |
+| Light checks at chunk edges skip blocks that cannot receive light | `fastpaper.lightEdgeShortcut` |
+| Light sources of a new chunk are found by palette index | `fastpaper.lightSourceScan` |
+| The visibility anti-xray reads a chunk once a player comes near. An unread chunk counts as opaque, so nothing hidden is shown | `fastpaper.lazyVisibilityMasks` |
+| The biome tree is searched once per quart column, and depth is applied to the winners of each depth range | `fastpaper.climateColumns` |
+| The noise fill turns 16 densities into a mask, writes the solid blocks from it and asks the aquifer only about the others | `fastpaper.fillColumns` |
+| Each aquifer anchor's 12 locations are decoded once per chunk | `fastpaper.aquiferAnchorTable` |
+| Direct surface writes do not take the block container's lock | `fastpaper.surfaceUnlockedWrites` |
+| Heightmaps of a generating chunk are primed from section storage, a row at a time | `fastpaper.fastHeightmapPriming` |
+| Generation regions build their environment attributes only when something asks for them | `fastpaper.lazyRegionAttributes` |
+| Loading a section counts storage words that hold one block state in one step | `fastpaper.uniformBlockCounts` |
+| Scheduling a generation step looks up each neighbour's holder once instead of twice | `fastpaper.scheduleNeighbourReuse` (`-D` only) |
 
 All but the last are also in `config/fastpaper-global.yml` under `optimizations.*`, and all are on by default.
 
@@ -1354,7 +1354,7 @@ cores, and half the cores (7 to 16) above. When the last 20 ticks average 60% or
 none are added for 30 seconds. A container's CPU limit shows up as longer ticks too. Ignored when
 `chunk-system.worker-threads` or `-D<brand>.WorkerThreadCount` is set.
 
-**Switch:** `optimizations.adaptive-chunk-workers` (`-Dswift.adaptiveChunkWorkers`, default on).
+**Switch:** `optimizations.adaptive-chunk-workers` (`-Dfastpaper.adaptiveChunkWorkers`, default on).
 
 ### /pregen
 
@@ -1389,10 +1389,10 @@ Ryzen 7 7800X3D, `gametests\tools\pregen-bench.bat`, one run each of 25 to 30 s,
 
 `/pregen` is not faster than Chunky; both are limited by generation itself.
 
-**Tests:** all 126 GameTests, also with `-Dswift.verify=true` (235 million checks, 0 mismatches). The FEATURES step
+**Tests:** all 126 GameTests, also with `-Dfastpaper.verify=true` (235 million checks, 0 mismatches). The FEATURES step
 depends on the order neighbours are decorated in, so two runs of the same build differ too: three worlds with the
 switches off and three with them on had no chunk that differed consistently between the two groups
-(`gametests/tools/compare-worlds.py`). Unit tests: `AdaptiveChunkWorkersTest`, `PregenAreaTest`, `SwiftSectionNbtTest`.
+(`gametests/tools/compare-worlds.py`). Unit tests: `AdaptiveChunkWorkersTest`, `PregenAreaTest`, `FastPaperSectionNbtTest`.
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests
@@ -1407,4 +1407,4 @@ switches off and three with them on had no chunk that differed consistently betw
   of commands with many selectors; the replies with all changes on and all off must be identical (they
   are: 266 selector counts and 1,291 execution-order lines).
 
-Details: `gametests/README.md`, `docs/swift-perf-candidates.md`.
+Details: `gametests/README.md`, `docs/fastpaper-perf-candidates.md`.

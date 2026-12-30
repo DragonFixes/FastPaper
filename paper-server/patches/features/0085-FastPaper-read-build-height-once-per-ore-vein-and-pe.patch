@@ -1,0 +1,121 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 13:01:11 +0100
+Subject: [PATCH] FastPaper: read build height once per ore vein and per
+ BulkSectionAccess
+
+
+diff --git a/net/minecraft/world/level/chunk/BulkSectionAccess.java b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+index 84733ae2f3543089a675d82542e77123044de477..60268eef4812298d023eeb93a7de33f39dd16e8c 100644
+--- a/net/minecraft/world/level/chunk/BulkSectionAccess.java
++++ b/net/minecraft/world/level/chunk/BulkSectionAccess.java
+@@ -1,5 +1,7 @@
+ package net.minecraft.world.level.chunk;
+ 
++import io.papermc.paper.fastpaper.FastPaperVerify; // FastPaper - shadow verification
++import io.papermc.paper.fastpaper.worldgen.FastPaperOreHeight; // FastPaper - build height hoist switch (patch 0260)
+ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+ import net.minecraft.core.BlockPos;
+@@ -14,14 +16,47 @@ public class BulkSectionAccess implements AutoCloseable {
+     private final Long2ObjectMap<LevelChunkSection> acquiredSections = new Long2ObjectOpenHashMap<>();
+     private @Nullable LevelChunkSection lastSection;
+     private long lastSectionKey;
++    // FastPaper start - read the level height once per access (patch 0260)
++    /** {@code true} when the section bounds below were read once in the constructor instead of per lookup. */
++    private boolean fastPaperHeightHoist;
++    private int fastPaperMinSectionY;
++    private int fastPaperSectionsCount;
++    // FastPaper end - read the level height once per access (patch 0260)
+ 
+     public BulkSectionAccess(final LevelAccessor level) {
+         this.level = level;
++        // FastPaper start - read the level height once per access (patch 0260)
++        // getSectionIndex(y) is blockToSectionCoord(y) - getMinSectionY() and getSectionsCount() walks
++        // getMaxSectionY() -> getMaxY() -> getMinY() + getHeight() - 1, all through the level, on every lookup; the
++        // level's height does not change for the lifetime of the access.
++        if (FastPaperOreHeight.HEIGHT_HOIST) {
++            this.fastPaperMinSectionY = level.getMinSectionY();
++            this.fastPaperSectionsCount = level.getSectionsCount();
++            this.fastPaperHeightHoist = true;
++            if (FastPaperVerify.ENABLED) {
++                // verify: compare the stored bounds with what the level answers now, once per access
++                final int freshMinSectionY = level.getMinSectionY();
++                final int freshSectionsCount = level.getSectionsCount();
++                FastPaperVerify.checked();
++                if (this.fastPaperMinSectionY != freshMinSectionY || this.fastPaperSectionsCount != freshSectionsCount) {
++                    FastPaperVerify.mismatch("oreHeightHoist",
++                        "hoisted minSectionY=" + this.fastPaperMinSectionY + " sectionsCount=" + this.fastPaperSectionsCount
++                            + ", level reads minSectionY=" + freshMinSectionY + " sectionsCount=" + freshSectionsCount);
++                    this.fastPaperHeightHoist = false;
++                }
++            }
++        }
++        // FastPaper end - read the level height once per access (patch 0260)
+     }
+ 
+     public @Nullable LevelChunkSection getSection(final BlockPos pos) {
+-        int sectionIndex = this.level.getSectionIndex(pos.getY());
+-        if (sectionIndex >= 0 && sectionIndex < this.level.getSectionsCount()) {
++        // FastPaper start - read the level height once per access (patch 0260)
++        final int sectionIndex = this.fastPaperHeightHoist
++            ? SectionPos.blockToSectionCoord(pos.getY()) - this.fastPaperMinSectionY
++            : this.level.getSectionIndex(pos.getY());
++        final int sectionsCount = this.fastPaperHeightHoist ? this.fastPaperSectionsCount : this.level.getSectionsCount();
++        if (sectionIndex >= 0 && sectionIndex < sectionsCount) {
++            // FastPaper end - read the level height once per access (patch 0260)
+             long sectionKey = SectionPos.asLong(pos);
+             if (this.lastSection == null || this.lastSectionKey != sectionKey) {
+                 this.lastSection = this.acquiredSections.computeIfAbsent(sectionKey, key -> {
+diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+index 7e902e3d4d25f808e4907d051942cb8d2aa1e515..7fa93e85b9ac7f2be6584c0a4eda4c0c84f35176 100644
+--- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
++++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
+@@ -1,6 +1,8 @@
+ package net.minecraft.world.level.levelgen.feature;
+ 
+ import com.mojang.serialization.MapCodec;
++import io.papermc.paper.fastpaper.FastPaperVerify; // FastPaper - shadow verification
++import io.papermc.paper.fastpaper.worldgen.FastPaperOreHeight; // FastPaper - build height hoist switch (patch 0260)
+ import java.util.BitSet;
+ import java.util.List;
+ import net.minecraft.core.BlockPos;
+@@ -83,6 +85,26 @@ public class OreFeature extends AbstractOreFeature {
+         BitSet tested = org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
+         BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
+         double[] data = new double[this.size * 4];
++        // FastPaper start - read the build height once per vein (patch 0260)
++        // getMaxY() is a default method that recomputes getMinY() + getHeight() - 1 through the level on every
++        // call; isOutsideBuildHeight(y) is asked once per candidate block of every vein.
++        boolean fastPaperHeightHoist = FastPaperOreHeight.HEIGHT_HOIST;
++        final int fastPaperMinY = fastPaperHeightHoist ? level.getMinY() : 0;
++        final int fastPaperMaxY = fastPaperHeightHoist ? level.getMaxY() : 0;
++        if (fastPaperHeightHoist && FastPaperVerify.ENABLED) {
++            // verify: the bounds the per-block calls would recompute, compared once per vein; on a difference the
++            // original calls are used instead
++            final int freshMinY = level.getMinY();
++            final int freshMaxY = level.getMaxY();
++            FastPaperVerify.checked();
++            if (fastPaperMinY != freshMinY || fastPaperMaxY != freshMaxY) {
++                FastPaperVerify.mismatch("oreHeightHoist",
++                    "hoisted minY=" + fastPaperMinY + " maxY=" + fastPaperMaxY
++                        + ", level reads minY=" + freshMinY + " maxY=" + freshMaxY);
++                fastPaperHeightHoist = false;
++            }
++        }
++        // FastPaper end - read the build height once per vein (patch 0260)
+ 
+         for (int i = 0; i < this.size; i++) {
+             float step = (float)i / this.size;
+@@ -139,7 +161,10 @@ public class OreFeature extends AbstractOreFeature {
+                                 if (xd * xd + yd * yd < 1.0) {
+                                     for (int z = zMin; z <= zMax; z++) {
+                                         double zd = (z + 0.5 - zz) / r;
+-                                        if (xd * xd + yd * yd + zd * zd < 1.0 && !level.isOutsideBuildHeight(y)) {
++                                        // FastPaper start - read the build height once per vein (patch 0260)
++                                        if (xd * xd + yd * yd + zd * zd < 1.0
++                                            && (fastPaperHeightHoist ? y >= fastPaperMinY && y <= fastPaperMaxY : !level.isOutsideBuildHeight(y))) {
++                                            // FastPaper end - read the build height once per vein (patch 0260)
+                                             int bitSetIndex = x - xStart + (y - yStart) * sizeXZ + (z - zStart) * sizeXZ * sizeY;
+                                             if (!tested.get(bitSetIndex)) {
+                                                 tested.set(bitSetIndex);

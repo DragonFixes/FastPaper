@@ -12,7 +12,7 @@
 
 FastPaper is a performance fork of [Paper](https://github.com/PaperMC/Paper)
 (Minecraft 26.3). It is not Paper and is not supported by PaperMC. Its
-performance work comes from the Swift patches by Swift-ality; the rule for
+performance work started from the patches by Swift-ality; the rule for
 those is that gameplay stays identical (see `CHANGES.md`).
 
 Layout (paperweight):
@@ -20,12 +20,12 @@ Layout (paperweight):
 | Path | What |
 |---|---|
 | `paper-api/` | Bukkit/Paper API source |
-| `paper-server/src/main/java/` | Server code owned by the fork (Paper + Swift, e.g. `io.papermc.paper.swift`) |
+| `paper-server/src/main/java/` | Server code owned by the fork (Paper + FastPaper, e.g. `io.papermc.paper.fastpaper`) |
 | `paper-server/patches/sources/` | Per-file patches to Minecraft sources |
-| `paper-server/patches/features/` | Larger feature patches (the numbered Swift patches) |
+| `paper-server/patches/features/` | Larger feature patches (the numbered FastPaper patches) |
 | `paper-server/patches/resources/` | Patches to Minecraft resources |
 | `paper-server/src/minecraft/` | Generated, patched Minecraft working tree (its own git repo; created by `applyPatches`) |
-| `CHANGES.md` | Every Swift change: what it does, its `-Dswift.*` switch, measured gain |
+| `CHANGES.md` | Every FastPaper change: what it does, its `-Dfastpaper.*` switch, measured gain |
 | `docs/` | Design notes and perf candidates |
 | `gametests/` | Gameplay-parity tests (datapacks, network bots, tools) |
 | `scripts/` | Helper scripts (see below) |
@@ -36,18 +36,18 @@ Layout (paperweight):
 
 | Name | What it is |
 |---|---|
-| `master` | Active FastPaper development (default branch). Originally branched from Swift's old `swift-invasive` branch. Work and commit here. |
+| `master` | Active FastPaper development (default branch). Originally branched from the old upstream `swift-invasive` branch. Work and commit here. |
 | `dev/paper-clean` | `master` as it was before the Leaf patches were merged in. |
 | `main` | Mirror of PaperMC/Paper `main`. Do not develop on it; only fast-forward it from `paper/main`. |
 | remote `origin` | `git@github.com:DragonFixes/FastPaper.git`, the FastPaper repository |
 | remote `paper` | `https://github.com/PaperMC/Paper`, upstream Paper |
-| remote `upstream` | `git@github.com:Swift-ality/Paper.git`, the Swift fork |
-| `upstream/main` | Swift's whole patch series (0036 up) on top of Paper. Its history was rewritten after `master` branched, so the merge base with `master` is only a Paper commit. |
-| `upstream/lab/*` | Swift's experiments (worldgen, allocation, goal selector, ...). Finished ones are squashed into `upstream/main`; the rest are unmeasured or dropped. |
+| remote `upstream` | `git@github.com:Swift-ality/Paper.git`, the Swift-ality fork |
+| `upstream/main` | The whole upstream patch series (0036 up) on top of Paper. Its history was rewritten after `master` branched, so the merge base with `master` is only a Paper commit. |
+| `upstream/lab/*` | Upstream experiments (worldgen, allocation, goal selector, ...). Finished ones are squashed into `upstream/main`; the rest are unmeasured or dropped. |
 
 Never push to `paper` or `upstream`. Push to `origin` only when the user asks.
 
-### Pulling in Paper and Swift updates
+### Pulling in Paper and upstream updates
 
 FastPaper is on Minecraft 26.3. Paper develops 26.4.1 on `paper/main` and keeps 26.3 fixes on `paper/ver/26.3`, so
 merge **`paper/ver/26.3`**; merging `paper/main` is a Minecraft version update. New Paper feature patches reuse
@@ -63,11 +63,11 @@ git merge main                                       # Paper updates come throug
 ```
 
 Never `git merge upstream/main`: its rewritten history would replay the whole
-Swift series on top of the copy `master` already has. Pull Swift work by
+upstream series on top of the copy `master` already has. Pull upstream work by
 content instead: compare `git ls-tree upstream/main paper-server/patches/features/`
 and `git show upstream/main:changes.md` with `master`, then port the wanted
 patches one by one in `paper-server/src/minecraft` (patch numbers differ
-between the two). Many Swift patches are re-ports of Leaf patches that
+between the two). Many upstream patches are re-ports of Leaf patches that
 `master` already has through 0064-0068; skip those.
 
 `scripts\sync-upstream.bat` wraps the fetch and reports drift (see below). After a
@@ -201,7 +201,7 @@ Console colors come from `paper-server/src/log4jPlugins` (`highlightTime`, `high
 NeoFastPaper's; keep the two the same.
 
 Every performance change should keep gameplay identical where it can, must
-have a `-Dswift.*` (or FastPaper/Leaf/Gale config) switch to turn it off, and
+have a `-Dfastpaper.*` (or FastPaper/Leaf/Gale config) switch to turn it off, and
 must be documented in `CHANGES.md`. Every optimization is on by default; each
 keeps its switch to turn it off, and those that alter observable behavior
 (tick order, timing, gameplay, plugin compatibility) are flagged as such in
@@ -214,17 +214,17 @@ Gameplay-parity tests boot a real server and run vanilla GameTests; see
 
 ```powershell
 .\gradlew.bat :paper-server:runGameTests                              # whole suite (vanilla-parity mode)
-.\gradlew.bat :paper-server:runGameTests -PgameTests=swift:hopper*    # one selector
-.\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true   # shadow verify
-.\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"
+.\gradlew.bat :paper-server:runGameTests -PgameTests=fastpaper:hopper*    # one selector
+.\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs=-Dfastpaper.verify=true   # shadow verify
+.\gradlew.bat :paper-server:runGameTests -PgameTestJvmArgs="-Dfastpaper.asyncEntities=true -Dfastpaper.asyncEntities.minParallel=1"
 .\gradlew.bat :paper-server:runGameTests -PgameTestShippedDefaults=true   # every optimization at its shipped default
-.\gradlew.bat :paper-server:runGameTests -PgameTests=swift:secure_seed* -PgameTestSecureSeed=true   # secure seed on, structures on
+.\gradlew.bat :paper-server:runGameTests -PgameTests=fastpaper:secure_seed* -PgameTestSecureSeed=true   # secure seed on, structures on
 ```
 
 By default the suite pins the optimizations that change gameplay or timing
 to vanilla (parallel ticking, async pathfinding, async locate, and the Leaf
 options listed in the `runGameTests` task), since it compares against
-vanilla; `-PgameTestJvmArgs` overrides the Swift ones, and
+vanilla; `-PgameTestJvmArgs` overrides the FastPaper ones, and
 `-PgameTestShippedDefaults=true` runs with what servers ship with.
 
 `-PgameTestDir=<name>` with `-PgameTestPort=<port>` gives a run its own folder
@@ -284,7 +284,7 @@ format, committing after each change, and `UPDATES.md` if one exists. Commit on
 
 - **Co-author trailer check:** done 2026-12-21; no Claude co-author trailers
   remain in past commits. Skip this check. (The `upstream/*` refs contain some;
-  they are Swift's history, not ours.)
+  they are upstream's history, not ours.)
 
 ## Contributing back to Paper
 

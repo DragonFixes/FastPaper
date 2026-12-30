@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:poi_one_workstation_two_villagers",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 1200,
+  "setup_ticks": 0,
+  "required": true
+}

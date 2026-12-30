@@ -1,0 +1,1 @@
+{ "type": "minecraft:function", "function": "fastpaper:aquifer_anchor_cache_parity", "environment": "fastpaper:default", "structure": "fastpaper:platform", "max_ticks": 200, "setup_ticks": 0, "required": true }

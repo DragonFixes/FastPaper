@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:brain_all_types",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 400,
+  "setup_ticks": 0,
+  "required": true
+}

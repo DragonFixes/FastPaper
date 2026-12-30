@@ -396,14 +396,14 @@ fill {
     }
 }
 
-// Swift start - gameplay-parity tests (vanilla GameTest framework inside a real Paper server)
-// ./gradlew :paper-server:runGameTests [-PgameTests=swift:*] [-PgameTestPacks=<dir of datapacks>] [-PgameTestKeepWorld=true]
-//                                     [-PgameTestJvmArgs="-Dswift.nbtKeyFilter=false"]
+// FastPaper start - gameplay-parity tests (vanilla GameTest framework inside a real Paper server)
+// ./gradlew :paper-server:runGameTests [-PgameTests=fastpaper:*] [-PgameTestPacks=<dir of datapacks>] [-PgameTestKeepWorld=true]
+//                                     [-PgameTestJvmArgs="-Dfastpaper.nbtKeyFilter=false"]
 // Fresh flat world in paper-server/build/gametest/run, test datapacks copied into world/datapacks, JUnit XML at
 // paper-server/build/gametest/report.xml. Exit code = failed required tests, so the task fails when gameplay changed.
 tasks.register<JavaExec>("runGameTests") {
     group = "verification"
-    description = "Run GameTest-framework parity tests inside a real Paper server (see io.papermc.paper.swift.gametest)"
+    description = "Run GameTest-framework parity tests inside a real Paper server (see io.papermc.paper.fastpaper.gametest)"
     mainClass.set("org.bukkit.craftbukkit.Main")
     classpath(sourceSets.main.map { it.runtimeClasspath })
     // -PgameTestDir=<name> gives a run its own folder under build/, so suites can run side by side (with -PgameTestPort)
@@ -416,10 +416,10 @@ tasks.register<JavaExec>("runGameTests") {
     systemProperty("io.papermc.paper.suppress.sout.nags", true)
     systemProperty("paper.disableMigrationDelay", true)
     systemProperty("disable.watchdog", true)
-    systemProperty("swift.gametest", providers.gradleProperty("gameTests").getOrElse("*:*"))
-    systemProperty("swift.gametest.report", base.get().file("report.xml").asFile.absolutePath)
+    systemProperty("fastpaper.gametest", providers.gradleProperty("gameTests").getOrElse("*:*"))
+    systemProperty("fastpaper.gametest.report", base.get().file("report.xml").asFile.absolutePath)
     val resultFile = base.get().file("result.txt").asFile
-    systemProperty("swift.gametest.result", resultFile.absolutePath)
+    systemProperty("fastpaper.gametest.result", resultFile.absolutePath)
     isIgnoreExitValue = true
     doLast {
         val failed = if (resultFile.isFile) resultFile.readText().trim().toIntOrNull() else null
@@ -430,25 +430,25 @@ tasks.register<JavaExec>("runGameTests") {
         }
     }
     args("--nogui", "--noconsole")
-    // extra JVM flags for the test server, e.g. -PgameTestJvmArgs="-Dswift.nbtKeyFilter=false"
+    // extra JVM flags for the test server, e.g. -PgameTestJvmArgs="-Dfastpaper.nbtKeyFilter=false"
     val extraJvmArgs = providers.gradleProperty("gameTestJvmArgs").orNull?.split(" ")?.filter { it.isNotBlank() } ?: emptyList()
     jvmArgs(extraJvmArgs)
     // The server ships with every optimisation on, including those that change gameplay or timing. The parity
-    // suite compares against vanilla, so by default it pins those to vanilla: the Swift/FastPaper ones below
+    // suite compares against vanilla, so by default it pins those to vanilla: the FastPaper ones below
     // (unless -PgameTestJvmArgs names them) and the Leaf ones in leaf-global.yml (written in doFirst).
     // -PgameTestShippedDefaults=true runs the suite with the shipped defaults instead.
     val shippedDefaults = providers.gradleProperty("gameTestShippedDefaults").map { it.toBoolean() }.getOrElse(false)
     if (!shippedDefaults) {
-        listOf("swift.asyncEntities", "swift.asyncPathfinding", "fastpaper.asyncLocate")
+        listOf("fastpaper.asyncEntities", "fastpaper.asyncPathfinding", "fastpaper.asyncLocate")
             .filter { key -> extraJvmArgs.none { it.startsWith("-D$key=") } }
             .forEach { systemProperty(it, false) }
     }
-    // -PgameTestSecureSeed=true turns the secure seed and structures on, for swift:secure_seed_locate
+    // -PgameTestSecureSeed=true turns the secure seed and structures on, for fastpaper:secure_seed_locate
     val secureSeed = providers.gradleProperty("gameTestSecureSeed").map { it.toBoolean() }.getOrElse(false)
     val packs = providers.gradleProperty("gameTestPacks").orElse(rootProject.layout.projectDirectory.dir("gametests/packs").asFile.absolutePath)
     val runDirFile = runDir.get().asFile
     val keepWorld = providers.gradleProperty("gameTestKeepWorld").map { it.toBoolean() }.getOrElse(false)
-    val port = providers.gradleProperty("gameTestPort").getOrElse("25599") // Swift - lets two suites run on one machine
+    val port = providers.gradleProperty("gameTestPort").getOrElse("25599") // FastPaper - lets two suites run on one machine
     doFirst {
         val dir = runDirFile
         if (!keepWorld) {
@@ -510,4 +510,4 @@ tasks.register<JavaExec>("runGameTests") {
         src.listFiles()?.filter { it.isDirectory || it.name.endsWith(".zip") }?.forEach { it.copyRecursively(dst.resolve(it.name), overwrite = true) }
     }
 }
-// Swift end - gameplay-parity tests
+// FastPaper end - gameplay-parity tests

@@ -1,0 +1,317 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 09:23:29 +0100
+Subject: [PATCH] FastPaper: reuse the 12 decoded aquifer neighbour locations
+ while the grid anchor stays the same
+
+
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index 7b53acc0c5f02bc1ae27852b36b6864baa1a72de..747caebb282727a6b9de1def127da587dcba1da7 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -2,6 +2,8 @@ package net.minecraft.world.level.levelgen;
+ 
+ import com.mojang.serialization.Codec;
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
++import io.papermc.paper.fastpaper.FastPaperVerify; // FastPaper - shadow verification
++import io.papermc.paper.fastpaper.worldgen.FastPaperAquifer; // FastPaper - aquifer anchor cache switch (patch 0254)
+ import it.unimi.dsi.fastutil.longs.Long2IntMap;
+ import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+ import java.util.Arrays;
+@@ -115,6 +117,16 @@ public interface Aquifer {
+         private final Aquifer.FluidPicker globalFluidPicker;
+         private final DensitySampler.Bound exclusion;
+         private boolean shouldScheduleFluidUpdate;
++        // FastPaper start - reuse the 12 decoded neighbour locations while the grid anchor stays the same (patch 0254)
++        private int fastpaper$anchorX;
++        private int fastpaper$anchorY;
++        private int fastpaper$anchorZ;
++        private boolean fastpaper$anchorValid;
++        private final int[] fastpaper$anchorIndex = new int[12];
++        private final int[] fastpaper$anchorLocX = new int[12];
++        private final int[] fastpaper$anchorLocY = new int[12];
++        private final int[] fastpaper$anchorLocZ = new int[12];
++        // FastPaper end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+         private final int skipSamplingAboveY;
+         private final int minGridX;
+         private final int minGridY;
+@@ -232,59 +244,232 @@ public interface Aquifer {
+             int closestIndex3 = 0;
+             int closestIndex4 = 0;
+ 
+-            for (int x1 = 0; x1 <= 1; x1++) {
+-                for (int y1 = -1; y1 <= 1; y1++) {
+-                    for (int z1 = 0; z1 <= 1; z1++) {
+-                        int spacedGridX = xAnchor + x1;
+-                        int spacedGridY = yAnchor + y1;
+-                        int spacedGridZ = zAnchor + z1;
+-                        int index = this.getIndex(spacedGridX, spacedGridY, spacedGridZ);
+-                        long existingLocation = this.aquiferLocationCache[index];
+-                        long location;
+-                        if (existingLocation != Long.MAX_VALUE) {
+-                            location = existingLocation;
+-                        } else {
+-                            RandomSource random = this.positionalRandomFactory.at(spacedGridX, spacedGridY, spacedGridZ);
+-                            location = BlockPos.asLong(
+-                                fromGridX(spacedGridX, random.nextInt(10)),
+-                                fromGridY(spacedGridY, random.nextInt(9)),
+-                                fromGridZ(spacedGridZ, random.nextInt(10))
+-                            );
+-                            this.aquiferLocationCache[index] = location;
++            // FastPaper start - reuse the 12 decoded neighbour locations while the grid anchor stays the same (patch 0254)
++            if (FastPaperAquifer.ANCHOR_CACHE) {
++                if (!this.fastpaper$anchorValid
++                    || xAnchor != this.fastpaper$anchorX
++                    || yAnchor != this.fastpaper$anchorY
++                    || zAnchor != this.fastpaper$anchorZ) {
++                    int slot = 0;
++
++                    for (int x1 = 0; x1 <= 1; x1++) {
++                        for (int y1 = -1; y1 <= 1; y1++) {
++                            for (int z1 = 0; z1 <= 1; z1++) {
++                                int spacedGridX = xAnchor + x1;
++                                int spacedGridY = yAnchor + y1;
++                                int spacedGridZ = zAnchor + z1;
++                                int index = this.getIndex(spacedGridX, spacedGridY, spacedGridZ);
++                                long existingLocation = this.aquiferLocationCache[index];
++                                long location;
++                                if (existingLocation != Long.MAX_VALUE) {
++                                    location = existingLocation;
++                                } else {
++                                    RandomSource random = this.positionalRandomFactory.at(spacedGridX, spacedGridY, spacedGridZ);
++                                    location = BlockPos.asLong(
++                                        fromGridX(spacedGridX, random.nextInt(10)),
++                                        fromGridY(spacedGridY, random.nextInt(9)),
++                                        fromGridZ(spacedGridZ, random.nextInt(10))
++                                    );
++                                    this.aquiferLocationCache[index] = location;
++                                }
++
++                                this.fastpaper$anchorIndex[slot] = index;
++                                this.fastpaper$anchorLocX[slot] = BlockPos.getX(location);
++                                this.fastpaper$anchorLocY[slot] = BlockPos.getY(location);
++                                this.fastpaper$anchorLocZ[slot] = BlockPos.getZ(location);
++                                slot++;
++                            }
+                         }
++                    }
++
++                    this.fastpaper$anchorX = xAnchor;
++                    this.fastpaper$anchorY = yAnchor;
++                    this.fastpaper$anchorZ = zAnchor;
++                    this.fastpaper$anchorValid = true;
++                }
++
++                for (int slot = 0; slot < 12; slot++) {
++                    int index = this.fastpaper$anchorIndex[slot];
++                    int dx = this.fastpaper$anchorLocX[slot] - blockX;
++                    int dy = this.fastpaper$anchorLocY[slot] - blockY;
++                    int dz = this.fastpaper$anchorLocZ[slot] - blockZ;
++                    int newDistance = dx * dx + dy * dy + dz * dz;
++                    if (distanceSqr1 >= newDistance) {
++                        closestIndex4 = closestIndex3;
++                        closestIndex3 = closestIndex2;
++                        closestIndex2 = closestIndex1;
++                        closestIndex1 = index;
++                        distanceSqr4 = distanceSqr3;
++                        distanceSqr3 = distanceSqr2;
++                        distanceSqr2 = distanceSqr1;
++                        distanceSqr1 = newDistance;
++                    } else if (distanceSqr2 >= newDistance) {
++                        closestIndex4 = closestIndex3;
++                        closestIndex3 = closestIndex2;
++                        closestIndex2 = index;
++                        distanceSqr4 = distanceSqr3;
++                        distanceSqr3 = distanceSqr2;
++                        distanceSqr2 = newDistance;
++                    } else if (distanceSqr3 >= newDistance) {
++                        closestIndex4 = closestIndex3;
++                        closestIndex3 = index;
++                        distanceSqr4 = distanceSqr3;
++                        distanceSqr3 = newDistance;
++                    } else if (distanceSqr4 >= newDistance) {
++                        closestIndex4 = index;
++                        distanceSqr4 = newDistance;
++                    }
++                }
+ 
+-                        int dx = BlockPos.getX(location) - blockX;
+-                        int dy = BlockPos.getY(location) - blockY;
+-                        int dz = BlockPos.getZ(location) - blockZ;
+-                        int newDistance = dx * dx + dy * dy + dz * dz;
+-                        if (distanceSqr1 >= newDistance) {
+-                            closestIndex4 = closestIndex3;
+-                            closestIndex3 = closestIndex2;
+-                            closestIndex2 = closestIndex1;
+-                            closestIndex1 = index;
+-                            distanceSqr4 = distanceSqr3;
+-                            distanceSqr3 = distanceSqr2;
+-                            distanceSqr2 = distanceSqr1;
+-                            distanceSqr1 = newDistance;
+-                        } else if (distanceSqr2 >= newDistance) {
+-                            closestIndex4 = closestIndex3;
+-                            closestIndex3 = closestIndex2;
+-                            closestIndex2 = index;
+-                            distanceSqr4 = distanceSqr3;
+-                            distanceSqr3 = distanceSqr2;
+-                            distanceSqr2 = newDistance;
+-                        } else if (distanceSqr3 >= newDistance) {
+-                            closestIndex4 = closestIndex3;
+-                            closestIndex3 = index;
+-                            distanceSqr4 = distanceSqr3;
+-                            distanceSqr3 = newDistance;
+-                        } else if (distanceSqr4 >= newDistance) {
+-                            closestIndex4 = index;
+-                            distanceSqr4 = newDistance;
++                if (FastPaperVerify.ENABLED) {
++                    // verify: run the untouched loop next to the cached one; a difference is reported and the
++                    // original values are used
++                    int originalDistanceSqr1 = Integer.MAX_VALUE;
++                    int originalDistanceSqr2 = Integer.MAX_VALUE;
++                    int originalDistanceSqr3 = Integer.MAX_VALUE;
++                    int originalDistanceSqr4 = Integer.MAX_VALUE;
++                    int originalClosestIndex1 = 0;
++                    int originalClosestIndex2 = 0;
++                    int originalClosestIndex3 = 0;
++                    int originalClosestIndex4 = 0;
++
++                    for (int x1 = 0; x1 <= 1; x1++) {
++                        for (int y1 = -1; y1 <= 1; y1++) {
++                            for (int z1 = 0; z1 <= 1; z1++) {
++                                int spacedGridX = xAnchor + x1;
++                                int spacedGridY = yAnchor + y1;
++                                int spacedGridZ = zAnchor + z1;
++                                int index = this.getIndex(spacedGridX, spacedGridY, spacedGridZ);
++                                long existingLocation = this.aquiferLocationCache[index];
++                                long location;
++                                if (existingLocation != Long.MAX_VALUE) {
++                                    location = existingLocation;
++                                } else {
++                                    RandomSource random = this.positionalRandomFactory.at(spacedGridX, spacedGridY, spacedGridZ);
++                                    location = BlockPos.asLong(
++                                        fromGridX(spacedGridX, random.nextInt(10)),
++                                        fromGridY(spacedGridY, random.nextInt(9)),
++                                        fromGridZ(spacedGridZ, random.nextInt(10))
++                                    );
++                                    this.aquiferLocationCache[index] = location;
++                                }
++
++                                int dx = BlockPos.getX(location) - blockX;
++                                int dy = BlockPos.getY(location) - blockY;
++                                int dz = BlockPos.getZ(location) - blockZ;
++                                int newDistance = dx * dx + dy * dy + dz * dz;
++                                if (originalDistanceSqr1 >= newDistance) {
++                                    originalClosestIndex4 = originalClosestIndex3;
++                                    originalClosestIndex3 = originalClosestIndex2;
++                                    originalClosestIndex2 = originalClosestIndex1;
++                                    originalClosestIndex1 = index;
++                                    originalDistanceSqr4 = originalDistanceSqr3;
++                                    originalDistanceSqr3 = originalDistanceSqr2;
++                                    originalDistanceSqr2 = originalDistanceSqr1;
++                                    originalDistanceSqr1 = newDistance;
++                                } else if (originalDistanceSqr2 >= newDistance) {
++                                    originalClosestIndex4 = originalClosestIndex3;
++                                    originalClosestIndex3 = originalClosestIndex2;
++                                    originalClosestIndex2 = index;
++                                    originalDistanceSqr4 = originalDistanceSqr3;
++                                    originalDistanceSqr3 = originalDistanceSqr2;
++                                    originalDistanceSqr2 = newDistance;
++                                } else if (originalDistanceSqr3 >= newDistance) {
++                                    originalClosestIndex4 = originalClosestIndex3;
++                                    originalClosestIndex3 = index;
++                                    originalDistanceSqr4 = originalDistanceSqr3;
++                                    originalDistanceSqr3 = newDistance;
++                                } else if (originalDistanceSqr4 >= newDistance) {
++                                    originalClosestIndex4 = index;
++                                    originalDistanceSqr4 = newDistance;
++                                }
++                            }
++                        }
++                    }
++
++                    FastPaperVerify.checked();
++                    if (originalDistanceSqr1 != distanceSqr1
++                        || originalDistanceSqr2 != distanceSqr2
++                        || originalDistanceSqr3 != distanceSqr3
++                        || originalDistanceSqr4 != distanceSqr4
++                        || originalClosestIndex1 != closestIndex1
++                        || originalClosestIndex2 != closestIndex2
++                        || originalClosestIndex3 != closestIndex3
++                        || originalClosestIndex4 != closestIndex4) {
++                        FastPaperVerify.mismatch("aquiferAnchorCache", "at " + blockX + "," + blockY + "," + blockZ
++                            + " cached d=[" + distanceSqr1 + "," + distanceSqr2 + "," + distanceSqr3 + "," + distanceSqr4
++                            + "] i=[" + closestIndex1 + "," + closestIndex2 + "," + closestIndex3 + "," + closestIndex4
++                            + "] original d=[" + originalDistanceSqr1 + "," + originalDistanceSqr2 + ","
++                            + originalDistanceSqr3 + "," + originalDistanceSqr4
++                            + "] i=[" + originalClosestIndex1 + "," + originalClosestIndex2 + ","
++                            + originalClosestIndex3 + "," + originalClosestIndex4 + "]");
++                        distanceSqr1 = originalDistanceSqr1;
++                        distanceSqr2 = originalDistanceSqr2;
++                        distanceSqr3 = originalDistanceSqr3;
++                        distanceSqr4 = originalDistanceSqr4;
++                        closestIndex1 = originalClosestIndex1;
++                        closestIndex2 = originalClosestIndex2;
++                        closestIndex3 = originalClosestIndex3;
++                        closestIndex4 = originalClosestIndex4;
++                    }
++                }
++            } else {
++            // FastPaper - the original loop, unchanged (patch 0254)
++                for (int x1 = 0; x1 <= 1; x1++) {
++                    for (int y1 = -1; y1 <= 1; y1++) {
++                        for (int z1 = 0; z1 <= 1; z1++) {
++                            int spacedGridX = xAnchor + x1;
++                            int spacedGridY = yAnchor + y1;
++                            int spacedGridZ = zAnchor + z1;
++                            int index = this.getIndex(spacedGridX, spacedGridY, spacedGridZ);
++                            long existingLocation = this.aquiferLocationCache[index];
++                            long location;
++                            if (existingLocation != Long.MAX_VALUE) {
++                                location = existingLocation;
++                            } else {
++                                RandomSource random = this.positionalRandomFactory.at(spacedGridX, spacedGridY, spacedGridZ);
++                                location = BlockPos.asLong(
++                                    fromGridX(spacedGridX, random.nextInt(10)),
++                                    fromGridY(spacedGridY, random.nextInt(9)),
++                                    fromGridZ(spacedGridZ, random.nextInt(10))
++                                );
++                                this.aquiferLocationCache[index] = location;
++                            }
++
++                            int dx = BlockPos.getX(location) - blockX;
++                            int dy = BlockPos.getY(location) - blockY;
++                            int dz = BlockPos.getZ(location) - blockZ;
++                            int newDistance = dx * dx + dy * dy + dz * dz;
++                            if (distanceSqr1 >= newDistance) {
++                                closestIndex4 = closestIndex3;
++                                closestIndex3 = closestIndex2;
++                                closestIndex2 = closestIndex1;
++                                closestIndex1 = index;
++                                distanceSqr4 = distanceSqr3;
++                                distanceSqr3 = distanceSqr2;
++                                distanceSqr2 = distanceSqr1;
++                                distanceSqr1 = newDistance;
++                            } else if (distanceSqr2 >= newDistance) {
++                                closestIndex4 = closestIndex3;
++                                closestIndex3 = closestIndex2;
++                                closestIndex2 = index;
++                                distanceSqr4 = distanceSqr3;
++                                distanceSqr3 = distanceSqr2;
++                                distanceSqr2 = newDistance;
++                            } else if (distanceSqr3 >= newDistance) {
++                                closestIndex4 = closestIndex3;
++                                closestIndex3 = index;
++                                distanceSqr4 = distanceSqr3;
++                                distanceSqr3 = newDistance;
++                            } else if (distanceSqr4 >= newDistance) {
++                                closestIndex4 = index;
++                                distanceSqr4 = newDistance;
++                            }
+                         }
+                     }
+                 }
+             }
++            // FastPaper end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+ 
+             Aquifer.FluidStatus closestStatus1 = this.getAquiferStatus(closestIndex1);
+             double similarity12 = similarity(distanceSqr1, distanceSqr2);

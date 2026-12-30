@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:bench_packed_boxes",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:arena",
+  "max_ticks": 100,
+  "setup_ticks": 0,
+  "required": false
+}

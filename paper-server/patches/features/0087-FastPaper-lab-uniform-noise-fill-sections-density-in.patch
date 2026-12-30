@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:13:24 +0100
+Subject: [PATCH] FastPaper: lab uniform noise-fill sections, density interval
+ hooks, aquifer top-4 keys
+
+
+diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
+index 747caebb282727a6b9de1def127da587dcba1da7..e4d98c7fe9fdcb6a31c5b6360fae3727f431a944 100644
+--- a/net/minecraft/world/level/levelgen/Aquifer.java
++++ b/net/minecraft/world/level/levelgen/Aquifer.java
+@@ -33,6 +33,18 @@ public interface Aquifer {
+                 return density > 0.0 ? null : fluidRule.computeFluid(blockX, blockY, blockZ).at(blockY);
+             }
+ 
++            // FastPaper start - uniform sections (lab/masked-branches): every air block is fluidRule(y).at(y), never updated
++            @Override
++            public int fastpaper$airUniformAboveY() {
++                return Integer.MIN_VALUE;
++            }
++
++            @Override
++            public Aquifer.FluidPicker fastpaper$fluidPicker() {
++                return fluidRule;
++            }
++            // FastPaper end - uniform sections
++
+             @Override
+             public boolean shouldScheduleFluidUpdate() {
+                 return false;
+@@ -44,6 +56,20 @@ public interface Aquifer {
+ 
+     boolean shouldScheduleFluidUpdate();
+ 
++    // FastPaper start - uniform sections (lab/masked-branches)
++    /**
++     * Above this y, {@link #computeSubstance} of a block with density <= 0 is {@code fastpaper$fluidPicker().computeFluid(x, y, z).at(y)}
++     * with no other effect than {@code shouldScheduleFluidUpdate() == false}. {@link Integer#MAX_VALUE}: unknown.
++     */
++    default int fastpaper$airUniformAboveY() {
++        return Integer.MAX_VALUE;
++    }
++
++    default Aquifer.@Nullable FluidPicker fastpaper$fluidPicker() {
++        return null;
++    }
++    // FastPaper end - uniform sections
++
+     record Config(
+         DensityFunction barrierNoise,
+         DensityFunction fluidLevelFloodednessNoise,
+@@ -126,6 +152,7 @@ public interface Aquifer {
+         private final int[] fastpaper$anchorLocX = new int[12];
+         private final int[] fastpaper$anchorLocY = new int[12];
+         private final int[] fastpaper$anchorLocZ = new int[12];
++        private final int[] fastpaper$keys = new int[12]; // FastPaper - branch-free nearest four (lab/masked-branches)
+         // FastPaper end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
+         private final int skipSamplingAboveY;
+         private final int minGridX;
+@@ -288,6 +315,46 @@ public interface Aquifer {
+                     this.fastpaper$anchorValid = true;
+                 }
+ 
++                // FastPaper start - branch-free nearest four (lab/masked-branches): the insertion below keeps the four
++                // smallest by (distance ascending, later slot first on a tie, since it inserts on >=). A key of
++                // distance << 4 | (15 - slot) is unique and orders the same way, so four min passes pick the same four.
++                if (FastPaperAquifer.TOP4_KEYS) {
++                    final int[] keys = this.fastpaper$keys;
++                    for (int slot = 0; slot < 12; slot++) {
++                        int dx = this.fastpaper$anchorLocX[slot] - blockX;
++                        int dy = this.fastpaper$anchorLocY[slot] - blockY;
++                        int dz = this.fastpaper$anchorLocZ[slot] - blockZ;
++                        keys[slot] = ((dx * dx + dy * dy + dz * dz) << 4) | (15 - slot);
++                    }
++                    int k1 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k1 = Math.min(k1, keys[slot]);
++                    }
++                    keys[15 - (k1 & 15)] = Integer.MAX_VALUE;
++                    int k2 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k2 = Math.min(k2, keys[slot]);
++                    }
++                    keys[15 - (k2 & 15)] = Integer.MAX_VALUE;
++                    int k3 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k3 = Math.min(k3, keys[slot]);
++                    }
++                    keys[15 - (k3 & 15)] = Integer.MAX_VALUE;
++                    int k4 = Integer.MAX_VALUE;
++                    for (int slot = 0; slot < 12; slot++) {
++                        k4 = Math.min(k4, keys[slot]);
++                    }
++                    distanceSqr1 = k1 >> 4;
++                    distanceSqr2 = k2 >> 4;
++                    distanceSqr3 = k3 >> 4;
++                    distanceSqr4 = k4 >> 4;
++                    closestIndex1 = this.fastpaper$anchorIndex[15 - (k1 & 15)];
++                    closestIndex2 = this.fastpaper$anchorIndex[15 - (k2 & 15)];
++                    closestIndex3 = this.fastpaper$anchorIndex[15 - (k3 & 15)];
++                    closestIndex4 = this.fastpaper$anchorIndex[15 - (k4 & 15)];
++                } else
++                // FastPaper end - branch-free nearest four
+                 for (int slot = 0; slot < 12; slot++) {
+                     int index = this.fastpaper$anchorIndex[slot];
+                     int dx = this.fastpaper$anchorLocX[slot] - blockX;
+@@ -541,6 +608,19 @@ public interface Aquifer {
+             return this.shouldScheduleFluidUpdate;
+         }
+ 
++        // FastPaper start - uniform sections (lab/masked-branches): above skipSamplingAboveY an air block is
++        // globalFluid.at(blockY) and the fluid update flag is cleared, nothing else
++        @Override
++        public int fastpaper$airUniformAboveY() {
++            return this.skipSamplingAboveY;
++        }
++
++        @Override
++        public Aquifer.FluidPicker fastpaper$fluidPicker() {
++            return this.globalFluidPicker;
++        }
++        // FastPaper end - uniform sections
++
+         private static double similarity(final int distanceSqr1, final int distanceSqr2) {
+             double threshold = 25.0;
+             return 1.0 - (distanceSqr2 - distanceSqr1) / 25.0;
+diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+index 85ad5c6dbe91cedadc6c0f0965ed80aed8e58f75..fae3002492c16ac1507685d5f2e5a0131ce70654 100644
+--- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
++++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
+@@ -83,7 +83,8 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
+         int seaLevel = settings.seaLevel();
+         Aquifer.FluidStatus seaStatus = new Aquifer.FluidStatus(seaLevel, settings.defaultFluid());
+         Aquifer.FluidStatus emptyStatus = new Aquifer.FluidStatus(DimensionType.MIN_Y * 2, Blocks.AIR.defaultBlockState());
+-        return (x, y, z) -> {
++        // FastPaper - a named y-only picker, so the uniform-section fill can rely on it (lab/masked-branches)
++        return (io.papermc.paper.fastpaper.worldgen.FastPaperFastNoise.YOnlyFluidPicker) (x, y, z) -> {
+             if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION) {
+                 return emptyStatus;
+             } else {

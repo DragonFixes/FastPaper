@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:bench_async_pathfinding",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:arena",
+  "max_ticks": 300,
+  "setup_ticks": 0,
+  "required": false
+}

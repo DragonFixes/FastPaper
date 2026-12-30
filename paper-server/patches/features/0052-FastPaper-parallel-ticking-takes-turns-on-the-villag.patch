@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 18:49:47 +0100
+Subject: [PATCH] FastPaper: parallel ticking takes turns on the village
+ distance tracker
+
+
+diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+index 8cfabc0a965b410ba10955774f775e8853f980d2..b72d412460f3b87d6f49cc9b6b0100faa3ba5608 100644
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -60,11 +60,14 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+     }
+ 
+     private void updateDistanceTracking(long section) {
+-        if (this.isVillageCenter(section)) {
++        final boolean villageCenter = this.isVillageCenter(section); // FastPaper - async entities: read outside the lock
++        final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async entities: the tracker is not thread-safe
++        if (villageCenter) { // FastPaper
+             this.villageDistanceTracker.setSource(section, POI_DATA_SOURCE);
+         } else {
+             this.villageDistanceTracker.removeSource(section);
+         }
++        } finally { io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held); } // FastPaper - async entities
+     }
+ 
+     @Override
+@@ -425,8 +428,16 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+ 
+     public int sectionsToVillage(final SectionPos sectionPos) {
+         // Paper start - rewrite chunk system
++        // FastPaper start - async entities: a query first works through pending updates (writing the tracker's
++        // queues), so parallel queries must take turns; the answer does not depend on who propagates
++        final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock();
++        try {
+         this.villageDistanceTracker.propagateUpdates();
+         return convertBetweenLevels(this.villageDistanceTracker.getLevel(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
++        } finally {
++            io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held);
++        }
++        // FastPaper end
+         // Paper end - rewrite chunk system
+     }
+ 

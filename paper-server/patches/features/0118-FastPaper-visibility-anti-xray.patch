@@ -87,19 +87,19 @@ index 18d8d65e8a1d128ce8e737650cb9452c4379773b..b8ed849af5b97adc7b445dcd5dad4e55
          final Map<Heightmap.Types, long[]> heightmaps, final byte[] buffer, final List<ClientboundLevelChunkPacketData.BlockEntityInfo> blockEntitiesData
      ) {
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 5c9b10d84f3b2dd2fcb0fcf90dc4079d5a25a113..0bb43fd48370da1b1d1a9832c71affcd640f304c 100644
+index 67525ab6dbd7dbadf4c558109bed155c99f52fe7..23ce998a0e5e29fd4d7d25698d7a03375f1f9212 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -2027,6 +2027,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
          newLevels.remove(level.dimension());
          this.levels = Collections.unmodifiableMap(newLevels);
-         this.levelArray = this.levels.values().toArray(new ServerLevel[0]); // Swift - level array iteration
+         this.levelArray = this.levels.values().toArray(new ServerLevel[0]); // FastPaper - level array iteration
 +        io.papermc.paper.fastpaper.visibility.VisibilityHooks.levelClosed(level); // FastPaper - visibility anti-xray
      }
      // CraftBukkit end
  
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index 12a7adab0e27a492bb3be3bf078579431658bae5..8a4bd5b96a04afa006c7506372b9234b1b7fd306 100644
+index d8193cda4da1357be0871c5f89b0cc9add16c63f..b2403066939f90e0214693fa4e3b8eebeed05a2d 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
 @@ -1488,6 +1488,11 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
@@ -113,9 +113,9 @@ index 12a7adab0e27a492bb3be3bf078579431658bae5..8a4bd5b96a04afa006c7506372b9234b
 +                // FastPaper end - visibility anti-xray
                  if (visibleToPlayer) {
                      if (this.seenBy.add(player.connection)) {
-                         final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async tracker: serialise pairing changes
+                         final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async tracker: serialise pairing changes
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index 4640f19ca3978b57f2ad5f90a107f72403fdce20..fbf25d4c283c6669b37cee79258b99140069be65 100644
+index 91e68f9e37e6f1e1894918b7acba7fdb07b371a7..5d3d1927b9b06b6348cf75929d289300f04d1338 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
 @@ -553,6 +553,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
@@ -127,7 +127,7 @@ index 4640f19ca3978b57f2ad5f90a107f72403fdce20..fbf25d4c283c6669b37cee79258b9914
              profiler.pop();
          }
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index db1d38afd8ad48a5b3b7d1ebffc2ff31de282a06..b40b8efc93e556d898a9c42fae600859ae4de304 100644
+index c76a0955e534954267ad4abf096ef0c396b6987e..04c4513edc6feece513029207d53def843af5384 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -813,8 +813,11 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet

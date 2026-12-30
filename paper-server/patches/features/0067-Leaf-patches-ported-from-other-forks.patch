@@ -105,7 +105,7 @@ Squashed from Leaf ver/26.3 (Winds-Studio/Leaf@60c5729), minecraft patches:
 - Rewrite ClientboundLightUpdatePacketData (Taiyou06)
 - Spawner Configurations (Taiyou06)
 
-Dropped in favour of Swift: Petal: Async Pathfinding (Swift async pathfinding).
+Dropped in favour of FastPaper: Petal: Async Pathfinding (FastPaper async pathfinding).
 
 diff --git a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
 index fff7a796a61542213bdaa417d44e25cd05f7e774..e227d101dec76100be6c24db9d4a8c5cb7028128 100644
@@ -146,7 +146,7 @@ index a814512fcfb85312474ae2c2c21443843bf57831..26ce425c444b19ed6f4be117c57f8fe2
      public MoonriseRegionFileIO.RegionDataController.WriteData moonrise$startWrite(
              final int chunkX, final int chunkZ, final CompoundTag compound
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
-index 44c1780c3e10802806760482263fa3d1b22ef8e8..079aee0f661c6e6689ad4b88e9b5641ddceae971 100644
+index c7bcdb00d15aa04cd5eed73bb1fc177380535d4e..3053818175e5a0269510ef98f01585bb48251c58 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/io/MoonriseRegionFileIO.java
 @@ -1326,7 +1326,7 @@ public final class MoonriseRegionFileIO {
@@ -190,7 +190,7 @@ index 706f529a7d1064aad128b1ee8c82f6319daa8d01..512d39bf1e9d47788224e2ce1f1ae43c
      }
  
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index 9e1efa1d1ffa810cd0e772a902434f29cd501221..1ef838feef148e0f965754acca614abbc6e8031f 100644
+index 66cb4389cabb1a992c67b1bc34893ce7d081d36d..363f5a69dcf49e10b5280de5c9172a615cf55f5e 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 @@ -552,7 +552,7 @@ public final class ChunkHolderManager {
@@ -970,7 +970,7 @@ index 960454a167ef52eb867da40af1fc5b3de4ea307c..db4d0cc0149b54e5b8a9b3e646d690e6
                      gui.runFinalizers();
                  }
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index 02e82078fa9aaa1cc2ec7e5aef57f868d578e74c..e7b54692ed534c4980cf002db59c6b7f40543d9b 100644
+index e0f98ccfd947b697078bec0005dd7711d0bec778..3e82170ef85c1ac42a12fbdfe960dd78cb9a38c1 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
 @@ -799,7 +799,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
@@ -1049,7 +1049,7 @@ index 63cc7970b9df5e84743084ca99650bc3d13b970e..022dd571623224fd87c4aa4a50ebdba4
          // Paper end - rewrite chunk system
      }
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index f5cc29830a26b303185164d3fadfbac2de2dc0aa..06f0d23c6d49f7e34d2c882176148652350fe504 100644
+index aebf585aab5e3cba4e53582b6a37484744112b2c..97f778169ca6c5691ce19fbda73b275094146d30 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
 @@ -74,6 +74,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
@@ -1283,7 +1283,7 @@ index 2fd7ce2685a23e4e5e16246a88053070aafec2bc..90d44e31c0946bb01af8c47d2b141052
      }
  
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 6abeffed9de4f8a913f69f91e4eadbd054b57529..87f17aeb6f20688ddeb272f0845d7d8acd9299e5 100644
+index dd6bbb843b246f807d540641b10d3141a34e5944..ef8022176fc378a043e8586d7dc9781677633d13 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -550,7 +550,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -1308,8 +1308,8 @@ index 6abeffed9de4f8a913f69f91e4eadbd054b57529..87f17aeb6f20688ddeb272f0845d7d8a
  
              io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
 +            final boolean didDespawn = tickRateManager.runsNormally() && despawnMap.tick(this, this.entityTickList); // Leaf - optimize despawn
-             // Swift start - async entities: parallel entity ticking (off unless -Dswift.asyncEntities=true)
-             final java.util.function.Consumer<Entity> swift$tickOne =
+             // FastPaper start - async entities: parallel entity ticking (off unless -Dfastpaper.asyncEntities=true)
+             final java.util.function.Consumer<Entity> fastpaper$tickOne =
                      entity -> {
 +                        entity.activatedPriorityReset = false; // Pufferfish - DAB
                          if (!entity.isRemoved()) {
@@ -2480,7 +2480,7 @@ index 27bb2fcec956ae57596fe1091c395a663eefd801..86314884bfd3a1637888c2440efd5cb4
              // Purpur end - Configurable daylight cycle
              this.setDirty();
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 3150fbfc95497ac7573d4df80859499e94955258..3a827f606e1ec5e86328ca5bd021ed935504f553 100644
+index fcbe547e4f91a0ca96a3123148db05691288381d..65acc67a486499c7da49cbf8579d8400a2b041fe 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -175,7 +175,7 @@ public abstract class Entity
@@ -2664,7 +2664,7 @@ index 16f93e7a1a89a1581dbbe1235ced1863126dc007..e7d4037e81e0e813aa1db8538d808533
      private int repairPlayerItems(final ServerPlayer player, final int amount) {
          Optional<EnchantedItemInUse> selected = level().purpurConfig.useBetterMending ? EnchantmentHelper.getMostDamagedItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player) :EnchantmentHelper.getRandomItemWith(// Purpur - Add option to mend the most damaged equipment first
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index e24ff2db7f402620f75219eb3584e420ef4d6e8b..370f8171e4d55be3ea22153d82009b726f4f8912 100644
+index e68c8c6eb0e447900956fbc5c25e54f22d7bc04c..7b51f79bbd53cbd0d8362fa2ab0f00f2386811a9 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -235,6 +235,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -2859,7 +2859,7 @@ index c8185e32f7e4b2b4df959a571a7c4c80f5983986..cbb54e19819b04b6ee250b386d93876f
  
      public static <E extends LivingEntity> ActivityData<E> create(
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index eb3710fc2c67bdec513c5a8f068fc6eb1e66d111..d7668761d12e850559a371ee57c899a90137e3e5 100644
+index 723c56016971eedd2f8eee745c11311ba816d587..697896b39e58a94a60cb51350d1aeef0a2c9db99 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
 @@ -37,14 +37,21 @@ import org.jspecify.annotations.Nullable;
@@ -2909,7 +2909,7 @@ index eb3710fc2c67bdec513c5a8f068fc6eb1e66d111..d7668761d12e850559a371ee57c899a9
 +                .computeIfAbsent(pair.getFirst(), key -> new org.dreeam.leaf.util.map.ActivityArrayMap<>((Set<BehaviorControl<? super E>>[]) EMPTY_SET_ARRAY)) // Leaf - Replace brain maps with optimized collection
 +                .computeIfAbsent(activity, key -> new org.dreeam.leaf.util.map.BehaviorControlArraySet<>()) // Leaf - Replace brain maps with optimized collection
                  .add(behavior);
-             this.swift$behaviorsVersion++; // Swift - flat behaviour loop
+             this.fastpaper$behaviorsVersion++; // FastPaper - flat behaviour loop
          }
 +        if (this.activeBehaviors != EMPTY_BEHAVIOR_ARRAY) this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
      }
@@ -2917,7 +2917,7 @@ index eb3710fc2c67bdec513c5a8f068fc6eb1e66d111..d7668761d12e850559a371ee57c899a9
      @VisibleForTesting
      public void removeAllBehaviors() {
          this.availableBehaviorsByPriority.clear();
-         this.swift$behaviorsVersion++; // Swift - flat behaviour loop
+         this.fastpaper$behaviorsVersion++; // FastPaper - flat behaviour loop
 +        this.availableBehaviorsByPriorityArray = EMPTY_MAP_ARRAY; // Leaf - Replace brain maps with optimized collection
 +        this.activeBehaviors = EMPTY_BEHAVIOR_ARRAY; // Leaf - Replace brain maps with optimized collection
      }
@@ -2953,18 +2953,18 @@ index eb3710fc2c67bdec513c5a8f068fc6eb1e66d111..d7668761d12e850559a371ee57c899a9
 +        // Leaf end - Replace brain maps with optimized collection
      }
  
-     // Swift start - flat behaviour loop
+     // FastPaper start - flat behaviour loop
 @@ -474,6 +505,7 @@ public class Brain<E extends LivingEntity> {
          return flat;
      }
  
 +
      /** The fast loop's activity gate (one place, so shadow verification checks the real thing). */
-     private boolean swift$groupActive(final Activity activity) {
+     private boolean fastpaper$groupActive(final Activity activity) {
          return this.activeActivities.contains(activity);
 @@ -554,18 +586,47 @@ public class Brain<E extends LivingEntity> {
          }
-         // Swift end - flat behaviour loop
+         // FastPaper end - flat behaviour loop
  
 -        for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
 -            for (Entry<Activity, Set<BehaviorControl<? super E>>> behavioursForActivity : behavioursByActivities.entrySet()) {
@@ -3279,7 +3279,7 @@ index c50d6ac77cae556aaa7ce8f3f1dc3a706ccd9d31..42c4ec0446ef5f78fba953fcaebae911
  
      public static boolean isWithinAttackRange(final Mob body, final LivingEntity target, final int projectileAttackRangeMargin) {
 diff --git a/net/minecraft/world/entity/ai/behavior/GateBehavior.java b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
-index b706b91b7b6a27a8c09feea0993b474d051d876c..f49f969072ae9a4dd0e5e8c3ae3c4b9485962049 100644
+index a8044c36838cfad04ec116afbdbecf4f5892aa1b..04b2fc3082ec2b4252e75e9e2f84dc0497e868e4 100644
 --- a/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 +++ b/net/minecraft/world/entity/ai/behavior/GateBehavior.java
 @@ -101,7 +101,16 @@ public class GateBehavior<E extends LivingEntity> implements BehaviorControl<E>
@@ -4300,7 +4300,7 @@ index 8245dcf59c17d98a01ee509350bd79efca2b1bb3..842351864df5d0dab692edb166ec1662
      }
  
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 7e930cfcdd64cd081ee6fb83edeee0f01416f42f..12ac6028c09e83a254e45e20c74de13958e7be83 100644
+index e71fe8dea60448e486952f687564e6faaa4ba602..e1216d412c6e67c4376f2cc7ccd7f16f58afd2de 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
 @@ -180,6 +180,7 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
@@ -5299,7 +5299,7 @@ index 2841ac4ad1029e1d3a88e3710a532d803343bbe6..d5e912020b5c409c9ed59a6737c54403
      // Paper start
      default List<org.bukkit.entity.HumanEntity> findNearbyBukkitPlayers(double x, double y, double z, double range, @Nullable Predicate<Entity> predicate) {
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index fb7dc66efd2e91ab27b29ee8f2ccd5a0eb7853bb..8f5624857c183b6d95dbca3cff741535680524cc 100644
+index bba14a41760ed157ec73d0548ffd1991a1404e27..15b58d6906bb549ff8e992477c258fd784a21408 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -117,7 +117,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -5379,7 +5379,7 @@ index fb7dc66efd2e91ab27b29ee8f2ccd5a0eb7853bb..8f5624857c183b6d95dbca3cff741535
      }
  
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 0efe2b94780c71c66aa5cdb8a617ce0fa089ff01..6133b3451f882afdd670b14c2f112483763f0260 100644
+index 28a820868bd3ff1fefd97c4b0619d1770d4ebffe..ce46829b511db6eed5fb565b89b6c034cdc612b0 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -120,6 +120,61 @@ public final class NaturalSpawner {

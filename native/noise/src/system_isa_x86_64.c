@@ -1,12 +1,12 @@
 /*
- * Swift Paper - native noise maths (DivineMC dv0063, C2ME c2me-opts-natives-math)
+ * FastPaper - native noise maths (DivineMC dv0063, C2ME c2me-opts-natives-math)
  *
  * This file is based on c2me-opts-natives-math
  * By: ishland <ishlandmc@yeah.net>
  * As part of: C2ME (https://github.com/RelativityMC/C2ME-fabric)
  * Licensed under: MIT (https://opensource.org/licenses/MIT)
  *
- * Swift changes: the entry point is named swift_noise_get_system_isa, it takes the allowAVX512 flag as a
+ * FastPaper changes: the entry point is named fastpaper_noise_get_system_isa, it takes the allowAVX512 flag as a
  * real argument (the C2ME original took none and the Java call site passed the flag into a function that
  * ignored it), and the AVX-512 branch is gated on it.
  */
@@ -108,7 +108,7 @@ static int __os_has_avx512_support() {
 // __get_system_isa should return a value corresponding to one of the
 // Target::ISA enumerant values that gives the most capable ISA that the
 // current system can run.
-int32_t swift_noise_get_system_isa(int32_t allowAVX512) {
+int32_t fastpaper_noise_get_system_isa(int32_t allowAVX512) {
     int info[4];
     __cpuid(info, 1);
     UNUSED_ATTR int max_level = info[0];

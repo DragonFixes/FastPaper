@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:18 +0100
+Subject: [PATCH] FastPaper: native noise biome corner choice (DivineMC dv0063,
+ C2ME)
+
+
+diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
+index 7c0425c167add53d053a8f7449fdac31b0d76b5e..d459ca001a4de95be0928c5e58f90dd7ca875881 100644
+--- a/net/minecraft/world/level/biome/BiomeManager.java
++++ b/net/minecraft/world/level/biome/BiomeManager.java
+@@ -86,6 +86,18 @@ public class BiomeManager {
+         return biome;
+     }
+     private Holder<Biome> getBiome(final net.minecraft.world.level.chunk.@org.jspecify.annotations.Nullable LevelChunk chunk, final int xMinus2, final int yMinus2, final int zMinus2) {
++        // FastPaper start - native noise maths (DivineMC dv0063, C2ME) - the same eight-corner choice in C
++        if (io.papermc.paper.fastpaper.worldgen.FastPaperNativeNoise.enabled()) {
++            final int fastpaper$mask = io.papermc.paper.fastpaper.worldgen.FastPaperNativeNoise.biomeAccessSample(this.biomeZoomSeed, xMinus2 + 2, yMinus2 + 2, zMinus2 + 2);
++            final int fastpaper$x = (xMinus2 >> 2) + ((fastpaper$mask & 4) != 0 ? 1 : 0);
++            final int fastpaper$y = (yMinus2 >> 2) + ((fastpaper$mask & 2) != 0 ? 1 : 0);
++            final int fastpaper$z = (zMinus2 >> 2) + ((fastpaper$mask & 1) != 0 ? 1 : 0);
++            if (chunk != null && chunk.locX == fastpaper$x >> 2 && chunk.locZ == fastpaper$z >> 2) {
++                return chunk.getNoiseBiome(fastpaper$x, fastpaper$y, fastpaper$z);
++            }
++            return this.noiseBiomeSource.getNoiseBiome(fastpaper$x, fastpaper$y, fastpaper$z);
++        }
++        // FastPaper end - native noise maths
+         // Leaf start - Carpet-Fixes - Optimized getBiome method
+         int x = xMinus2 >> 2; // BlockPos to BiomePos
+         int y = yMinus2 >> 2;

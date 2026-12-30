@@ -1,0 +1,98 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 10:32:28 +0100
+Subject: [PATCH] FastPaper: LinearPalette#idFor answers the last returned
+ index first (fastpaper.paletteLastHit)
+
+
+diff --git a/net/minecraft/world/level/chunk/LinearPalette.java b/net/minecraft/world/level/chunk/LinearPalette.java
+index 51761bba718b5bc58524454137d7e526c74ce5d3..0ebee09ac070c5dabca49b86e4becd613c60eec3 100644
+--- a/net/minecraft/world/level/chunk/LinearPalette.java
++++ b/net/minecraft/world/level/chunk/LinearPalette.java
+@@ -1,5 +1,6 @@
+ package net.minecraft.world.level.chunk;
+ 
++import io.papermc.paper.fastpaper.FastPaperVerify; // FastPaper - shadow verification
+ import java.util.List;
+ import java.util.function.Predicate;
+ import net.minecraft.core.IdMap;
+@@ -11,6 +12,12 @@ public class LinearPalette<T> implements Palette<T> {
+     private final T[] values;
+     private final int bits;
+     private int size;
++    // FastPaper start - last-hit hint for idFor (patch 0255)
++    /** {@code fastpaper.paletteLastHit} - test the last returned index before scanning the palette again. Default on: the hint
++     * always holds the first index of its value, so it can only answer what the scan would have answered. */
++    public static volatile boolean FASTPAPER_PALETTE_LAST_HIT = Boolean.parseBoolean(System.getProperty("fastpaper.paletteLastHit", "true")); // not final: tests compare both paths
++    private int fastpaper$lastHit;
++    // FastPaper end - last-hit hint for idFor
+ 
+     private LinearPalette(final int bits, final List<T> paletteEntries) {
+         this.values = (T[])(new Object[1 << bits]);
+@@ -38,8 +45,31 @@ public class LinearPalette<T> implements Palette<T> {
+ 
+     @Override
+     public int idFor(final T value, final PaletteResize<T> resizeHandler) {
++        // FastPaper start - last-hit hint for idFor (patch 0255)
++        if (FASTPAPER_PALETTE_LAST_HIT) {
++            final int hint = this.fastpaper$lastHit;
++            if (hint < this.size && this.values[hint] == value) {
++                if (FastPaperVerify.ENABLED) {
++                    // verify: the original scan decides; the hint may only ever answer the index it finds
++                    final int scan = this.fastpaper$firstMatch(value);
++                    FastPaperVerify.checked();
++                    if (scan >= 0) {
++                        if (scan != hint) {
++                            FastPaperVerify.mismatch("paletteLastHit", "hint=" + hint + " scan=" + scan + " size=" + this.size);
++                            this.fastpaper$lastHit = scan;
++                        }
++                        return scan;
++                    }
++                } else {
++                    return hint;
++                }
++            }
++        }
++        // FastPaper end - last-hit hint for idFor
++
+         for (int i = 0; i < this.size; i++) {
+             if (this.values[i] == value) {
++                this.fastpaper$lastHit = i; // FastPaper - last-hit hint for idFor (patch 0255)
+                 return i;
+             }
+         }
+@@ -48,12 +78,26 @@ public class LinearPalette<T> implements Palette<T> {
+         if (index < this.values.length) {
+             this.values[index] = value;
+             this.size++;
++            this.fastpaper$lastHit = index; // FastPaper - last-hit hint for idFor (patch 0255)
+             return index;
+         } else {
++            // FastPaper - the hint is left as it is here: the palette did not take the value
+             return resizeHandler.onResize(this.bits + 1, value);
+         }
+     }
+ 
++    // FastPaper start - last-hit hint for idFor (patch 0255)
++    /** The original first-match scan, only run under {@code fastpaper.verify}. */
++    private int fastpaper$firstMatch(final T value) {
++        for (int i = 0; i < this.size; i++) {
++            if (this.values[i] == value) {
++                return i;
++            }
++        }
++        return -1;
++    }
++    // FastPaper end - last-hit hint for idFor
++
+     @Override
+     public boolean maybeHas(final Predicate<T> predicate) {
+         for (int i = 0; i < this.size; i++) {
+@@ -77,6 +121,7 @@ public class LinearPalette<T> implements Palette<T> {
+     @Override
+     public void read(final FriendlyByteBuf buffer, final IdMap<T> globalMap) {
+         this.size = buffer.readVarInt();
++        this.fastpaper$lastHit = 0; // FastPaper - last-hit hint for idFor (patch 0255): the entries were replaced
+ 
+         for (int i = 0; i < this.size; i++) {
+             this.values[i] = globalMap.byIdOrThrow(buffer.readVarInt());

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Swift Paper - rebuild the native noise kernels for chunk generation (DivineMC dv0063, C2ME).
+# FastPaper - rebuild the native noise kernels for chunk generation (DivineMC dv0063, C2ME).
 #
 # Builds one shared library per target OS, each holding all ten x86_64 ISA variants, and copies it
 # into paper-server/src/main/resources so it is packaged like the bundled libdeflate.
@@ -18,8 +18,8 @@ npath() { ( cd "$1" && { pwd -W 2>/dev/null || pwd; } ); }
 here="$(npath "$(dirname "${BASH_SOURCE[0]}")")"
 repo="$(npath "$here/../..")"
 src="$here/src"
-out="${1:-$repo/paper-server/src/main/resources/io/papermc/paper/swift/natives}"
-work="${TMPDIR:-/tmp}/swift-noise-build"
+out="${1:-$repo/paper-server/src/main/resources/io/papermc/paper/fastpaper/natives}"
+work="${TMPDIR:-/tmp}/fastpaper-noise-build"
 work="$(npath "$work" 2>/dev/null || echo "$work")"
 mkdir -p "$work"
 mkdir -p "$work"
@@ -34,7 +34,7 @@ fi
 echo "clang: $CLANG"
 "$CLANG" --version | head -1
 
-# suffix:march:extra-flags - the ISA order must match swift_noise_get_system_isa in system_isa_x86_64.c
+# suffix:march:extra-flags - the ISA order must match fastpaper_noise_get_system_isa in system_isa_x86_64.c
 variants=(
     "sse2:x86-64:"
     "sse4_2:x86-64-v2:"
@@ -91,9 +91,9 @@ build_target() {
 }
 
 mkdir -p "$out/windows_x86_64" "$out/linux_x86_64"
-build_target x86_64-pc-windows-gnu    windows-x86_64 dll "$out/windows_x86_64/swift-noise.dll"
-build_target x86_64-unknown-linux-gnu linux-x86_64   so  "$out/linux_x86_64/swift-noise.so"
+build_target x86_64-pc-windows-gnu    windows-x86_64 dll "$out/windows_x86_64/fastpaper-noise.dll"
+build_target x86_64-unknown-linux-gnu linux-x86_64   so  "$out/linux_x86_64/fastpaper-noise.so"
 
 echo
 echo "built:"
-du -h "$out/windows_x86_64/swift-noise.dll" "$out/linux_x86_64/swift-noise.so"
+du -h "$out/windows_x86_64/fastpaper-noise.dll" "$out/linux_x86_64/fastpaper-noise.so"

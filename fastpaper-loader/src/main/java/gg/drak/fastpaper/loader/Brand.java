@@ -41,7 +41,7 @@ final class Brand {
     /** Default of the {@code simd} setting: the server uses the Vector API. */
     static final String SIMD_DEFAULT = "true";
     /** Example given in the comment of the {@code jvm-args} setting. */
-    static final String JVM_ARGS_EXAMPLE = "-Dswift.asyncEntities=false";
+    static final String JVM_ARGS_EXAMPLE = "-Dfastpaper.asyncEntities=false";
 
     static final String[] LOGO = {
         " _____         _   ____                       ",
@@ -53,7 +53,7 @@ final class Brand {
     };
 
     static final String[] TIPS = {
-        "Every FastPaper speed-up has a -Dswift.* switch to turn it off. See " + CHANGES,
+        "Every FastPaper speed-up has a -Dfastpaper.* switch to turn it off. See " + CHANGES,
         "FastPaper settings live in config/fastpaper-global.yml.",
         "Lagging? Run /spark profiler. The spark profiler ships inside FastPaper.",
         "Stay on one build: set build=<number> in " + CONFIG_FILE + ".",

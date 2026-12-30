@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:path_villager_walks_to_target",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:arena",
+  "max_ticks": 800,
+  "setup_ticks": 0,
+  "required": true
+}

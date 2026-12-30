@@ -19,7 +19,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.junit.jupiter.api.Test;
 
 /**
- * Swift - async scheduler heartbeat skip ({@code swift.asyncHeartbeatSkip}, patch ps01).
+ * FastPaper - async scheduler heartbeat skip ({@code fastpaper.asyncHeartbeatSkip}, patch ps01).
  * <p>
  * Every scenario is driven twice: once with the switch off (which is the upstream code path) and once with it on.
  * The tick each task ran on is recorded by the task itself from {@code currentTick}, so "ran on the same tick" is a
@@ -84,10 +84,10 @@ class CraftAsyncSchedulerBeatTest {
     private static Plugin plugin() {
         final Plugin plugin = mock(Plugin.class);
         when(plugin.isEnabled()).thenReturn(true);
-        when(plugin.getName()).thenReturn("SwiftBeatTest");
-        when(plugin.getLogger()).thenReturn(Logger.getLogger("SwiftBeatTest"));
+        when(plugin.getName()).thenReturn("FastPaperBeatTest");
+        when(plugin.getLogger()).thenReturn(Logger.getLogger("FastPaperBeatTest"));
         final PluginDescriptionFile description = mock(PluginDescriptionFile.class);
-        when(description.getFullName()).thenReturn("SwiftBeatTest v1.0");
+        when(description.getFullName()).thenReturn("FastPaperBeatTest v1.0");
         when(plugin.getDescription()).thenReturn(description);
         return plugin;
     }
@@ -248,13 +248,13 @@ class CraftAsyncSchedulerBeatTest {
                     scheduler.mainThreadHeartbeat();
                 }
                 assertEquals(4L, scheduler.skippedWakes.sum(), "the later heartbeats were not dropped");
-                assertTrue(!scheduler.swift$checksSkip(1L), "run #1 was submitted before the drops and must not check them");
-                assertTrue(scheduler.swift$checksSkip(2L), "the next run submitted after the drops must check them");
+                assertTrue(!scheduler.fastpaper$checksSkip(1L), "run #1 was submitted before the drops and must not check them");
+                assertTrue(scheduler.fastpaper$checksSkip(2L), "the next run submitted after the drops must check them");
             }
             management.submit(() -> {
             }).get(30, TimeUnit.SECONDS);
-            assertTrue(CraftAsyncScheduler.swift$lateAfterSkip(1786L, 1782L), "a task due before the dropped tick is late");
-            assertTrue(!CraftAsyncScheduler.swift$lateAfterSkip(1786L, 1787L), "a task due after the dropped tick is not late");
+            assertTrue(CraftAsyncScheduler.fastpaper$lateAfterSkip(1786L, 1782L), "a task due before the dropped tick is late");
+            assertTrue(!CraftAsyncScheduler.fastpaper$lateAfterSkip(1786L, 1787L), "a task due after the dropped tick is not late");
         } finally {
             management.shutdownNow();
             final ExecutorService workers = readField(scheduler, "executor");

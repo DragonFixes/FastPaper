@@ -53,7 +53,7 @@
 
 .PARAMETER JvmArgs
     More JVM arguments, separated by spaces, for example
-    "-Dswift.directSectionNbt=false -XX:+UseZGC".
+    "-Dfastpaper.directSectionNbt=false -XX:+UseZGC".
 
 .PARAMETER Port
     Server port. Default 25625. Runs with different ports can go side by side.
@@ -82,7 +82,7 @@
     Imitates a host with 2 CPUs.
 
 .EXAMPLE
-    PS> .\gametests\tools\pregen-bench.ps1 -JvmArgs "-Dswift.directSectionNbt=false"
+    PS> .\gametests\tools\pregen-bench.ps1 -JvmArgs "-Dfastpaper.directSectionNbt=false"
     Measures with one optimization turned off.
 #>
 [CmdletBinding()]

@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:42:22 +0100
+Subject: [PATCH] FastPaper lab: ore vein positive-density column ranges
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index f24e8899f6186dd194b5f785f6c4282a3d0d67da..f7df4055af178f3230854f62ed56135a9527912c 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -293,12 +293,98 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+             }
+             s = end;
+         }
+-        return () -> {
++        return new FastPaperSectionDensity(sampler, buffer, volume, skip);
++    }
++
++    /** {@code fastpaper.oreVeinColumns} - ore veins skip blocks outside the column's positive-density y range. Same blocks. */
++    public static volatile boolean FASTPAPER_ORE_VEIN_COLUMNS = Boolean.parseBoolean(System.getProperty("fastpaper.oreVeinColumns", "true"));
++
++    /**
++     * The section-prefilled density getter. Besides {@link #get()} (unchanged), it answers {@link #fastpaper$nonPositive()}:
++     * whether the value {@code get()} would return for the current block is provably {@code <= 0} (so the ore vein rule
++     * returns its default without reading it or drawing randoms). Per column it keeps the lowest and highest y index of the
++     * sampled sections whose value is not {@code <= 0} (NaN counts as "not <= 0", as in the rule), computed on first use
++     * from the same buffer {@code get()} reads; a block outside that range is non-positive. Blocks outside the volume
++     * or in a skipped section answer "unknown" (false).
++     */
++    public final class FastPaperSectionDensity implements MaterialRules.DensityGetter {
++        private final DensitySampler.Bound sampler;
++        private final DensityBuffer buffer;
++        private final DensityVolume volume;
++        private final boolean[] skip;
++        private final int[] lo; // per column; Integer.MIN_VALUE = not computed yet
++        private final int[] hi;
++        private int lastColumn = -1;
++        private int lastLo;
++        private int lastHi;
++
++        private FastPaperSectionDensity(final DensitySampler.Bound sampler, final DensityBuffer buffer, final DensityVolume volume, final boolean[] skip) {
++            this.sampler = sampler;
++            this.buffer = buffer;
++            this.volume = volume;
++            this.skip = skip;
++            this.lo = new int[volume.sizeX() * volume.sizeZ()];
++            this.hi = new int[this.lo.length];
++            java.util.Arrays.fill(this.lo, Integer.MIN_VALUE);
++        }
++
++        @Override
++        public float get() {
++            final MaterialRuleContext context = MaterialRuleContext.this;
+             int index = FASTPAPER_SHARED_DENSITY_INDEX
+-                ? this.fastpaper$indexOfCurrentBlock()
+-                : this.expectedVolume.indexOfBlock(this.blockX, this.blockY, this.blockZ);
+-            return index == -1 ? sampler.sampleValue(this.blockX, this.blockY, this.blockZ) : buffer.get(index);
+-        };
++                ? context.fastpaper$indexOfCurrentBlock()
++                : context.expectedVolume.indexOfBlock(context.blockX, context.blockY, context.blockZ);
++            return index == -1 ? this.sampler.sampleValue(context.blockX, context.blockY, context.blockZ) : this.buffer.get(index);
++        }
++
++        public boolean fastpaper$nonPositive() {
++            final MaterialRuleContext context = MaterialRuleContext.this;
++            final DensityVolume volume = this.volume;
++            final int x = context.blockX - volume.minBlockX();
++            final int y = context.blockY - volume.minBlockY();
++            final int z = context.blockZ - volume.minBlockZ();
++            if (x < 0 || y < 0 || z < 0 || x >= volume.sizeX() || y >= volume.sizeY() || z >= volume.sizeZ()) {
++                return false;
++            }
++            final int section = y >> 4;
++            if (section >= this.skip.length || this.skip[section]) {
++                return false;
++            }
++            final int column = x + z * volume.sizeX();
++            if (column != this.lastColumn) {
++                if (this.lo[column] == Integer.MIN_VALUE) {
++                    this.scan(column);
++                }
++                this.lastColumn = column;
++                this.lastLo = this.lo[column];
++                this.lastHi = this.hi[column];
++            }
++            return y < this.lastLo || y > this.lastHi;
++        }
++
++        private void scan(final int column) {
++            final float[] values = this.buffer.values;
++            final int sizeY = this.volume.sizeY();
++            final int base = column * sizeY;
++            int first = Integer.MAX_VALUE;
++            int last = -1;
++            for (int s = 0; s < this.skip.length; s++) {
++                if (this.skip[s]) {
++                    continue;
++                }
++                final int end = Math.min((s + 1) << 4, sizeY);
++                for (int y = s << 4; y < end; y++) {
++                    if (!(values[base + y] <= 0.0F)) {
++                        if (y < first) {
++                            first = y;
++                        }
++                        last = y;
++                    }
++                }
++            }
++            this.lo[column] = first; // MAX_VALUE with last -1: every live block of the column is non-positive
++            this.hi[column] = last;
++        }
+     }
+     // FastPaper end - ore vein sections
+ 
+diff --git a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+index 004a22605774bdbc34204931cffeee60def14466..1676ba188b9fae43df241f13bfb584440c78bb7b 100644
+--- a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
++++ b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
+@@ -58,6 +58,8 @@ public record OreVeinRule(
+         MaterialRules.DensityGetter densitySampler = fastpaper$dead != null ? context.fastpaper$getDensitiesInSections(this.density, fastpaper$dead) : context.getDensitiesInChunk(this.density, true);
+         MaterialRules.DensityGetter richnessSampler = fastpaper$dead != null ? context.fastpaper$getDensitiesInSections(this.richness, fastpaper$dead) : context.getDensitiesInChunk(this.richness, true);
+         // FastPaper end - ore vein sections
++        final MaterialRuleContext.FastPaperSectionDensity fastpaper$columns = MaterialRuleContext.FASTPAPER_ORE_VEIN_COLUMNS
++            && densitySampler instanceof MaterialRuleContext.FastPaperSectionDensity sectionDensity ? sectionDensity : null; // FastPaper - ore vein columns
+         MaterialRules.DensityGetter fillerGapSampler = context.getDensitiesInChunk(this.fillerGap, false);
+         PositionalRandomFactory randomFactory = context.getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore"));
+         BlockState fillerBlock = SharedConstants.DEBUG_ORE_VEINS ? Blocks.OAK_BUTTON.defaultBlockState() : this.fillerBlock;
+@@ -67,6 +69,10 @@ public record OreVeinRule(
+                 if (section >= 0 && section < fastpaper$dead.length && fastpaper$dead[section]) {
+                     return defaultState;
+                 }
++                // FastPaper - ore vein columns: the density this block would read is provably <= 0
++                if (fastpaper$columns != null && fastpaper$columns.fastpaper$nonPositive()) {
++                    return defaultState;
++                }
+             }
+             float density = densitySampler.get();
+             if (density <= 0.0F) {

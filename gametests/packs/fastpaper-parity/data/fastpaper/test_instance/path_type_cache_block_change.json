@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:path_type_cache_block_change",
+  "environment": "fastpaper:default",
+  "structure": "fastpaper:platform",
+  "max_ticks": 40,
+  "setup_ticks": 0,
+  "required": true
+}

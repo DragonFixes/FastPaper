@@ -6,7 +6,7 @@
     <!--
         Paper's style rules cover Paper-origin code only. Code carried over from other
         projects (Pufferfish, Purpur, Leaf, Leaves, Gale, Luminol, Lithium, Matter, the Imanity
-        anti-xray SDK) and the Swift/FastPaper packages keep their own style, which keeps
+        anti-xray SDK) and the FastPaper packages keep their own style, which keeps
         merges from those upstreams clean.
     -->
     <suppress checks=".*" files="[\/]gg[\/]pufferfish[\/]"/>
@@ -20,7 +20,6 @@
     <suppress checks=".*" files="[\/]su[\/]plo[\/]"/>
     <suppress checks=".*" files="[\/]dev[\/]imanity[\/]"/>
     <suppress checks=".*" files="[\/]org[\/]yaml[\/]snakeyaml[\/]"/>
-    <suppress checks=".*" files="[\/]io[\/]papermc[\/]paper[\/]swift[\/]"/>
     <suppress checks=".*" files="[\/]io[\/]papermc[\/]paper[\/]fastpaper[\/]"/>
     <!-- tests that came with the Leaf patches -->
     <suppress checks=".*" files="[\\/]BlockEntityTickersListTest\.java$"/>

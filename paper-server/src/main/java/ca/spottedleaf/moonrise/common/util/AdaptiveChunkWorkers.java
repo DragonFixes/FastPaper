@@ -6,7 +6,7 @@ import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 
 /**
- * Swift - adaptive chunk workers ({@code swift.adaptiveChunkWorkers}, on by default).
+ * FastPaper - adaptive chunk workers ({@code fastpaper.adaptiveChunkWorkers}, on by default).
  * <p>
  * The configured default worker count is a floor that is safe while the server is busy. This class adds workers above
  * that floor while chunk tasks are waiting and ticks are short, and takes all of them away as soon as ticks get long.
@@ -56,7 +56,7 @@ public final class AdaptiveChunkWorkers {
     /** Replaces the running controller; {@code enabled = false} only stops it. */
     static synchronized void restart(final boolean enabled, final int base, final int cores) {
         stop();
-        if (!enabled || !Boolean.parseBoolean(System.getProperty("swift.adaptiveChunkWorkers", "true"))) {
+        if (!enabled || !Boolean.parseBoolean(System.getProperty("fastpaper.adaptiveChunkWorkers", "true"))) {
             return;
         }
         final int max = maxWorkers(cores, base);

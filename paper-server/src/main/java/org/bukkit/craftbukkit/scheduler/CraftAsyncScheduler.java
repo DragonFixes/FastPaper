@@ -38,14 +38,14 @@ import java.util.concurrent.TimeUnit;
 
 public class CraftAsyncScheduler extends CraftScheduler {
 
-    // Swift start - async heartbeat skip: only wake the management thread when a task can be due
+    // FastPaper start - async heartbeat skip: only wake the management thread when a task can be due
     /**
-     * {@code -Dswift.asyncHeartbeatSkip} (changes.md ps01). With the switch on a heartbeat that cannot have any work -
+     * {@code -Dfastpaper.asyncHeartbeatSkip} (changes.md ps01). With the switch on a heartbeat that cannot have any work -
      * no task was added or cancelled since the last wake, and the earliest task in {@code pending} is due later than
      * this tick - does not submit {@code runTasks}, so the management thread stays parked instead of being unparked
      * on every tick.
      */
-    public static volatile boolean HEARTBEAT_SKIP = Boolean.parseBoolean(System.getProperty("swift.asyncHeartbeatSkip", "true"));
+    public static volatile boolean HEARTBEAT_SKIP = Boolean.parseBoolean(System.getProperty("fastpaper.asyncHeartbeatSkip", "true"));
     /** Heartbeats that submitted nothing because no async task could be due. Only a counter; see changes.md ps01. */
     public final java.util.concurrent.atomic.LongAdder skippedWakes = new java.util.concurrent.atomic.LongAdder();
     /**
@@ -65,7 +65,7 @@ public class CraftAsyncScheduler extends CraftScheduler {
      * with nothing scheduled to look at it.
      */
     private volatile boolean changed = true;
-    // Swift end - async heartbeat skip
+    // FastPaper end - async heartbeat skip
     private final java.util.concurrent.ExecutorService executor = org.dreeam.leaf.async.ExecutorFactory.buildBukkitAsyncSchedulerExecutor(); // Leaf - Virtual thread support for bukkit async scheduler
     private final Executor management = Executors.newSingleThreadExecutor(new ThreadFactoryBuilder()
             .setNameFormat("Craft Async Scheduler Management Thread").build());
@@ -81,9 +81,9 @@ public class CraftAsyncScheduler extends CraftScheduler {
     }
 
     private synchronized void removeTask(int taskId) {
-        // Swift start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
+        // FastPaper start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
         this.changed = true;
-        // Swift end - async heartbeat skip
+        // FastPaper end - async heartbeat skip
         parsePending();
         this.pending.removeIf((task) -> {
             if (task.getTaskId() == taskId) {
@@ -97,46 +97,46 @@ public class CraftAsyncScheduler extends CraftScheduler {
     @Override
     public void mainThreadHeartbeat() {
         this.currentTick++;
-        // Swift start - async heartbeat skip
+        // FastPaper start - async heartbeat skip
         if (HEARTBEAT_SKIP) {
             // No add/cancel since the last submission, and the earliest pending task is due after this tick: the
             // submission we are about to make would parse nothing new and run nothing, so it is dropped.
             final long due = this.earliestDue;
             if (!this.changed && this.currentTick < due) {
                 this.verifySkippedSubmission = this.submissions; // runs submitted up to now are older than this skip
-                if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+                if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
                     this.verifyPublications = this.publications.get();
                     this.verifySkippedTick = this.currentTick;
-                    io.papermc.paper.swift.SwiftVerify.checked();
+                    io.papermc.paper.fastpaper.FastPaperVerify.checked();
                 }
                 this.skippedWakes.increment();
                 return;
             }
             this.changed = false;
         }
-        // Swift end - async heartbeat skip
-        // Swift start - async heartbeat skip: number each submission so verify mode knows which runs follow a skip
+        // FastPaper end - async heartbeat skip
+        // FastPaper start - async heartbeat skip: number each submission so verify mode knows which runs follow a skip
         final long submission = ++this.submissions;
         this.management.execute(() -> {
-            this.swift$runSubmission = submission;
+            this.fastpaper$runSubmission = submission;
             this.runTasks(currentTick);
         });
-        // Swift end - async heartbeat skip
+        // FastPaper end - async heartbeat skip
     }
 
-    // Swift start - async heartbeat skip: verify mode remembers the last dropped heartbeat
-    /** Last tick whose heartbeat submitted nothing, or {@link Long#MIN_VALUE}; only written with {@code swift.verify}. */
+    // FastPaper start - async heartbeat skip: verify mode remembers the last dropped heartbeat
+    /** Last tick whose heartbeat submitted nothing, or {@link Long#MIN_VALUE}; only written with {@code fastpaper.verify}. */
     private volatile long verifySkippedTick = Long.MIN_VALUE;
-    /** {@link #publications} when that heartbeat was dropped; only written with {@code swift.verify}. */
+    /** {@link #publications} when that heartbeat was dropped; only written with {@code fastpaper.verify}. */
     private volatile long verifyPublications = -1L;
-    /** Count of tasks published into this scheduler; only incremented with {@code swift.verify}. */
+    /** Count of tasks published into this scheduler; only incremented with {@code fastpaper.verify}. */
     private final java.util.concurrent.atomic.AtomicLong publications = new java.util.concurrent.atomic.AtomicLong();
     /** runTasks submissions made by heartbeats so far (main thread only). */
     private long submissions;
     /** {@link #submissions} when the last heartbeat was dropped (written on every drop; read by verify mode). */
     private volatile long verifySkippedSubmission;
     /** The submission number of the runTasks the management thread is running now (management thread only). */
-    private long swift$runSubmission;
+    private long fastpaper$runSubmission;
 
     /**
      * Verify mode: a dropped heartbeat is legal only if nothing in {@code pending} was due at it. Checked here,
@@ -151,7 +151,7 @@ public class CraftAsyncScheduler extends CraftScheduler {
         if (skipped == Long.MIN_VALUE) {
             return;
         }
-        if (this.swift$runSubmission <= this.verifySkippedSubmission) {
+        if (this.fastpaper$runSubmission <= this.verifySkippedSubmission) {
             // This run was submitted before the dropped heartbeat and has only now reached the management thread. It
             // reads the current tick when it runs, so it runs everything due up to now itself - exactly what the
             // submission the dropped heartbeat would have queued behind it would have done. The next run checks.
@@ -162,8 +162,8 @@ public class CraftAsyncScheduler extends CraftScheduler {
             return; // the queue is not the one the dropped heartbeat decided on
         }
         final CraftTask next = this.pending.peek();
-        if (swift$lateAfterSkip(skipped, next == null ? Long.MAX_VALUE : next.getNextRun())) {
-            io.papermc.paper.swift.SwiftVerify.mismatch("swift.asyncHeartbeatSkip",
+        if (fastpaper$lateAfterSkip(skipped, next == null ? Long.MAX_VALUE : next.getNextRun())) {
+            io.papermc.paper.fastpaper.FastPaperVerify.mismatch("fastpaper.asyncHeartbeatSkip",
                 "no heartbeat for tick " + skipped + " but task " + next.getTaskId() + " was due at " + next.getNextRun());
         }
     }
@@ -172,23 +172,23 @@ public class CraftAsyncScheduler extends CraftScheduler {
      * Verify rule, checked by the first runTasks submitted after a dropped heartbeat: the drop was wrong if a task in
      * {@code pending} was due at or before the dropped tick (the original would have run it then).
      */
-    static boolean swift$lateAfterSkip(final long skippedTick, final long earliestPendingNextRun) {
+    static boolean fastpaper$lateAfterSkip(final long skippedTick, final long earliestPendingNextRun) {
         return earliestPendingNextRun <= skippedTick;
     }
 
     /** Test hook: whether a run with this submission number may make the check for the last dropped heartbeat. */
-    boolean swift$checksSkip(final long runSubmission) {
+    boolean fastpaper$checksSkip(final long runSubmission) {
         return runSubmission > this.verifySkippedSubmission;
     }
-    // Swift end - async heartbeat skip
+    // FastPaper end - async heartbeat skip
 
     private synchronized void runTasks(int currentTick) {
         parsePending();
-        // Swift start - async heartbeat skip
-        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+        // FastPaper start - async heartbeat skip
+        if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
             this.verifySkippedTicks();
         }
-        // Swift end - async heartbeat skip
+        // FastPaper end - async heartbeat skip
         while (!this.pending.isEmpty() && this.pending.peek().getNextRun() <= currentTick) {
             CraftTask task = this.pending.remove();
             if (executeTask(task)) {
@@ -202,11 +202,11 @@ public class CraftAsyncScheduler extends CraftScheduler {
         }
         this.pending.addAll(temp);
         temp.clear();
-        // Swift start - async heartbeat skip: publish the earliest tick that can have work
+        // FastPaper start - async heartbeat skip: publish the earliest tick that can have work
         // (written under this method's lock, i.e. the same lock that guards pending; a head task that is not parsed yet
         // is not a problem - its publication set `changed`, so the next heartbeat submits and parses it)
         this.earliestDue = this.pending.isEmpty() ? Long.MAX_VALUE : this.pending.peek().getNextRun();
-        // Swift end - async heartbeat skip
+        // FastPaper end - async heartbeat skip
     }
 
     private boolean executeTask(CraftTask task) {
@@ -220,9 +220,9 @@ public class CraftAsyncScheduler extends CraftScheduler {
 
     @Override
     public synchronized void cancelTasks(Plugin plugin) {
-        // Swift start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
+        // FastPaper start - async heartbeat skip: a cancellation makes the published earliest-due tick stale
         this.changed = true;
-        // Swift end - async heartbeat skip
+        // FastPaper end - async heartbeat skip
         parsePending();
         for (Iterator<CraftTask> iterator = this.pending.iterator(); iterator.hasNext(); ) {
             CraftTask task = iterator.next();
@@ -233,7 +233,7 @@ public class CraftAsyncScheduler extends CraftScheduler {
         }
     }
 
-    // Swift start - async heartbeat skip
+    // FastPaper start - async heartbeat skip
     /**
      * Every task this scheduler receives - from {@code CraftScheduler#handle} for an async task, and from anything else
      * that publishes into the head-to-tail queue - passes through here, so this is the one place that has to tell the
@@ -245,11 +245,11 @@ public class CraftAsyncScheduler extends CraftScheduler {
     protected void addTask(final CraftTask task) {
         super.addTask(task);
         this.changed = true;
-        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
+        if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
             this.publications.incrementAndGet();
         }
     }
-    // Swift end - async heartbeat skip
+    // FastPaper end - async heartbeat skip
 
     /**
      * Task is not cancelled

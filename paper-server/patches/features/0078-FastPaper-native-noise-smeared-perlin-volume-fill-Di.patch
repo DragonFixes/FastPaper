@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:24:17 +0100
+Subject: [PATCH] FastPaper: native noise smeared perlin volume fill (DivineMC
+ dv0063, C2ME)
+
+
+diff --git a/net/minecraft/world/level/levelgen/synth/SmearedPerlinNoise.java b/net/minecraft/world/level/levelgen/synth/SmearedPerlinNoise.java
+index e8eafc7063c7563b0e97ec508dd5401efa3d2b31..5c797039b745db65eca14a6948867700c26da016 100644
+--- a/net/minecraft/world/level/levelgen/synth/SmearedPerlinNoise.java
++++ b/net/minecraft/world/level/levelgen/synth/SmearedPerlinNoise.java
+@@ -64,6 +64,19 @@ public class SmearedPerlinNoise extends PerlinNoise {
+     @Override
+     public void addToVolume(final DensityBuffer buffer, final DensityVolume volume,
+                             final double xzScale, final double yScale, final float amplitude) {
++        // FastPaper start - native noise maths (DivineMC dv0063, C2ME) - the same arithmetic in C, per element
++        if (io.papermc.paper.fastpaper.worldgen.FastPaperNativeNoise.enabled()
++            && io.papermc.paper.fastpaper.worldgen.FastPaperNativeNoise.fits(volume.sizeX(), volume.sizeY(), volume.sizeZ())
++            && io.papermc.paper.fastpaper.worldgen.FastPaperNativeNoise.noisePerlinLegacyArea(
++                this.fastpaper$permSegment(), this.offsetX, this.offsetY, this.offsetZ, this.fudgeYScale,
++                buffer.fastpaper$heapSegment(),
++                volume.sizeX(), volume.sizeY(), volume.sizeZ(),
++                volume.minBlockX(), volume.minBlockY(), volume.minBlockZ(),
++                volume.stepBlockX(), volume.stepBlockY(), volume.stepBlockZ(),
++                xzScale, yScale, amplitude, USE_FMA)) {
++            return;
++        }
++        // FastPaper end - native noise maths
+         final float[] vanillaNoise;
+         if (DEBUG_NOISE) {
+             final float[] cpy = buffer.values.clone();

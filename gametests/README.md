@@ -1,22 +1,22 @@
-# Swift gameplay-parity tests
+# FastPaper gameplay-parity tests
 
 Rule 1 for every change to this fork: gameplay stays identical. These tests pin
 vanilla behaviour down so an optimisation that changes it fails the build.
 
 ```
 ./gradlew :paper-server:runGameTests                      # all tests (selector *:*)
-./gradlew :paper-server:runGameTests -PgameTests=swift:hopper*
+./gradlew :paper-server:runGameTests -PgameTests=fastpaper:hopper*
 ./gradlew :paper-server:runGameTests -PgameTestKeepWorld=true
-./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.nbtKeyFilter=false"   # suite with a change switched off
-./gradlew :paper-server:runGameTests -PgameTestJvmArgs=-Dswift.verify=true          # shadow verify (see below)
-./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dswift.asyncEntities=true -Dswift.asyncEntities.minParallel=1"   # parallel entity ticking (patch 0045)
+./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dfastpaper.nbtKeyFilter=false"   # suite with a change switched off
+./gradlew :paper-server:runGameTests -PgameTestJvmArgs=-Dfastpaper.verify=true          # shadow verify (see below)
+./gradlew :paper-server:runGameTests -PgameTestJvmArgs="-Dfastpaper.asyncEntities=true -Dfastpaper.asyncEntities.minParallel=1"   # parallel entity ticking (patch 0045)
 ./gradlew :paper-server:runGameTests -PgameTestShippedDefaults=true                  # every optimisation at its shipped default
-./gradlew :paper-server:runGameTests -PgameTests=swift:secure_seed* -PgameTestSecureSeed=true   # secure seed and structures on
+./gradlew :paper-server:runGameTests -PgameTests=fastpaper:secure_seed* -PgameTestSecureSeed=true   # secure seed and structures on
 ```
 
 The server ships with every optimisation on, including the ones that change tick order, timing or gameplay.
-The suite compares against vanilla, so by default the task pins those to vanilla: `swift.asyncEntities`,
-`swift.asyncPathfinding` and `fastpaper.asyncLocate` are passed as `false` (unless `-PgameTestJvmArgs` names
+The suite compares against vanilla, so by default the task pins those to vanilla: `fastpaper.asyncEntities`,
+`fastpaper.asyncPathfinding` and `fastpaper.asyncLocate` are passed as `false` (unless `-PgameTestJvmArgs` names
 them), and `config/leaf-global.yml` is written with Leaf's gameplay-changing options off (DAB, faster RNG,
 throttled and async mob spawning, skip-inactive `execute`, hand-only item ticking, and the other keys listed in
 the task). The parallel tracker and the gameplay-identical Leaf options stay on. The settings files
@@ -31,8 +31,8 @@ vanilla's GameTest framework. Results go to `paper-server/build/gametest/report.
 
 Vanilla's headless `net.minecraft.gametest.Main` can't start under Paper (null
 Paper services), which is why this runs inside a normal server.
-The runner is `paper-server/src/main/java/io/papermc/paper/swift/gametest/SwiftGameTests.java`.
-It does nothing unless `-Dswift.gametest` is set.
+The runner is `paper-server/src/main/java/io/papermc/paper/fastpaper/gametest/FastPaperGameTests.java`.
+It does nothing unless `-Dfastpaper.gametest` is set.
 
 ## Network bot tests (`gametests/bots`)
 
@@ -40,7 +40,7 @@ Selectors checked end to end over the real network, the way players and command 
 
 ```
 ./gradlew createPaperclipJar
-cp paper-server/build/libs/paper-paperclip-*.jar run-bots/swift-paper.jar   # run-bots/ is git-ignored
+cp paper-server/build/libs/paper-paperclip-*.jar run-bots/fastpaper.jar   # run-bots/ is git-ignored
 cd gametests/bots && npm install && node compare.mjs
 ```
 
@@ -57,7 +57,7 @@ followed by 53 counting selectors (`execute if entity`) and 17 order selectors
 (`execute as <sel> run tellraw` prints each entity's name in execution order). Every reply is flattened
 to text/translation keys (hover/click data with UUIDs dropped) into `run-bots/transcript-<mode>.txt`.
 
-`compare.mjs` runs it with every Swift switch on and with all off and requires identical transcripts.
+`compare.mjs` runs it with every FastPaper switch on and with all off and requires identical transcripts.
 2026-11-20: identical (1798 lines: 266 counts, 1291 order lines). A planted order bug in the type index
 (buckets sorted by entity id) changed 97 lines, so the comparison does catch selector differences.
 
@@ -97,31 +97,31 @@ the test could not run. The server's output is in `server.log` in that folder.
 
 ## Shadow verify
 
-`-Dswift.verify=true` makes optimisations that support it (so far the flattened brain loop) run the
+`-Dfastpaper.verify=true` makes optimisations that support it (so far the flattened brain loop) run the
 original code authoritatively and walk the fast path in lockstep, reporting any difference through
-`io.papermc.paper.swift.SwiftVerify`. The runner prints `shadow verify: N checks, M mismatches` and
+`io.papermc.paper.fastpaper.FastPaperVerify`. The runner prints `shadow verify: N checks, M mismatches` and
 fails the run if M > 0. Some bugs are invisible to behaviour tests (a planted "activity gate always
 true" passed every behaviour test) but not to verify, so a release needs a verify run too.
 
 ## Fake players
 
-`SwiftFakePlayer` joins a fake player through the normal join path (`PlayerList#placeNewPlayer`,
+`FastPaperFakePlayer` joins a fake player through the normal join path (`PlayerList#placeNewPlayer`,
 join event, permissions) on an in-memory netty channel. `command("...")` writes a real
 `ServerboundChatCommandPacket` into that channel, so the command goes through the same route as a
 typed one (packet listener, `PlayerCommandPreprocessEvent`, permission checks, `@s`/`@p` from the
 player). `drainChat()` returns the messages the server sent back. Use it for anything a player would
-do in real gameplay; always `SwiftFakePlayer.leaveAll(helper)` in a `finally` block (cleanup is per
+do in real gameplay; always `FastPaperFakePlayer.leaveAll(helper)` in a `finally` block (cleanup is per
 test, because tests in a batch run side by side).
 
 ```java
-SwiftFakePlayer op = SwiftFakePlayer.join(helper, "SwiftOp", new BlockPos(2, 1, 2), true);   // op
-SwiftFakePlayer guest = SwiftFakePlayer.join(helper, "SwiftGuest", new BlockPos(6, 1, 6), false);
+FastPaperFakePlayer op = FastPaperFakePlayer.join(helper, "FastPaperOp", new BlockPos(2, 1, 2), true);   // op
+FastPaperFakePlayer guest = FastPaperFakePlayer.join(helper, "FastPaperGuest", new BlockPos(6, 1, 6), false);
 helper.runAfterDelay(1, () -> {
     try {
         guest.command("tag @s add x");          // refused: guest is not an op
         op.command("tag @p add nearest");       // @p resolved from the op's own position
     } finally {
-        SwiftFakePlayer.leaveAll(helper);
+        FastPaperFakePlayer.leaveAll(helper);
     }
 });
 ```
@@ -129,22 +129,22 @@ helper.runAfterDelay(1, () -> {
 ## Adding a test
 
 Java function test:
-1. Add a method to `SwiftTestFunctions.java` and register it in `load(...)` as `swift:<name>`.
-2. Add `packs/swift-parity/data/swift/test_instance/<name>.json`:
+1. Add a method to `FastPaperTestFunctions.java` and register it in `load(...)` as `fastpaper:<name>`.
+2. Add `packs/fastpaper-parity/data/fastpaper/test_instance/<name>.json`:
    ```json
-   { "type": "minecraft:function", "function": "swift:<name>", "environment": "swift:default",
-     "structure": "swift:platform", "max_ticks": 100, "setup_ticks": 0, "required": true }
+   { "type": "minecraft:function", "function": "fastpaper:<name>", "environment": "fastpaper:default",
+     "structure": "fastpaper:platform", "max_ticks": 100, "setup_ticks": 0, "required": true }
    ```
-   `swift:platform` is 9x6x9 with a stone floor at relative y=0. For a different size:
-   `python gametests/tools/make_platform.py packs/swift-parity/data/swift/structure/<name>.nbt X Y Z`.
+   `fastpaper:platform` is 9x6x9 with a stone floor at relative y=0. For a different size:
+   `python gametests/tools/make_platform.py packs/fastpaper-parity/data/fastpaper/structure/<name>.nbt X Y Z`.
 
 Block-based test (build it in game): in `./gradlew :paper-server:runDevServer`, use
-`/test create swift:<name>`, build the setup inside the box with test blocks
+`/test create fastpaper:<name>`, build the setup inside the box with test blocks
 (start / log / accept / fail), `/test export`, then copy the exported `.nbt` into
-`packs/swift-parity/data/swift/structure/` and give its test instance
+`packs/fastpaper-parity/data/fastpaper/structure/` and give its test instance
 `"type": "minecraft:block_based"`.
 
-`swift:default` freezes time at midnight (`clock_time` 18000), clears the weather and
+`fastpaper:default` freezes time at midnight (`clock_time` 18000), clears the weather and
 disables mob spawning, so results don't depend on the clock. Midnight matters: in a
 daytime world an unhelmeted zombie catches fire on a random roll each tick, which
 made a Health check fail about 1 run in 13. Write every test against the unmodified code first: it has
@@ -168,25 +168,25 @@ Gotchas found while building this:
 - For a cache that only engages on a repeated query, run the query at least twice before the
   assertion, or a planted bug will slip past (it did once).
 - Paper keeps time per world: the `clock_time` test environment only works because patch 0039 makes
-  it set the level's clock (before that, `swift:default`/`swift:day` silently did nothing).
+  it set the level's clock (before that, `fastpaper:default`/`fastpaper:day` silently did nothing).
 - Villagers (any mob) far from players are kept inactive by Paper's entity activation range and
-  don't walk: put a fake player near any test that needs mobs to move (see `SwiftPoiTests`).
-- Villagers only walk to a workstation in their day schedule; use `swift:day` for job tests.
+  don't walk: put a fake player near any test that needs mobs to move (see `FastPaperPoiTests`).
+- Villagers only walk to a workstation in their day schedule; use `fastpaper:day` for job tests.
 - `-PgameTests` takes one selector; comma lists silently match fewer tests. Run mutation checks
   against the whole suite.
 
 ## Parallel entity ticking (patch 0045)
 
-`-Dswift.asyncEntities=true` (the shipped default; the suite pins it off unless asked) ticks mobs on worker threads. That changes the order in which mobs act inside a
-tick, so its tests (`SwiftAsyncTests`, `swift:async_*`) check what must hold in any order: no entity tick
+`-Dfastpaper.asyncEntities=true` (the shipped default; the suite pins it off unless asked) ticks mobs on worker threads. That changes the order in which mobs act inside a
+tick, so its tests (`FastPaperAsyncTests`, `fastpaper:async_*`) check what must hold in any order: no entity tick
 throws, the entity storage stays consistent, nothing is duplicated (items, births, workstation claims), and
 workers can load chunks without deadlock. Run the whole suite in this mode with `minParallel=1` (so even
 small tests tick in parallel) **several times**: races are probabilistic, a single clean run proves little.
-All other tests must pass in this mode too. `swift:bench_async_entities` (optional) measures serial vs
+All other tests must pass in this mode too. `fastpaper:bench_async_entities` (optional) measures serial vs
 parallel on 300 villagers.
 
 ## Parallel entity tracker (patch 0046)
 
 The tracker is on by default (also in the suite, from 64 tracked entities per world).
-`-Dswift.asyncTracker.minParallel=1` runs it on the worker threads for every world. `swift:tracker_*` check pairing, unpairing and movement packets through fake players; run them (and the
-whole suite) in that mode several times. `swift:bench_async_tracker` (optional) times one tracker pass.
+`-Dfastpaper.asyncTracker.minParallel=1` runs it on the worker threads for every world. `fastpaper:tracker_*` check pairing, unpairing and movement packets through fake players; run them (and the
+whole suite) in that mode several times. `fastpaper:bench_async_tracker` (optional) times one tracker pass.

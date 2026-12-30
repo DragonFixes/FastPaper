@@ -144,7 +144,7 @@ Squashed from Leaf ver/26.3 (Winds-Studio/Leaf@60c5729), minecraft patches:
 - propagate block destruction cancellation (HaHaWTH)
 - FastPaper: drop Leaf parallel world ticking, async pathfinding and tracker remnants; keep FastPaper tpsbar/rambar (DrakDv)
 
-Dropped in favour of Swift: SparklyPaper: Parallel world ticking (Swift parallel entity ticking), Multithreaded Tracker (Swift parallel entity tracker). Purpur /tpsbar and /rambar are unregistered in favour of the FastPaper status bars. Unchecked chunk accessors use the non-sync map only on its owning thread, so Swift async entity threads stay safe.
+Dropped in favour of FastPaper: SparklyPaper: Parallel world ticking (FastPaper parallel entity ticking), Multithreaded Tracker (FastPaper parallel entity tracker). Purpur /tpsbar and /rambar are unregistered in favour of the FastPaper status bars. Unchecked chunk accessors use the non-sync map only on its owning thread, so FastPaper async entity threads stay safe.
 
 diff --git a/alternate/current/wire/WireHandler.java b/alternate/current/wire/WireHandler.java
 index 259b301b2c8b64cb7974a235afb260e0e991af54..2c3dcd7e21f5e79ec12c9ffff3cd3c7f9da28b73 100644
@@ -203,7 +203,7 @@ index 8b9dc582627b46843f4b5ea6f8c3df2d8cac46fa..8178f3e2da485c7fe5d3a39dec2a59ab
  
      }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
-index 7c6632c6aed67ec6a5436e81ef8e4fac0082b297..5e92e32bca2d09373db2b304b699bf5215f77bc4 100644
+index 331ed68b8af3ed6c3b20ae530b786c52fbd88897..17bd3df2471012ae83e4263e1b01390a2c6a0144 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 @@ -202,6 +202,7 @@ public final class ChunkEntitySlices {
@@ -382,7 +382,7 @@ index 7c6632c6aed67ec6a5436e81ef8e4fac0082b297..5e92e32bca2d09373db2b304b699bf52
      }
  }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 0dd3bbd46ad882ae89c477d2efbda8085ae0c87e..df03781acefd907ec98d7af7a8c5b492f5891f11 100644
+index a4a1eeeeb7220b585620a87e0c80b554e3459edc..e13405265eaeb62d707bd9cd0b72b3af12436f10 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -51,6 +51,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
@@ -460,7 +460,7 @@ index 0dd3bbd46ad882ae89c477d2efbda8085ae0c87e..df03781acefd907ec98d7af7a8c5b492
          ((ChunkSystemEntity)entity).moonrise$setSectionY(Integer.MIN_VALUE);
          ((ChunkSystemEntity)entity).moonrise$setSectionZ(Integer.MIN_VALUE);
 @@ -569,7 +602,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
-         } finally { io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held); } // Swift - async entities: serialise shared-state writes
+         } finally { io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held); } // FastPaper - async entities: serialise shared-state writes
      }
  
 -    protected ChunkEntitySlices moveEntity(final Entity entity) {
@@ -470,12 +470,12 @@ index 0dd3bbd46ad882ae89c477d2efbda8085ae0c87e..df03781acefd907ec98d7af7a8c5b492
  
 @@ -592,7 +625,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
          }
-         if (swift$held && (((ChunkSystemEntity)entity).moonrise$getSectionX() != sectionX
+         if (fastpaper$held && (((ChunkSystemEntity)entity).moonrise$getSectionX() != sectionX
              || ((ChunkSystemEntity)entity).moonrise$getSectionY() != sectionY || ((ChunkSystemEntity)entity).moonrise$getSectionZ() != sectionZ)) {
 -            return ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE ? null : this.moveEntity(entity);
 +            return ((ChunkSystemEntity)entity).moonrise$getSectionX() == Integer.MIN_VALUE ? null : this.moveEntity(entity, notificationMask);
          }
-         // Swift end - async entities
+         // FastPaper end - async entities
  
 @@ -613,6 +646,12 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
              LOGGER.warn("Could not add entity " + entity + " to its new chunk section (" + newSectionX + "," + newSectionY + "," + newSectionZ + ") as it is already contained in the section");
@@ -727,7 +727,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..8b987ca4e1db327f42806083c25e7583
      public static final int GENERATED_TICKET_LEVEL = ChunkHolderManager.FULL_LOADED_TICKET_LEVEL;
      public static final int LOADED_TICKET_LEVEL = ChunkTaskScheduler.getTicketLevel(ChunkStatus.EMPTY);
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
-index 1ef838feef148e0f965754acca614abbc6e8031f..dfcfe297c6f4878634febcac458cb6d0dd448fae 100644
+index 363f5a69dcf49e10b5280de5c9172a615cf55f5e..b16e55fc986160f6a52a73db8d3542b4edfc761b 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
 @@ -82,6 +82,7 @@ public final class ChunkHolderManager {
@@ -803,7 +803,7 @@ index 1ef838feef148e0f965754acca614abbc6e8031f..dfcfe297c6f4878634febcac458cb6d0
  
      // note: never call while inside the chunk system, this will absolutely break everything
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
-index 247269cba9ae741eae01bd33d35ac48123acf542..8c4a7ee3797f4e234b173fe5ce644c6118464b77 100644
+index aa8eb00826bdcd39bc3088776fd12d43a11e6b0f..91a8988c912701d270adfa1ebc3f48d8bd892e6f 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
 @@ -1714,6 +1714,14 @@ public final class NewChunkHolder {
@@ -1463,7 +1463,7 @@ index 2d20317d50c9b5602ab547ab1217a5fe3c26b381..5c5c8ce05b11cb24b66ffeec4d269a7d
  
      public static Collection<ServerPlayer> getOptionalPlayers(final CommandContext<CommandSourceStack> context, final String name) throws CommandSyntaxException {
 diff --git a/net/minecraft/commands/arguments/selector/EntitySelector.java b/net/minecraft/commands/arguments/selector/EntitySelector.java
-index 493bffd180a128bc21e11ea5a31b43bfcf4fa59f..847443181f2e9abb0ee93e7698cac715c63b81f7 100644
+index bc8c50ac6c180250da29180b3a27b136fa4630c2..1635596025c8bff5d2b5062f77a99881f7c91a62 100644
 --- a/net/minecraft/commands/arguments/selector/EntitySelector.java
 +++ b/net/minecraft/commands/arguments/selector/EntitySelector.java
 @@ -182,6 +182,54 @@ public class EntitySelector {
@@ -1562,7 +1562,7 @@ index 493bffd180a128bc21e11ea5a31b43bfcf4fa59f..847443181f2e9abb0ee93e7698cac715
          if (result.size() > 1) {
              this.order.accept(pos, result);
 diff --git a/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java b/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
-index f7ef16781989f6ccc01880ca6f122198446c456d..624271dd6b3b1b252929c50fcdce16c25cc99b49 100644
+index 8e01b6aef7352008601554c5115f80f0f686f4f1..d845dc5bb1a193b6215bd7eef9b8dcb2b49d7038 100644
 --- a/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
 +++ b/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
 @@ -350,7 +350,7 @@ public class EntitySelectorOptions {
@@ -2199,7 +2199,7 @@ index db4d0cc0149b54e5b8a9b3e646d690e6da7cf782..537af6eec7e7f2460012ad082b4d0996
          chatArea.setFont(MONOSPACED);
          JTextField chatField = new JTextField();
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index e7b54692ed534c4980cf002db59c6b7f40543d9b..16394612072e46685c3eaaa582dbe4e27d1b774c 100644
+index 3e82170ef85c1ac42a12fbdfe960dd78cb9a38c1..514f44b1b0cbf215b99df606f7da04ec4f5fd45e 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
 @@ -274,6 +274,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
@@ -2211,7 +2211,7 @@ index e7b54692ed534c4980cf002db59c6b7f40543d9b..16394612072e46685c3eaaa582dbe4e2
      }
      // Paper end - Optional per player mob spawns
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index 06f0d23c6d49f7e34d2c882176148652350fe504..4640f19ca3978b57f2ad5f90a107f72403fdce20 100644
+index 97f778169ca6c5691ce19fbda73b275094146d30..91e68f9e37e6f1e1894918b7acba7fdb07b371a7 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
 @@ -70,7 +70,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
@@ -2390,7 +2390,7 @@ index 90d44e31c0946bb01af8c47d2b1410521233a3f3..b680f82b0673ec1ed85aa4c4f8114d8f
                          }
                      }
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 87f17aeb6f20688ddeb272f0845d7d8acd9299e5..da88938f65b8d6ddf85c27e817384bfb589ec5ca 100644
+index ef8022176fc378a043e8586d7dc9781677633d13..82922be2001cd2a244065be1f1c9a04ad60245e8 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -240,6 +240,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -2464,8 +2464,8 @@ index 87f17aeb6f20688ddeb272f0845d7d8acd9299e5..da88938f65b8d6ddf85c27e817384bfb
 +            if (org.dreeam.leaf.config.modules.opt.OptimizeEntityActivation.enabled) { entityActivation.activateEntities(this); } else { io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); } // Paper - EAR // Leaf - optimize entity activation
              final boolean didDespawn = tickRateManager.runsNormally() && despawnMap.tick(this, this.entityTickList); // Leaf - optimize despawn
 +            this.globalTemptationLookup.tick(this); // Paper - optimise temptation lookups - reset global cache prior to next entity tick // Leaf - Paper PR: Optimise temptation lookups changes
-             // Swift start - async entities: parallel entity ticking (off unless -Dswift.asyncEntities=true)
-             final java.util.function.Consumer<Entity> swift$tickOne =
+             // FastPaper start - async entities: parallel entity ticking (off unless -Dfastpaper.asyncEntities=true)
+             final java.util.function.Consumer<Entity> fastpaper$tickOne =
                      entity -> {
 -                        entity.activatedPriorityReset = false; // Pufferfish - DAB
 +                        // entity.activatedPriorityReset = false; // Pufferfish - DAB // Leaf - optimize entity activation
@@ -3192,7 +3192,7 @@ index f1c57bc4310784999784d77678ea88912d6e41db..581aea02f6ed53d072caf47ddc051b49
  
      public static boolean hasWaterBreathing(final LivingEntity mob) {
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 3a827f606e1ec5e86328ca5bd021ed935504f553..0d0765de3ba9cba46aabe0a717eb5776d73c7727 100644
+index 65acc67a486499c7da49cbf8579d8400a2b041fe..2361522e18a6dd8063eed5bd6175acb2665f24f8 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -166,7 +166,7 @@ public abstract class Entity
@@ -4304,7 +4304,7 @@ index e7d4037e81e0e813aa1db8538d808533b4111240..d4a60cf70f949d6c5f84d60ec1736b7a
      private void merge(final ExperienceOrb orb) {
          // Paper start - call orb merge event
 diff --git a/net/minecraft/world/entity/InsideBlockEffectApplier.java b/net/minecraft/world/entity/InsideBlockEffectApplier.java
-index b05ba376fcc0a5f64bf77a6b6229ee1ffb3ebf3a..27e57ba21911b5d3b384b1e700b6a6e20093731f 100644
+index 7b1a49f7d302d852d70f6bafcebb594a7f8a2c82..b9e31c3d50f514221547de4eec668fda87cb210a 100644
 --- a/net/minecraft/world/entity/InsideBlockEffectApplier.java
 +++ b/net/minecraft/world/entity/InsideBlockEffectApplier.java
 @@ -32,17 +32,20 @@ public interface InsideBlockEffectApplier {
@@ -4325,7 +4325,7 @@ index b05ba376fcc0a5f64bf77a6b6229ee1ffb3ebf3a..27e57ba21911b5d3b384b1e700b6a6e2
 +        private final List<Consumer<Entity>>[] afterEffectsInStep = new List[APPLY_ORDER.length];
 +        private final it.unimi.dsi.fastutil.objects.ObjectArrayList<Consumer<Entity>> finalEffects = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
          private int lastStep = -1;
-         private int swift$pending; // Swift - effects collected since the last flush
+         private int fastpaper$pending; // FastPaper - effects collected since the last flush
  
 +        public StepBasedCollector() {
 +            for (int i = 0; i < APPLY_ORDER.length; i++) {
@@ -4359,8 +4359,8 @@ index b05ba376fcc0a5f64bf77a6b6229ee1ffb3ebf3a..27e57ba21911b5d3b384b1e700b6a6e2
  
 @@ -76,44 +81,61 @@ public interface InsideBlockEffectApplier {
              }
-             this.swift$pending = 0;
-             // Swift end - nothing collected since the last flush: the loop below would move nothing
+             this.fastpaper$pending = 0;
+             // FastPaper end - nothing collected since the last flush: the loop below would move nothing
 -            for (InsideBlockEffectType type : APPLY_ORDER) {
 -                List<Consumer<Entity>> beforeEffects = this.beforeEffectsInStep.get(type);
 -                this.finalEffects.addAll(beforeEffects);
@@ -4402,29 +4402,29 @@ index b05ba376fcc0a5f64bf77a6b6229ee1ffb3ebf3a..27e57ba21911b5d3b384b1e700b6a6e2
  
          @Override
          public void apply(final InsideBlockEffectType type) {
-             this.swift$pending++; // Swift
+             this.fastpaper$pending++; // FastPaper
 -            this.effectsInStep.put(type, recorded(type)); // Paper - track position inside effect was triggered on
 +            effectsInStep[type.ordinal()] = recorded(type);
          }
  
          @Override
          public void runBefore(final InsideBlockEffectType type, final Consumer<Entity> effect) {
-             this.swift$pending++; // Swift
+             this.fastpaper$pending++; // FastPaper
 -            this.beforeEffectsInStep.get(type).add(effect);
 +            beforeEffectsInStep[type.ordinal()].add(effect);
          }
  
          @Override
          public void runAfter(final InsideBlockEffectType type, final Consumer<Entity> effect) {
-             this.swift$pending++; // Swift
+             this.fastpaper$pending++; // FastPaper
 -            this.afterEffectsInStep.get(type).add(effect);
 +            afterEffectsInStep[type.ordinal()].add(effect);
          }
 +        // Leaf end - optimize checkInsideBlocks calls
  
-         // Swift start - shadow verify: a skipped flush must have had nothing to move
-         private void swift$verifyEmpty() {
-             io.papermc.paper.swift.SwiftVerify.checked();
+         // FastPaper start - shadow verify: a skipped flush must have had nothing to move
+         private void fastpaper$verifyEmpty() {
+             io.papermc.paper.fastpaper.FastPaperVerify.checked();
 -            boolean empty = this.effectsInStep.isEmpty();
 -            for (InsideBlockEffectType type : APPLY_ORDER) {
 -                empty &= this.beforeEffectsInStep.get(type).isEmpty() && this.afterEffectsInStep.get(type).isEmpty();
@@ -4433,7 +4433,7 @@ index b05ba376fcc0a5f64bf77a6b6229ee1ffb3ebf3a..27e57ba21911b5d3b384b1e700b6a6e2
 +                empty &= this.effectsInStep[i] == null && this.beforeEffectsInStep[i].isEmpty() && this.afterEffectsInStep[i].isEmpty();
              }
              if (!empty) {
-                 io.papermc.paper.swift.SwiftVerify.mismatch("insideEffectSkipEmpty", "flush skipped with effects pending");
+                 io.papermc.paper.fastpaper.FastPaperVerify.mismatch("insideEffectSkipEmpty", "flush skipped with effects pending");
 diff --git a/net/minecraft/world/entity/Leashable.java b/net/minecraft/world/entity/Leashable.java
 index 98034a4c96bf2972316078d3b3a49140921aab50..a2841d21529c28620ac68558cc528e1388675a9d 100644
 --- a/net/minecraft/world/entity/Leashable.java
@@ -4452,7 +4452,7 @@ index 98034a4c96bf2972316078d3b3a49140921aab50..a2841d21529c28620ac68558cc528e13
      }
  
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 370f8171e4d55be3ea22153d82009b726f4f8912..c4ab68fa0bc7009c20142005a5046da32c632e0e 100644
+index 7b51f79bbd53cbd0d8362fa2ab0f00f2386811a9..62171dc214e9a5ffa9fca324faf56ef588688afe 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -154,7 +154,7 @@ import org.bukkit.event.entity.EntityRegainHealthEvent;
@@ -4598,7 +4598,7 @@ index 370f8171e4d55be3ea22153d82009b726f4f8912..c4ab68fa0bc7009c20142005a5046da3
 +    // Leaf end - Lithium - equipment tracking
  }
 diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
-index 599cfbf06dd62fd19a77786ebe151f529e4b249a..9b3e961a0c71d362f59ccb99feef8d98a49e3d9c 100644
+index 3b504c2d8175637563853a7970c19bba6454f55a..94acacc5a97a89be0cb2d955bfe238fbb6a3b333 100644
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
 @@ -1776,7 +1776,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
@@ -4630,7 +4630,7 @@ index 2f525eaeeffd6b61690abd2c5c0020116dcac051..f7d3f32ec53d4b80c27f94f6e14f11d4
                  return false;
              }
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index d7668761d12e850559a371ee57c899a90137e3e5..5859d774a68baa56c19ad8a16381fa24c3fdf876 100644
+index 697896b39e58a94a60cb51350d1aeef0a2c9db99..01cd97503d1774c6f0ce4f6168fcc1ad98fa2254 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
 @@ -35,8 +35,9 @@ import net.minecraft.world.entity.schedule.Activity;
@@ -5428,7 +5428,7 @@ index d23b9909140e8f23b1a0357f360f15f2cdf7bf1e..fd97abdc93671e4c62355bf1136bf801
          return Optional.empty();
      }
 diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
-index c9d64870cf99acd6cc99ef8600336a6ee9b6464c..4378b120e6dd3ce6dad3132bd7cd19b058207557 100644
+index 673a940f0c422834998c3f72d4b952cd18e15d78..3224c6b2c532f7ca38f5a2f1e391a00f6701d3c2 100644
 --- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
 +++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
 @@ -428,14 +428,16 @@ public abstract class PathNavigation {
@@ -5454,9 +5454,9 @@ index c9d64870cf99acd6cc99ef8600336a6ee9b6464c..4378b120e6dd3ce6dad3132bd7cd19b0
          }
  
 @@ -594,10 +596,13 @@ public abstract class PathNavigation {
-             this.swift$blockChanges.add(pos.immutable());
+             this.fastpaper$blockChanges.add(pos.immutable());
              return false;
-         // Swift end
+         // FastPaper end
 -        } else if (this.path != null && !this.path.isDone() && this.path.getNodeCount() != 0) {
 -            Node target = this.path.getEndNode();
 -            Vec3 middlePos = new Vec3((target.x + this.mob.getX()) / 2.0, (target.y + this.mob.getY()) / 2.0, (target.z + this.mob.getZ()) / 2.0);
@@ -5505,7 +5505,7 @@ index fd2dfb3079700f35579c2912dc828bc646d99470..83b23bfdcacb2dde099b4d88c9715798
 +    // Leaf end - Lithium - optimize non-POI block searches
  }
 diff --git a/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java b/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
-index 876f8df429f9c6d40663c529751dcc6885eef5af..19e5cd59236bd482749754c4289dac2e9f8a3083 100644
+index 3ffcac4728ad24b059f90ed0cb9770f43547239e..eb1b094a1af0d59436a1377648290c5fc4949c23 100644
 --- a/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
 +++ b/net/minecraft/world/entity/ai/sensing/NearestItemSensor.java
 @@ -15,6 +15,7 @@ public class NearestItemSensor extends Sensor<Mob> {
@@ -5539,7 +5539,7 @@ index 89d330f44b5ed85072d04dce20d396f51a26b3d3..ff9115f307c6160ad46b726c5334da36
          Optional<Hoglin> huntableHoglin = Optional.empty();
          Optional<Hoglin> babyHoglin = Optional.empty();
 diff --git a/net/minecraft/world/entity/ai/sensing/PlayerSensor.java b/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
-index de2b16a09051bfa4f1cae42827e181be7291dcdd..18e63bde41832ddbc6564d950df6b6281b33b2a1 100644
+index de2b16a09051bfa4f1cae42827e181be7291dcdd..2f0f9ce45ec8940773e6c63baeb9ada1c7021e7d 100644
 --- a/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
 +++ b/net/minecraft/world/entity/ai/sensing/PlayerSensor.java
 @@ -27,18 +27,28 @@ public class PlayerSensor extends Sensor<LivingEntity> {
@@ -5566,8 +5566,8 @@ index de2b16a09051bfa4f1cae42827e181be7291dcdd..18e63bde41832ddbc6564d950df6b628
  
              players.add(player);
          }
-+        // FastPaper - stable distance sort instead of Leaf's radix sort: the radix buffer is shared per level, and Swift may tick sensors in parallel
-+        if (io.papermc.paper.swift.entity.SwiftSort.enabled || io.papermc.paper.swift.async.SwiftAsync.parallel) io.papermc.paper.swift.entity.SwiftSort.byDistance(players, body); else
++        // FastPaper - stable distance sort instead of Leaf's radix sort: the radix buffer is shared per level, and FastPaper may tick sensors in parallel
++        if (io.papermc.paper.fastpaper.entity.FastPaperSort.enabled || io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) io.papermc.paper.fastpaper.entity.FastPaperSort.byDistance(players, body); else
          players.sort(Comparator.comparingDouble(body::distanceToSqr));
 +        // Leaf end - fast bit radix sort
          // Leaf end - Remove stream in PlayerSensor
@@ -5690,7 +5690,7 @@ index 70e5ffafdf8e78efb36c4480c0abe515dc35c62f..d7c75b1a7753091801e8abc765cb6ccb
              org.bukkit.event.entity.EntityTargetLivingEntityEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityTargetLivingEvent(
                  body, player, org.bukkit.event.entity.EntityTargetEvent.TargetReason.TEMPT
 diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-index 5e2bdf08c8170aedddba666eb83f2eda33d68fbd..ec552d30481d00143e6bb6cade70a6d23a0fd79a 100644
+index b72d412460f3b87d6f49cc9b6b0100faa3ba5608..4b5ebe42786e016ce3107ca5c46e4f1703863e8b 100644
 --- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 +++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 @@ -421,6 +421,12 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
@@ -6433,7 +6433,7 @@ index cb9e7a437b00f19752745da6937eeacec29dab3c..1357d5e06b77d53d7dc79b4cb775e24e
                  }
  
 diff --git a/net/minecraft/world/entity/npc/villager/Villager.java b/net/minecraft/world/entity/npc/villager/Villager.java
-index 12ac6028c09e83a254e45e20c74de13958e7be83..9e712420bab661f80a76ea9e9f54bbf3704c3736 100644
+index e1216d412c6e67c4376f2cc7ccd7f16f58afd2de..13877613f3e884ba5a8ffe9123e8b2152495e013 100644
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
 @@ -260,7 +260,7 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
@@ -6446,7 +6446,7 @@ index 12ac6028c09e83a254e45e20c74de13958e7be83..9e712420bab661f80a76ea9e9f54bbf3
      // Purpur end - Ridables
  
 @@ -1093,6 +1093,22 @@ public class Villager extends AbstractVillager implements VillagerDataHolder, Re
-         } finally { io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held); } // Swift - async entities: serialise shared-state writes
+         } finally { io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held); } // FastPaper - async entities: serialise shared-state writes
      }
  
 +    // Leaf start - Use UUID for cure reputation
@@ -7719,7 +7719,7 @@ index 523366968c6959bded03cfb81c60d6fcc30d38a4..0cfd1530a33bacb1c254283a3736ebac
          final LongSet visitedBlocks, final Vec3 deltaMove, final AABB aabbAtTarget, final BlockGetter.BlockStepVisitor visitor
      ) {
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321cc898d8e 100644
+index 15b58d6906bb549ff8e992477c258fd784a21408..8c9c5ed3f1b26f27ceca6c4fe5defc80c2f7d02d 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -182,6 +182,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -7735,7 +7735,7 @@ index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321
      }
  
 +    // Leaf start - thread unsafe chunk map
-+    // FastPaper start - Swift async entities: the non-sync map and its single-entry cache are only safe on their owning thread
++    // FastPaper start - async entities: the non-sync map and its single-entry cache are only safe on their owning thread
 +    public final @Nullable LevelChunk getChunkAtIfLoadedUnchecked(final int x, final int z) {
 +        final net.minecraft.server.level.ServerChunkCache source = ((ServerLevel) this).getChunkSource();
 +        final long key = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z);
@@ -7746,7 +7746,7 @@ index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321
 +        LevelChunk chunk = this.getChunkAtIfLoadedUnchecked(x >> 4, z >> 4);
 +        return chunk == null ? null : chunk.getBlockStateFinal(x, y, z);
 +    }
-+    // FastPaper end - Swift async entities
++    // FastPaper end - async entities
 +    // Leaf end - thread unsafe chunk map
      // Paper start - if loaded
      @Nullable
@@ -7771,14 +7771,14 @@ index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321
 +    // Leaf start - propagate block destruction cancellation
      @Override
 -    public boolean destroyBlock(final BlockPos pos, boolean dropResources, final @Nullable Entity breaker, final int updateLimit) {
--        final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes // Paper - make dropResources non-final
+-        final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async entities: serialise shared-state writes // Paper - make dropResources non-final
 +    public boolean destroyBlock(final BlockPos pos, boolean dropResources, final @Nullable Entity breaker, final int updateLimit) { // Paper - make dropResources non-final
 +        return this.destroyBlockWithResult(pos, dropResources, breaker, updateLimit).isChanged();
 +    }
 +
 +    @Override
 +    public LevelWriter.DestroyBlockResult destroyBlockWithResult(final BlockPos pos, boolean dropResources, final @Nullable Entity breaker, final int updateLimit) {
-+        final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes
++        final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async entities: serialise shared-state writes
          BlockState blockState = this.getBlockState(pos);
          if (blockState.isAir()) {
 -            return false;
@@ -7801,7 +7801,7 @@ index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321
  
 -        return destroyed;
 +        return destroyed ? LevelWriter.DestroyBlockResult.CHANGED : LevelWriter.DestroyBlockResult.UNCHANGED;
-         } finally { io.papermc.paper.swift.async.SwiftAsync.unlock(swift$held); } // Swift - async entities: serialise shared-state writes
+         } finally { io.papermc.paper.fastpaper.async.FastPaperAsync.unlock(fastpaper$held); } // FastPaper - async entities: serialise shared-state writes
      }
 +    // Leaf end - propagate block destruction cancellation
  
@@ -7833,7 +7833,7 @@ index 8f5624857c183b6d95dbca3cff741535680524cc..a794e79984e935310d05d13dcbe24321
  
 +    // Leaf start - optimize fluid state access
 +    public final @Nullable FluidState getFluidStateIfLoadedUnchecked(final int x, final int y, final int z) {
-+        LevelChunk chunkAt = this.getChunkAtIfLoadedUnchecked(x >> 4, z >> 4); // FastPaper - Swift async entities: owner-thread check
++        LevelChunk chunkAt = this.getChunkAtIfLoadedUnchecked(x >> 4, z >> 4); // FastPaper - async entities: owner-thread check
 +        return chunkAt == null ? null : chunkAt.getFluidStateFinal(x, y, z);
 +    }
 +    // Leaf end - optimize fluid state access
@@ -7957,7 +7957,7 @@ index dd58383b5838230c918c5754a213a6c7fcb3cd5d..0fe109564ca16c346f16eacaf55cd46c
          return false;
      }
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 6133b3451f882afdd670b14c2f112483763f0260..8e689e2cac99c2c3e1d3d32692374d46bf080f50 100644
+index ce46829b511db6eed5fb565b89b6c034cdc612b0..592d10580af2b11ecafbfff13a0ce836e4d3887e 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -72,6 +72,7 @@ public final class NaturalSpawner {
@@ -8234,7 +8234,7 @@ index 6133b3451f882afdd670b14c2f112483763f0260..8e689e2cac99c2c3e1d3d32692374d46
 @@ -498,7 +605,7 @@ public final class NaturalSpawner {
              return mobsAt(level, structureManager, generator, mobCategory, pos).getRandom(random);
          }
-         // Swift end
+         // FastPaper end
 -        Holder<Biome> biome = level.getBiome(pos);
 +        Holder<Biome> biome = org.dreeam.leaf.config.modules.opt.OptimizeBiome.mobSpawn ? level.getBiomeCached(null, pos) : level.getBiome(pos); // Leaf - cache getBiome
          return mobCategory == MobCategory.WATER_AMBIENT && biome.is(BiomeTags.REDUCED_WATER_AMBIENT_SPAWNS) && random.nextFloat() < 0.98F
@@ -8491,7 +8491,7 @@ index e355f7c04aefed172776edfccc584f112808e3d7..24e8ebd447ad7a232c39d5cd17c9dd80
          final ChunkPos pos, final Structure structure, final StructurePlacement placement, final boolean createReference
      ) {
 diff --git a/net/minecraft/world/level/biome/BiomeManager.java b/net/minecraft/world/level/biome/BiomeManager.java
-index 7b3c72f50ef1b7d71a1a007f634808b2cd972bc4..f54104d6e6703a9431e6ed2b4f9b12d8d10bdd77 100644
+index 7b3c72f50ef1b7d71a1a007f634808b2cd972bc4..e3d9751aab072ddbcce44e51ee406888f6816e3a 100644
 --- a/net/minecraft/world/level/biome/BiomeManager.java
 +++ b/net/minecraft/world/level/biome/BiomeManager.java
 @@ -16,10 +16,23 @@ public class BiomeManager {
@@ -8528,7 +8528,7 @@ index 7b3c72f50ef1b7d71a1a007f634808b2cd972bc4..f54104d6e6703a9431e6ed2b4f9b12d8
 +    public Holder<Biome> getBiomeCached(final net.minecraft.world.level.chunk.@org.jspecify.annotations.Nullable LevelChunk chunk, final BlockPos pos) {
 +        // The cache's two arrays are written without synchronisation, so it is only used while one thread
 +        // ticks the world; during parallel entity ticking a lookup could pair one position with another's biome.
-+        if (biomeCache == null || io.papermc.paper.swift.async.SwiftAsync.parallel) {
++        if (biomeCache == null || io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) {
 +            return getBiome(pos);
 +        }
 +        int xMinus2 = pos.getX() - 2;
@@ -8597,7 +8597,7 @@ index 7b3c72f50ef1b7d71a1a007f634808b2cd972bc4..f54104d6e6703a9431e6ed2b4f9b12d8
      }
  }
 diff --git a/net/minecraft/world/level/biome/MobSpawnSettings.java b/net/minecraft/world/level/biome/MobSpawnSettings.java
-index 9a260edb191df7553f92243a1b4d792d99f2b8d6..f488c64d5a6b76e3f60bd196d6d17797f93c9afb 100644
+index 5ef9ac89b7d2f8c57ec78724406c34a759e6f6bd..0f1a9b47c8332943a0d8a7e0a28f7fa36962bc80 100644
 --- a/net/minecraft/world/level/biome/MobSpawnSettings.java
 +++ b/net/minecraft/world/level/biome/MobSpawnSettings.java
 @@ -60,7 +60,7 @@ public class MobSpawnSettings {
@@ -8607,7 +8607,7 @@ index 9a260edb191df7553f92243a1b4d792d99f2b8d6..f488c64d5a6b76e3f60bd196d6d17797
 -        this.spawnsByCategory = ImmutableMap.copyOf(spawnsByCategory);
 +        this.spawnsByCategory = com.google.common.collect.Maps.immutableEnumMap(spawnsByCategory); // Leaf - optimize mob spawning
          this.mobSpawnCosts = ImmutableMap.copyOf(mobSpawnCosts);
-         io.papermc.paper.swift.spawn.SpawnCosts.register(this.mobSpawnCosts.keySet()); // Swift - skip spawn cost lookups that can only be null
+         io.papermc.paper.fastpaper.spawn.SpawnCosts.register(this.mobSpawnCosts.keySet()); // FastPaper - skip spawn cost lookups that can only be null
      }
 diff --git a/net/minecraft/world/level/block/BaseCoralPlantTypeBlock.java b/net/minecraft/world/level/block/BaseCoralPlantTypeBlock.java
 index ba7bc939b5eab5a182fb9ca161e4800bb1bd4a1d..fe8cc752d2f3e85f5ecd19ac06d182b0f2dca2e3 100644
@@ -13313,7 +13313,7 @@ index 21d969b49e22c00f456befc7bea25a927de6f2fb..745cc35d9591003908a0c571ffecbe25
                  PathType pathType = context.getPathTypeFromState(reusablePos.getX(), reusablePos.getY(), reusablePos.getZ());
                  if (pathType == PathType.BLOCKED) {
 diff --git a/net/minecraft/world/level/pathfinder/PathTypeCache.java b/net/minecraft/world/level/pathfinder/PathTypeCache.java
-index 15f32bdaafb0fa24c052bfe0a40a4b0a031947c3..f6994d07c2e7921b468072eab96a754e7c176dd9 100644
+index 02f8a6cce7a815d41b511b592dde7498600f0c98..4bbfd026c739984dfa89f51e6888626d45899444 100644
 --- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
 +++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
 @@ -30,7 +30,7 @@ public class PathTypeCache {
@@ -13322,7 +13322,7 @@ index 15f32bdaafb0fa24c052bfe0a40a4b0a031947c3..f6994d07c2e7921b468072eab96a754e
      private PathType compute(final BlockGetter level, final BlockPos pos, final int index, final long key) {
 -        PathType pathType = WalkNodeEvaluator.getPathTypeFromState(level, pos);
 +        PathType pathType = WalkNodeEvaluator.leaf$pathType(level, pos); // Leaf - Cache block state tags
-         this.entries[index] = new Entry(key, pathType); // Swift
+         this.entries[index] = new Entry(key, pathType); // FastPaper
          return pathType;
      }
 diff --git a/net/minecraft/world/level/pathfinder/PathfindingContext.java b/net/minecraft/world/level/pathfinder/PathfindingContext.java
@@ -13361,7 +13361,7 @@ index 355142be30daaa00809cd77e99857dc812c3d791..a4fa389670f3f4ac6df5d2d95aa14884
              if (hasMalus(nodes.get(direction)) && hasMalus(nodes.get(secondDirection))) {
                  Node diagonalNode = this.findAcceptedNode(
 diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-index 28ff209acfe72329e6fb7391e8bde17d0a25c1cb..a3c8f2f27c18bd764ae17b503168661b20b53705 100644
+index ff920681af7be0c6d1458edbf394ad00a10dca3f..7b55c0f44cf06130edc40d0e1a59fb96709891ef 100644
 --- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 +++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 @@ -149,7 +149,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {

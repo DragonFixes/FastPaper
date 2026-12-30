@@ -2171,12 +2171,12 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
 
     // SparklyPaper - optimize canSee checks
     // The check in ChunkMap#updatePlayer already rejects if it is the same entity, so we don't need to check it twice, especially because CraftPlayer's equals check is a bit expensive
-    // Swift start - tracker visibility fast path (patch 0258)
+    // FastPaper start - tracker visibility fast path (patch 0258)
     /** True while some plugin has hidden or shown an entity to this player against that entity's default. */
-    public boolean swift$hasVisibilityOverrides() {
+    public boolean fastpaper$hasVisibilityOverrides() {
         return !this.invertedVisibilityEntities.isEmpty();
     }
-    // Swift end - tracker visibility fast path
+    // FastPaper end - tracker visibility fast path
 
     public boolean canSeeChunkMapUpdatePlayer(org.bukkit.entity.Entity entity) {
         return entity.isVisibleByDefault() ^ (!invertedVisibilityEntities.isEmpty() && this.invertedVisibilityEntities.containsKey(entity.getUniqueId())); // SPIGOT-7312: Can always see self // SparklyPaper - optimize canSee checks

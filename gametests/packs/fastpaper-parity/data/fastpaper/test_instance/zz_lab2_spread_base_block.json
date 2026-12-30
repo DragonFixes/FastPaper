@@ -1,0 +1,1 @@
+{ "type": "minecraft:function", "function": "fastpaper:lab2_spread_base_block", "environment": "fastpaper:default", "structure": "fastpaper:platform", "max_ticks": 100, "setup_ticks": 0, "required": true }

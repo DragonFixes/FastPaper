@@ -29,10 +29,10 @@ public final class LevelVisibility {
     private static final long URGENT_SYNC_BUDGET_NANOS = 15_000_000L;
 
     /**
-     * {@code swift.lazyVisibilityMasks}: chunks that load away from every player are not read until a player comes near.
+     * {@code fastpaper.lazyVisibilityMasks}: chunks that load away from every player are not read until a player comes near.
      * An unread chunk counts as missing, which hides more and never less.
      */
-    private static final boolean LAZY_MASKS = Boolean.parseBoolean(System.getProperty("swift.lazyVisibilityMasks", "true"));
+    private static final boolean LAZY_MASKS = Boolean.parseBoolean(System.getProperty("fastpaper.lazyVisibilityMasks", "true"));
     /**
      * Chunks read around a player beyond the send distance. A sweep looks 2 chunks beyond it and ground heights depend on
      * one more; the last one covers movement within a tick.

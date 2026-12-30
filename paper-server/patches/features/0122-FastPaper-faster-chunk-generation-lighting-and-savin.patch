@@ -5,15 +5,15 @@ Subject: [PATCH] FastPaper: faster chunk generation, lighting and saving
 
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
-index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674bb6c160ba 100644
+index e31ccc9aea6149c45c7435471cadc3a75dbfbe4c..ef2725c991be830afdb2703d6a2310e5d067118e 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkTaskScheduler.java
 @@ -674,6 +674,9 @@ public final class ChunkTaskScheduler {
          return this.schedule(chunkX, chunkZ, targetStatus, chunkHolder, allTasks, chunkHolder.getEffectivePriority(Priority.NORMAL));
      }
  
-+    /** Swift - {@code swift.scheduleNeighbourReuse}: one holder lookup per neighbour when a generation step is scheduled. */
-+    private static final boolean SCHEDULE_NEIGHBOUR_REUSE = Boolean.parseBoolean(System.getProperty("swift.scheduleNeighbourReuse", "true"));
++    /** FastPaper - {@code fastpaper.scheduleNeighbourReuse}: one holder lookup per neighbour when a generation step is scheduled. */
++    private static final boolean SCHEDULE_NEIGHBOUR_REUSE = Boolean.parseBoolean(System.getProperty("fastpaper.scheduleNeighbourReuse", "true"));
 +
      // rets new task scheduled for the _specified_ chunk
      // note: this must hold the scheduling lock
@@ -22,12 +22,12 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
          );
  
          boolean unGeneratedNeighbours = false;
-+        // Swift start - reuse the neighbour holders of the status check: the scheduling lock is held from the check to
++        // FastPaper start - reuse the neighbour holders of the status check: the scheduling lock is held from the check to
 +        // the gather below, and holders in the locked area are only added or removed under it
 +        final int neighbourDiameter = 2 * neighbourReadRadius + 1;
 +        final NewChunkHolder[] checkedNeighbours = SCHEDULE_NEIGHBOUR_REUSE && neighbourReadRadius > 0
 +            ? new NewChunkHolder[neighbourDiameter * neighbourDiameter] : null;
-+        // Swift end - reuse the neighbour holders of the status check
++        // FastPaper end - reuse the neighbour holders of the status check
  
          if (neighbourReadRadius > 0) {
              final ChunkMap chunkMap = this.world.getChunkSource().chunkMap;
@@ -35,7 +35,7 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
                  final int radius = Math.max(Math.abs(x), Math.abs(z));
                  final ChunkStatus requiredNeighbourStatus = ((ChunkSystemChunkStep)(Object)chunkStep).moonrise$getRequiredStatusAtRadius(radius);
  
-+                // Swift start - reuse the neighbour holders of the status check
++                // FastPaper start - reuse the neighbour holders of the status check
 +                final NewChunkHolder neighbour = this.chunkHolderManager.getChunkHolder(chunkX + x, chunkZ + z);
 +                if (checkedNeighbours != null) {
 +                    checkedNeighbours[(x + neighbourReadRadius) + (z + neighbourReadRadius) * neighbourDiameter] = neighbour;
@@ -44,7 +44,7 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
 -                        chunkX + x, chunkZ + z, requiredNeighbourStatus, chunkHolder, allTasks, requestedPriority
 +                        chunkX + x, chunkZ + z, neighbour, requiredNeighbourStatus, chunkHolder, allTasks, requestedPriority
                  );
-+                // Swift end - reuse the neighbour holders of the status check
++                // FastPaper end - reuse the neighbour holders of the status check
              }
          }
  
@@ -54,7 +54,7 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
                  .create(chunkX, chunkZ, neighbourReadRadius, (final int nx, final int nz) -> {
 -                    final NewChunkHolder holder = nx == chunkX && nz == chunkZ ? chunkHolder : this.chunkHolderManager.getChunkHolder(nx, nz);
 +                    final NewChunkHolder holder = nx == chunkX && nz == chunkZ ? chunkHolder
-+                        // Swift - reuse the neighbour holders of the status check
++                        // FastPaper - reuse the neighbour holders of the status check
 +                        : checkedNeighbours != null ? checkedNeighbours[(nx - chunkX + neighbourReadRadius) + (nz - chunkZ + neighbourReadRadius) * neighbourDiameter]
 +                        : this.chunkHolderManager.getChunkHolder(nx, nz);
                      chunkHolderNeighbours.add(holder);
@@ -65,7 +65,7 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
  
      // rets true if the neighbour is not at the required status, false otherwise
 -    private boolean checkNeighbour(final int chunkX, final int chunkZ, final ChunkStatus requiredStatus, final NewChunkHolder center,
-+    private boolean checkNeighbour(final int chunkX, final int chunkZ, final NewChunkHolder chunkHolder, final ChunkStatus requiredStatus, final NewChunkHolder center, // Swift - reuse the neighbour holders of the status check
++    private boolean checkNeighbour(final int chunkX, final int chunkZ, final NewChunkHolder chunkHolder, final ChunkStatus requiredStatus, final NewChunkHolder center, // FastPaper - reuse the neighbour holders of the status check
                                     final List<ChunkProgressionTask> tasks, final Priority minPriority) {
 -        final NewChunkHolder chunkHolder = this.chunkHolderManager.getChunkHolder(chunkX, chunkZ);
 -
@@ -73,7 +73,7 @@ index 56edb1bb0c04c4671a8e1e2c373a7222211d651f..c2808d56c0bcfc5168364dd7f23c674b
              throw new IllegalStateException("Missing chunkholder when required");
          }
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
-index 8c4a7ee3797f4e234b173fe5ce644c6118464b77..4b6c8134cea9042cc2cbd48a32556ba1d7370bdd 100644
+index 91a8988c912701d270adfa1ebc3f48d8bd892e6f..b8788c15072a2342c0590ae9c45535f02b1a7bc0 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
 @@ -1725,6 +1725,12 @@ public final class NewChunkHolder {
@@ -90,30 +90,30 @@ index 8c4a7ee3797f4e234b173fe5ce644c6118464b77..4b6c8134cea9042cc2cbd48a32556ba1
              final SerializableChunkData chunkData;
  
 diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
-index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afbd785029f 100644
+index 29563672f4b0e5e13625193125656549b4eba010..f3ed7027f68a21e39e6eb0bc8b2cad7860b0a912 100644
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/BlockStarLightEngine.java
 @@ -125,6 +125,23 @@ public final class BlockStarLightEngine extends StarLightEngine {
      @Override
      protected int calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
                                        final int expect) {
-+        // Swift start - light edge shortcut
-+        if (SWIFT_LIGHT_EDGE_SHORTCUT && expect == 0 && this.swift$staysDark(worldX, worldY, worldZ)) {
-+            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
-+                io.papermc.paper.swift.SwiftVerify.checked();
-+                final int full = this.swift$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
++        // FastPaper start - light edge shortcut
++        if (FASTPAPER_LIGHT_EDGE_SHORTCUT && expect == 0 && this.fastpaper$staysDark(worldX, worldY, worldZ)) {
++            if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
++                io.papermc.paper.fastpaper.FastPaperVerify.checked();
++                final int full = this.fastpaper$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
 +                if (full != 0) {
-+                    io.papermc.paper.swift.SwiftVerify.mismatch("lightEdgeShortcut", "level " + full + " at " + worldX + " " + worldY + " " + worldZ);
++                    io.papermc.paper.fastpaper.FastPaperVerify.mismatch("lightEdgeShortcut", "level " + full + " at " + worldX + " " + worldY + " " + worldZ);
 +                }
 +            }
 +            return 0;
 +        }
-+        return this.swift$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
++        return this.fastpaper$calculateLightValue(lightAccess, worldX, worldY, worldZ, expect);
 +    }
 +
-+    private int swift$calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
++    private int fastpaper$calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
 +                                          final int expect) {
-+        // Swift end - light edge shortcut
++        // FastPaper end - light edge shortcut
          this.recalcCenterPos.set(worldX, worldY, worldZ);
  
          final BlockState centerState = this.getBlockState(worldX, worldY, worldZ);
@@ -121,35 +121,35 @@ index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afb
          return level;
      }
  
-+    // Swift start - light edge shortcut
++    // FastPaper start - light edge shortcut
 +    // section index of the last answer and whether that section has no light source in its palette; valid between
 +    // two calls of checkChunkEdge
-+    private int swift$sourceSection = -1;
-+    private boolean swift$noSources;
++    private int fastpaper$sourceSection = -1;
++    private boolean fastpaper$noSources;
 +
 +    @Override
 +    protected void checkChunkEdge(final LightChunkGetter lightAccess, final ChunkAccess chunk, final int chunkX, final int chunkY, final int chunkZ) {
-+        this.swift$sourceSection = -1;
++        this.fastpaper$sourceSection = -1;
 +        super.checkChunkEdge(lightAccess, chunk, chunkX, chunkY, chunkZ);
-+        this.swift$sourceSection = -1;
++        this.fastpaper$sourceSection = -1;
 +    }
 +
 +    // true if the block emits no light and none of its neighbours has light left to pass on
-+    private boolean swift$staysDark(final int worldX, final int worldY, final int worldZ) {
++    private boolean fastpaper$staysDark(final int worldX, final int worldY, final int worldZ) {
 +        for (final AxisDirection direction : AXIS_DIRECTIONS) {
 +            if (this.getLightLevel(worldX + direction.x, worldY + direction.y, worldZ + direction.z) > 1) {
 +                return false;
 +            }
 +        }
 +        final int sectionIndex = (worldX >> 4) + 5 * (worldZ >> 4) + (5 * 5) * (worldY >> 4) + this.chunkSectionIndexOffset;
-+        if (sectionIndex != this.swift$sourceSection) {
++        if (sectionIndex != this.fastpaper$sourceSection) {
 +            final LevelChunkSection section = this.sectionCache[sectionIndex];
-+            this.swift$noSources = section == null || section.hasOnlyAir() || !section.maybeHas(PlatformHooks.get().maybeHasLightEmission());
-+            this.swift$sourceSection = sectionIndex;
++            this.fastpaper$noSources = section == null || section.hasOnlyAir() || !section.maybeHas(PlatformHooks.get().maybeHasLightEmission());
++            this.fastpaper$sourceSection = sectionIndex;
 +        }
-+        return this.swift$noSources;
++        return this.fastpaper$noSources;
 +    }
-+    // Swift end - light edge shortcut
++    // FastPaper end - light edge shortcut
 +
      @Override
      protected void propagateBlockChanges(final LightChunkGetter lightAccess, final ChunkAccess atChunk, final Set<BlockPos> positions) {
@@ -158,12 +158,12 @@ index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afb
          this.performLightDecrease(lightAccess);
      }
  
-+    // Swift start - light source scan
-+    /** {@code swift.lightSourceScan}: light sources are found by palette index instead of looking up every block. */
-+    private static final boolean SWIFT_LIGHT_SOURCE_SCAN = Boolean.parseBoolean(System.getProperty("swift.lightSourceScan", "true"));
++    // FastPaper start - light source scan
++    /** {@code fastpaper.lightSourceScan}: light sources are found by palette index instead of looking up every block. */
++    private static final boolean FASTPAPER_LIGHT_SOURCE_SCAN = Boolean.parseBoolean(System.getProperty("fastpaper.lightSourceScan", "true"));
 +
 +    /** Adds the section's light sources in index order; false if its values are not palette indices. */
-+    private static boolean swift$scanSources(final PalettedContainer.Data<BlockState> data, final int offX, final int offY, final int offZ,
++    private static boolean fastpaper$scanSources(final PalettedContainer.Data<BlockState> data, final int offX, final int offY, final int offZ,
 +                                             final List<BlockPos> sources) {
 +        final net.minecraft.util.BitStorage storage = data.storage();
 +        final int bits = storage.getBits();
@@ -188,7 +188,7 @@ index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afb
 +        }
 +        return true;
 +    }
-+    // Swift end - light source scan
++    // FastPaper end - light source scan
 +
      protected List<BlockPos> getSources(final LightChunkGetter lightAccess, final ChunkAccess chunk) {
          final List<BlockPos> sources = new ArrayList<>();
@@ -197,16 +197,16 @@ index 29563672f4b0e5e13625193125656549b4eba010..4cbee1f341ca4da42f390c762df33afb
              final int offY = sectionY << 4;
  
              final BlockPos.MutableBlockPos mutablePos = this.lightEmissionPos;
-+            // Swift start - light source scan
-+            if (SWIFT_LIGHT_SOURCE_SCAN && swift$scanSources(states.data, offX, offY, offZ, sources)) {
++            // FastPaper start - light source scan
++            if (FASTPAPER_LIGHT_SOURCE_SCAN && fastpaper$scanSources(states.data, offX, offY, offZ, sources)) {
 +                continue;
 +            }
-+            // Swift end - light source scan
++            // FastPaper end - light source scan
              for (int index = 0; index < (16 * 16 * 16); ++index) {
                  final BlockState state = states.get(index);
                  mutablePos.set(offX | (index & 15), offY | (index >>> 8), offZ | ((index >>> 4) & 15));
 diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
-index d3d1831ff4fabd87d4b18da0b28a0d75d82dfbc7..13ef1792330a3fcda44c9481a70a58a5aec37017 100644
+index d3d1831ff4fabd87d4b18da0b28a0d75d82dfbc7..c09fe6f36f765a7060375684efbf439fa9bf46ba 100644
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/SkyStarLightEngine.java
 @@ -308,15 +308,11 @@ public final class SkyStarLightEngine extends StarLightEngine {
@@ -222,11 +222,11 @@ index d3d1831ff4fabd87d4b18da0b28a0d75d82dfbc7..13ef1792330a3fcda44c9481a70a58a5
 -        } else {
 -            conditionallyOpaqueState = null;
 -        }
-+        // Swift start - light edge shortcut
++        // FastPaper start - light edge shortcut
 +        // The block itself only matters once a neighbour is bright enough to light it, which no neighbour is
 +        // for most positions underground.
-+        BlockState centerState = SWIFT_LIGHT_EDGE_SHORTCUT ? null : this.getBlockState(worldX, worldY, worldZ);
-+        // Swift end - light edge shortcut
++        BlockState centerState = FASTPAPER_LIGHT_EDGE_SHORTCUT ? null : this.getBlockState(worldX, worldY, worldZ);
++        // FastPaper end - light edge shortcut
  
          int level = 0;
  
@@ -234,35 +234,35 @@ index d3d1831ff4fabd87d4b18da0b28a0d75d82dfbc7..13ef1792330a3fcda44c9481a70a58a5
                  continue;
              }
  
-+            // Swift start - light edge shortcut
++            // FastPaper start - light edge shortcut
 +            if (centerState == null) {
 +                centerState = this.getBlockState(worldX, worldY, worldZ);
 +            }
 +            final int opacity = Math.max(1, centerState.getLightDampening());
 +            final BlockState conditionallyOpaqueState = ((StarlightAbstractBlockState)centerState).starlight$isConditionallyFullOpaque() ? centerState : null;
-+            // Swift end - light edge shortcut
++            // FastPaper end - light edge shortcut
 +
              final BlockState neighbourState = this.getBlockState(offX, offY, offZ);
  
              if (((StarlightAbstractBlockState)neighbourState).starlight$isConditionallyFullOpaque()) {
 diff --git a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
-index b7a2ea42eb457cfb28a49094fe8dd1dfd6dbc417..1dd5ba3216ea4b5978330e370c52635ca1aa89c4 100644
+index b7a2ea42eb457cfb28a49094fe8dd1dfd6dbc417..18da24040b9015ecc707451c1645088214e170a0 100644
 --- a/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
 +++ b/ca/spottedleaf/moonrise/patches/starlight/light/StarLightEngine.java
 @@ -456,6 +456,11 @@ public abstract class StarLightEngine {
      protected abstract int calculateLightValue(final LightChunkGetter lightAccess, final int worldX, final int worldY, final int worldZ,
                                                 final int expect);
  
-+    // Swift start - light edge shortcut
-+    /** {@code swift.lightEdgeShortcut}: positions that cannot receive light are checked without reading their block. */
-+    protected static final boolean SWIFT_LIGHT_EDGE_SHORTCUT = Boolean.parseBoolean(System.getProperty("swift.lightEdgeShortcut", "true"));
-+    // Swift end - light edge shortcut
++    // FastPaper start - light edge shortcut
++    /** {@code fastpaper.lightEdgeShortcut}: positions that cannot receive light are checked without reading their block. */
++    protected static final boolean FASTPAPER_LIGHT_EDGE_SHORTCUT = Boolean.parseBoolean(System.getProperty("fastpaper.lightEdgeShortcut", "true"));
++    // FastPaper end - light edge shortcut
 +
      protected final int[] chunkCheckDelayedUpdatesCenter = new int[16 * 16];
      protected final int[] chunkCheckDelayedUpdatesNeighbour = new int[16 * 16];
  
 diff --git a/net/minecraft/server/level/WorldGenRegion.java b/net/minecraft/server/level/WorldGenRegion.java
-index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e26f74af36 100644
+index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..8cacd08738229d2152d647cb6dbd0f58b7e42c13 100644
 --- a/net/minecraft/server/level/WorldGenRegion.java
 +++ b/net/minecraft/server/level/WorldGenRegion.java
 @@ -80,7 +80,7 @@ public class WorldGenRegion implements WorldGenLevel {
@@ -270,7 +270,7 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
      private @Nullable Supplier<String> currentlyGenerating;
      private final AtomicLong subTickCount = new AtomicLong();
 -    private final EnvironmentAttributeSystem environmentAttributes;
-+    private @Nullable EnvironmentAttributeSystem environmentAttributes; // Swift - built on first use (swift.lazyRegionAttributes)
++    private @Nullable EnvironmentAttributeSystem environmentAttributes; // FastPaper - built on first use (fastpaper.lazyRegionAttributes)
      private final BiomeResolver uncachedBiomeResolver;
      private final int centerChunkX;
      private final int centerChunkZ;
@@ -279,11 +279,11 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
          this.centerChunkZ = centerPos.z();
          this.writeRadius = generatingStep.blockStateWriteRadius();
 -        this.environmentAttributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
-+        // Swift start - build the attribute layers on first use (swift.lazyRegionAttributes)
-+        if (!io.papermc.paper.swift.feature.SwiftFeatures.LAZY_REGION_ATTRIBUTES) {
++        // FastPaper start - build the attribute layers on first use (fastpaper.lazyRegionAttributes)
++        if (!io.papermc.paper.fastpaper.feature.FastPaperFeatures.LAZY_REGION_ATTRIBUTES) {
 +            this.environmentAttributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
 +        }
-+        // Swift end - build the attribute layers on first use
++        // FastPaper end - build the attribute layers on first use
      }
  
      public boolean isOldChunkAround(final ChunkPos pos, final int range) {
@@ -291,13 +291,13 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
          return this.getChunk(chunkX, chunkZ).getHeight(type, x & 15, z & 15) + 1;
      }
  
-+    // Swift start - fast ore placement (swift.oreFastPlace)
++    // FastPaper start - fast ore placement (fastpaper.oreFastPlace)
 +    /**
 +     * Whether {@link #getHeight(Heightmap.Types, int, int)} is at least {@code y} in any column of the box, asked one
 +     * chunk at a time: 1 yes, 0 no, -1 when a chunk is outside the write zone, already full or has no such heightmap
 +     * yet, which only the per-column call handles.
 +     */
-+    public int swift$anyColumnReaches(final Heightmap.Types type, final int minX, final int minZ, final int maxX, final int maxZ, final int y) {
++    public int fastpaper$anyColumnReaches(final Heightmap.Types type, final int minX, final int minZ, final int maxX, final int maxZ, final int y) {
 +        for (int chunkX = minX >> 4; chunkX <= maxX >> 4; chunkX++) {
 +            for (int chunkZ = minZ >> 4; chunkZ <= maxZ >> 4; chunkZ++) {
 +                if (!this.isWithinWriteZone(chunkX, chunkZ)) {
@@ -321,7 +321,7 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
 +        }
 +        return 0;
 +    }
-+    // Swift end - fast ore placement
++    // FastPaper end - fast ore placement
 +
      @Override
      public void playSound(
@@ -331,7 +331,7 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
      @Override
      public EnvironmentAttributeReader environmentAttributes() {
 -        return this.environmentAttributes;
-+        // Swift start - build the attribute layers on first use (swift.lazyRegionAttributes)
++        // FastPaper start - build the attribute layers on first use (fastpaper.lazyRegionAttributes)
 +        // The layers depend only on the biome registry, the dimension type and this region's biome manager, none of
 +        // which change during the region's life, so the time of the build does not matter.
 +        EnvironmentAttributeSystem attributes = this.environmentAttributes;
@@ -339,31 +339,31 @@ index 2f01aa468f19a487e0c10db16000b7e71cbb74ad..3a4975925734066291af05ff3b7397e2
 +            this.environmentAttributes = attributes = EnvironmentAttributeSystem.builder().addStaticLayers(this).build();
 +        }
 +        return attributes;
-+        // Swift end - build the attribute layers on first use
++        // FastPaper end - build the attribute layers on first use
      }
  }
 diff --git a/net/minecraft/util/SimpleBitStorage.java b/net/minecraft/util/SimpleBitStorage.java
-index 7b063fafacf032d951069c6a169b65db615fbdfb..f018f9860285582c955a6c620f3ff419b96ba8c4 100644
+index 7b063fafacf032d951069c6a169b65db615fbdfb..9462a492324e4b894545d68569b66f337714c85b 100644
 --- a/net/minecraft/util/SimpleBitStorage.java
 +++ b/net/minecraft/util/SimpleBitStorage.java
 @@ -422,12 +422,30 @@ public class SimpleBitStorage implements BitStorage {
          final int size = this.size;
  
          if (bits <= 6) {
-+            // Swift start - count words holding a single value at once (swift.uniformBlockCounts)
-+            final boolean uniformWords = io.papermc.paper.swift.feature.SwiftFeatures.UNIFORM_BLOCK_COUNTS;
++            // FastPaper start - count words holding a single value at once (fastpaper.uniformBlockCounts)
++            final boolean uniformWords = io.papermc.paper.fastpaper.feature.FastPaperFeatures.UNIFORM_BLOCK_COUNTS;
 +            long lowBits = 0L;
 +            for (int i = 0; i < valuesPerLong; ++i) {
 +                lowBits |= 1L << (i * bits);
 +            }
-+            // Swift end - count words holding a single value at once
++            // FastPaper end - count words holding a single value at once
              final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry[] byPaletteId = new ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry[1 << bits];
              final java.util.List<ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry> ret = new java.util.ArrayList<>(1 << bits);
  
              int index = 0;
  
              for (long value : this.data) {
-+                // Swift start - count words holding a single value at once (swift.uniformBlockCounts)
++                // FastPaper start - count words holding a single value at once (fastpaper.uniformBlockCounts)
 +                // Only for values already in the list, which keeps its first-seen order, and without coordinates.
 +                if (uniformWords && value == (value & mask) * lowBits && index + valuesPerLong <= size) {
 +                    final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry entry = byPaletteId[(int)(value & mask)];
@@ -373,38 +373,38 @@ index 7b063fafacf032d951069c6a169b65db615fbdfb..f018f9860285582c955a6c620f3ff419
 +                        continue;
 +                    }
 +                }
-+                // Swift end - count words holding a single value at once
++                // FastPaper end - count words holding a single value at once
                  int li = 0;
                  do {
                      final int paletteIdx = (int)(value & mask);
 diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
-index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea3c020c2c 100644
+index 86a7f078db6510ee9a499cdaf2c99145b8a4e2ea..b988ddfcac23bfcd65fb02b2fe49e8422a742275 100644
 --- a/net/minecraft/world/level/biome/Climate.java
 +++ b/net/minecraft/world/level/biome/Climate.java
 @@ -368,6 +368,258 @@ public class Climate {
          }
          // Paper end - optimise chunk generation
  
-+        // Swift start - climate columns (swift.climateColumns)
-+        private static final int SWIFT_MAX_DEPTHS = 8;
-+        private volatile @Nullable SwiftColumnTree<T> swift$columnTree;
-+        private volatile boolean swift$noColumnTree;
++        // FastPaper start - climate columns (fastpaper.climateColumns)
++        private static final int FASTPAPER_MAX_DEPTHS = 8;
++        private volatile @Nullable FastPaperColumnTree<T> fastpaper$columnTree;
++        private volatile boolean fastpaper$noColumnTree;
 +
 +        /** A column search for {@code columns} quart columns, or null when this tree is too small or has too many depth ranges. */
-+        public @Nullable SwiftColumnSearch swift$columnSearch(final int columns) {
-+            SwiftColumnTree<T> tree = this.swift$columnTree;
++        public @Nullable FastPaperColumnSearch fastpaper$columnSearch(final int columns) {
++            FastPaperColumnTree<T> tree = this.fastpaper$columnTree;
 +            if (tree == null) {
-+                if (this.swift$noColumnTree) {
++                if (this.fastpaper$noColumnTree) {
 +                    return null;
 +                }
-+                tree = this.root instanceof Climate.RTree.SubTree<T> subTree ? SwiftColumnTree.create(subTree) : null;
++                tree = this.root instanceof Climate.RTree.SubTree<T> subTree ? FastPaperColumnTree.create(subTree) : null;
 +                if (tree == null) {
-+                    this.swift$noColumnTree = true;
++                    this.fastpaper$noColumnTree = true;
 +                    return null;
 +                }
-+                this.swift$columnTree = tree;
++                this.fastpaper$columnTree = tree;
 +            }
-+            return new SwiftColumnSearch(tree, columns);
++            return new FastPaperColumnSearch(tree, columns);
 +        }
 +
 +        /**
@@ -412,20 +412,20 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +         * share one depth range (the overworld has a handful). A leaf's distance is its cost, the six parameters' part,
 +         * plus the depth part, which is the same for its whole group.
 +         */
-+        private static final class SwiftColumnTree<T> {
-+            private final SwiftColumnNode<T> root;
++        private static final class FastPaperColumnTree<T> {
++            private final FastPaperColumnNode<T> root;
 +            private final long[] minDepth;
 +            private final long[] maxDepth;
 +
-+            private SwiftColumnTree(final SwiftColumnNode<T> root, final long[] minDepth, final long[] maxDepth) {
++            private FastPaperColumnTree(final FastPaperColumnNode<T> root, final long[] minDepth, final long[] maxDepth) {
 +                this.root = root;
 +                this.minDepth = minDepth;
 +                this.maxDepth = maxDepth;
 +            }
 +
-+            private static <T> @Nullable SwiftColumnTree<T> create(final Climate.RTree.SubTree<T> root) {
++            private static <T> @Nullable FastPaperColumnTree<T> create(final Climate.RTree.SubTree<T> root) {
 +                final java.util.ArrayList<Climate.Parameter> depths = new java.util.ArrayList<>();
-+                final SwiftColumnNode<T> node = SwiftColumnNode.create(root, depths, new int[1]);
++                final FastPaperColumnNode<T> node = FastPaperColumnNode.create(root, depths, new int[1]);
 +                if (node == null) {
 +                    return null;
 +                }
@@ -435,31 +435,31 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                    minDepth[i] = depths.get(i).min();
 +                    maxDepth[i] = depths.get(i).max();
 +                }
-+                return new SwiftColumnTree<>(node, minDepth, maxDepth);
++                return new FastPaperColumnTree<>(node, minDepth, maxDepth);
 +            }
 +        }
 +
-+        private static final class SwiftColumnNode<T> {
++        private static final class FastPaperColumnNode<T> {
 +            /** Child-major min/max of temperature, humidity, continentalness, erosion, weirdness and offset. */
 +            private final long[] bounds;
 +            /** Per child: a bit for each depth group with a leaf below it. */
 +            private final int[] groups;
-+            private final @Nullable SwiftColumnNode<T>[] nodes;
++            private final @Nullable FastPaperColumnNode<T>[] nodes;
 +            private final Climate.RTree.@Nullable Leaf<T>[] leaves;
 +            /** Per child leaf: its position in the tree search's visiting order. */
 +            private final int[] order;
 +
 +            @SuppressWarnings("unchecked")
-+            private SwiftColumnNode(final int size) {
++            private FastPaperColumnNode(final int size) {
 +                this.bounds = new long[size * 12];
 +                this.groups = new int[size];
-+                this.nodes = new SwiftColumnNode[size];
++                this.nodes = new FastPaperColumnNode[size];
 +                this.leaves = new Climate.RTree.Leaf[size];
 +                this.order = new int[size];
 +            }
 +
-+            private static <T> @Nullable SwiftColumnNode<T> create(final Climate.RTree.SubTree<T> source, final List<Climate.Parameter> depths, final int[] nextOrder) {
-+                final SwiftColumnNode<T> node = new SwiftColumnNode<>(source.children.length);
++            private static <T> @Nullable FastPaperColumnNode<T> create(final Climate.RTree.SubTree<T> source, final List<Climate.Parameter> depths, final int[] nextOrder) {
++                final FastPaperColumnNode<T> node = new FastPaperColumnNode<>(source.children.length);
 +                for (int c = 0; c < source.children.length; c++) {
 +                    final Climate.RTree.Node<T> child = source.children[c];
 +                    final Climate.Parameter[] space = child.parameterSpace;
@@ -477,7 +477,7 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                        int group = depths.indexOf(space[4]);
 +                        if (group < 0) {
 +                            group = depths.size();
-+                            if (group == SWIFT_MAX_DEPTHS) {
++                            if (group == FASTPAPER_MAX_DEPTHS) {
 +                                return null;
 +                            }
 +                            depths.add(space[4]);
@@ -486,7 +486,7 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                        node.leaves[c] = leaf;
 +                        node.order[c] = nextOrder[0]++;
 +                    } else {
-+                        final SwiftColumnNode<T> below = create((Climate.RTree.SubTree<T>)child, depths, nextOrder);
++                        final FastPaperColumnNode<T> below = create((Climate.RTree.SubTree<T>)child, depths, nextOrder);
 +                        if (below == null) {
 +                            return null;
 +                        }
@@ -502,17 +502,17 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +            private long cost(final int child, final long temperature, final long humidity, final long continentalness, final long erosion, final long weirdness) {
 +                final long[] bounds = this.bounds;
 +                final int b = child * 12;
-+                return io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(temperature, bounds[b], bounds[b + 1])
-+                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(humidity, bounds[b + 2], bounds[b + 3])
-+                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(continentalness, bounds[b + 4], bounds[b + 5])
-+                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(erosion, bounds[b + 6], bounds[b + 7])
-+                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(weirdness, bounds[b + 8], bounds[b + 9])
-+                    + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(0L, bounds[b + 10], bounds[b + 11]);
++                return io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(temperature, bounds[b], bounds[b + 1])
++                    + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(humidity, bounds[b + 2], bounds[b + 3])
++                    + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(continentalness, bounds[b + 4], bounds[b + 5])
++                    + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(erosion, bounds[b + 6], bounds[b + 7])
++                    + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(weirdness, bounds[b + 8], bounds[b + 9])
++                    + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(0L, bounds[b + 10], bounds[b + 11]);
 +            }
 +        }
 +
 +        /** One quart column's climate without depth, and per depth group its first cheapest leaf in visiting order. */
-+        private static final class SwiftColumn<T> {
++        private static final class FastPaperColumn<T> {
 +            private final long temperature;
 +            private final long humidity;
 +            private final long continentalness;
@@ -523,8 +523,8 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +            private final Climate.RTree.@Nullable Leaf<T>[] leaves;
 +
 +            @SuppressWarnings("unchecked")
-+            private SwiftColumn(final SwiftColumnTree<T> tree, final long temperature, final long humidity, final long continentalness,
-+                                final long erosion, final long weirdness, final @Nullable SwiftColumn<T> near) {
++            private FastPaperColumn(final FastPaperColumnTree<T> tree, final long temperature, final long humidity, final long continentalness,
++                                final long erosion, final long weirdness, final @Nullable FastPaperColumn<T> near) {
 +                this.temperature = temperature;
 +                this.humidity = humidity;
 +                this.continentalness = continentalness;
@@ -548,7 +548,7 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                    + Mth.square(space[5].distance(this.weirdness)) + Mth.square(space[6].distance(0L));
 +            }
 +
-+            private void search(final SwiftColumnNode<T> node) {
++            private void search(final FastPaperColumnNode<T> node) {
 +                final long[] costs = this.costs;
 +                for (int c = 0; c < node.groups.length; c++) {
 +                    final long cost = node.cost(c, this.temperature, this.humidity, this.continentalness, this.erosion, this.weirdness);
@@ -579,37 +579,37 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +        }
 +
 +        /**
-+         * Answers like {@link #swift$findNearestWith} for the quarts of one chunk. That search starts from the last leaf
++         * Answers like {@link #fastpaper$findNearestWith} for the quarts of one chunk. That search starts from the last leaf
 +         * returned on the thread and only moves to a strictly nearer one, in tree order, so its answer is the last leaf
 +         * if no leaf is nearer, else the first of the nearest leaves in tree order. The nearest leaf at any depth is
 +         * among the cheapest of each depth group, which is what a column keeps.
 +         * <p>
 +         * A climate whose other values also change with y is noticed at the second quart of a column and searched per quart.
 +         */
-+        public final class SwiftColumnSearch {
-+            private final SwiftColumnTree<T> tree;
-+            private final @Nullable SwiftColumn<T>[] columns;
-+            private @Nullable SwiftColumn<T> lastColumn;
++        public final class FastPaperColumnSearch {
++            private final FastPaperColumnTree<T> tree;
++            private final @Nullable FastPaperColumn<T>[] columns;
++            private @Nullable FastPaperColumn<T> lastColumn;
 +            private boolean variesWithY;
 +
 +            @SuppressWarnings("unchecked")
-+            private SwiftColumnSearch(final SwiftColumnTree<T> tree, final int columns) {
++            private FastPaperColumnSearch(final FastPaperColumnTree<T> tree, final int columns) {
 +                this.tree = tree;
-+                this.columns = new SwiftColumn[columns];
++                this.columns = new FastPaperColumn[columns];
 +            }
 +
 +            public T find(final int slot, final long temperature, final long humidity, final long continentalness, final long erosion,
 +                          final long depth, final long weirdness,
 +                          final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> state) {
-+                SwiftColumn<T> column = slot < 0 || this.variesWithY ? null : this.columns[slot];
++                FastPaperColumn<T> column = slot < 0 || this.variesWithY ? null : this.columns[slot];
 +                if (column == null && slot >= 0 && !this.variesWithY) {
-+                    column = new SwiftColumn<>(this.tree, temperature, humidity, continentalness, erosion, weirdness, this.lastColumn);
++                    column = new FastPaperColumn<>(this.tree, temperature, humidity, continentalness, erosion, weirdness, this.lastColumn);
 +                    this.columns[slot] = column;
 +                    this.lastColumn = column;
 +                }
 +                if (column == null || !column.matches(temperature, humidity, continentalness, erosion, weirdness)) {
 +                    this.variesWithY |= column != null;
-+                    return Climate.RTree.this.swift$findNearestWith(
++                    return Climate.RTree.this.fastpaper$findNearestWith(
 +                        new Climate.TargetPoint(temperature, humidity, continentalness, erosion, depth, weirdness), state);
 +                }
 +                final long[] minDepth = this.tree.minDepth;
@@ -618,7 +618,7 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                int nearest = 0;
 +                for (int group = 0; group < minDepth.length; group++) {
 +                    final long groupDistance = column.costs[group]
-+                        + io.papermc.paper.swift.worldgen.SwiftClimateTree.sq(depth, minDepth[group], maxDepth[group]);
++                        + io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.sq(depth, minDepth[group], maxDepth[group]);
 +                    if (groupDistance < distance || groupDistance == distance && column.orders[group] < column.orders[nearest]) {
 +                        distance = groupDistance;
 +                        nearest = group;
@@ -635,22 +635,22 @@ index 42d06b349208e339dcef01e19877b9244cbb3fc5..8c6876ba06c2c77300f92edff637f4ea
 +                return leaf.value;
 +            }
 +        }
-+        // Swift end - climate columns
++        // FastPaper end - climate columns
 +
          private RTree(final Climate.RTree.Node<T> root) {
              this.root = root;
          }
 diff --git a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
-index 9b713a637bf801af2fab25078fc3ab4228f91ba2..287a8cb5cb040d59b04792d3db5ab85c937e2de9 100644
+index 97c525da606e1a6156764d296b97b20d084063c2..714a5303fa7fd3c8d4c51835681776997702a9a9 100644
 --- a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
 +++ b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
 @@ -92,6 +92,23 @@ public class MultiNoiseBiomeSource extends BiomeSource {
-         if (io.papermc.paper.swift.worldgen.SwiftClimateTree.HOIST_STATE) {
-             final Climate.RTree<Holder<Biome>> tree = this.parameters().swift$index();
-             final io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<Holder<Biome>> state = new io.papermc.paper.swift.worldgen.SwiftClimateTree.ThreadState<>(tree);
-+            // Swift start - climate columns
-+            final Climate.RTree<Holder<Biome>>.SwiftColumnSearch columns = io.papermc.paper.swift.worldgen.SwiftClimateTree.COLUMNS
-+                ? tree.swift$columnSearch(quartSizeX * quartSizeZ) : null;
+         if (io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.HOIST_STATE) {
+             final Climate.RTree<Holder<Biome>> tree = this.parameters().fastpaper$index();
+             final io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.ThreadState<Holder<Biome>> state = new io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.ThreadState<>(tree);
++            // FastPaper start - climate columns
++            final Climate.RTree<Holder<Biome>>.FastPaperColumnSearch columns = io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.COLUMNS
++                ? tree.fastpaper$columnSearch(quartSizeX * quartSizeZ) : null;
 +            if (columns != null) {
 +                return (quartX, quartY, quartZ) -> {
 +                    final int x = quartX - minQuartX;
@@ -664,20 +664,20 @@ index 9b713a637bf801af2fab25078fc3ab4228f91ba2..287a8cb5cb040d59b04792d3db5ab85c
 +                    );
 +                };
 +            }
-+            // Swift end - climate columns
++            // FastPaper end - climate columns
              return (quartX, quartY, quartZ) -> {
                  int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
-                 return tree.swift$findNearestWith(
+                 return tree.fastpaper$findNearestWith(
 diff --git a/net/minecraft/world/level/block/MultifaceSpreader.java b/net/minecraft/world/level/block/MultifaceSpreader.java
-index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd2f98e0a3 100644
+index 0d47600f9463437af76b17ea765f4382a24b288d..9f774b6af373ac1610a33feacd52312201d25f3e 100644
 --- a/net/minecraft/world/level/block/MultifaceSpreader.java
 +++ b/net/minecraft/world/level/block/MultifaceSpreader.java
 @@ -45,6 +45,17 @@ public class MultifaceSpreader {
      }
  
      public long spreadAll(final BlockState state, final LevelAccessor level, final BlockPos pos, final boolean postProcess) {
-+        // Swift start - loops instead of streams (swift.multifaceLoops)
-+        if (io.papermc.paper.swift.feature.SwiftFeatures.MULTIFACE_LOOPS) {
++        // FastPaper start - loops instead of streams (fastpaper.multifaceLoops)
++        if (io.papermc.paper.fastpaper.feature.FastPaperFeatures.MULTIFACE_LOOPS) {
 +            long spread = 0L;
 +            for (final Direction faceDirection : Direction.VALUES) {
 +                if (this.config.canSpreadFrom(state, faceDirection)) {
@@ -686,7 +686,7 @@ index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd
 +            }
 +            return spread;
 +        }
-+        // Swift end - loops instead of streams
++        // FastPaper end - loops instead of streams
          return Direction.stream()
              .filter(faceDirection -> this.config.canSpreadFrom(state, faceDirection))
              .map(faceDirection -> this.spreadFromFaceTowardAllDirections(state, level, pos, faceDirection, postProcess))
@@ -694,8 +694,8 @@ index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd
      private long spreadFromFaceTowardAllDirections(
          final BlockState state, final LevelAccessor level, final BlockPos pos, final Direction startingFace, final boolean postProcess
      ) {
-+        // Swift start - loops instead of streams (swift.multifaceLoops)
-+        if (io.papermc.paper.swift.feature.SwiftFeatures.MULTIFACE_LOOPS) {
++        // FastPaper start - loops instead of streams (fastpaper.multifaceLoops)
++        if (io.papermc.paper.fastpaper.feature.FastPaperFeatures.MULTIFACE_LOOPS) {
 +            long spread = 0L;
 +            for (final Direction spreadDirection : Direction.VALUES) {
 +                if (this.spreadFromFaceTowardDirection(state, level, pos, startingFace, spreadDirection, postProcess).isPresent()) {
@@ -704,19 +704,19 @@ index 0d47600f9463437af76b17ea765f4382a24b288d..68ebee2262518e5b6586d401db90a2fd
 +            }
 +            return spread;
 +        }
-+        // Swift end - loops instead of streams
++        // FastPaper end - loops instead of streams
          return Direction.stream()
              .map(spreadDirection -> this.spreadFromFaceTowardDirection(state, level, pos, startingFace, spreadDirection, postProcess))
              .filter(Optional::isPresent)
 diff --git a/net/minecraft/world/level/chunk/ChunkGenerator.java b/net/minecraft/world/level/chunk/ChunkGenerator.java
-index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c49af8eea8 100644
+index c4b31255cae1f6ba6fb84dfbc329e244bb2c884b..52686ac405b07540187dadf2af195475e828b610 100644
 --- a/net/minecraft/world/level/chunk/ChunkGenerator.java
 +++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
 @@ -106,6 +106,8 @@ public abstract class ChunkGenerator {
          );
      }
  
-+    private final io.papermc.paper.swift.feature.SwiftFeatureIndex swift$featureIndex = new io.papermc.paper.swift.feature.SwiftFeatureIndex(); // Swift - feature indices once per generator
++    private final io.papermc.paper.fastpaper.feature.FastPaperFeatureIndex fastpaper$featureIndex = new io.papermc.paper.fastpaper.feature.FastPaperFeatureIndex(); // FastPaper - feature indices once per generator
 +
      public void validate() {
          this.featuresPerStep.get();
@@ -727,12 +727,12 @@ index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c4
              Registry<Structure> structuresRegistry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
 -            Map<Integer, List<Structure>> structuresByStep = structuresRegistry.stream()
 -                .collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
-+            // Swift start - structures by step once per generator (swift.featureIndexCache)
-+            final boolean swiftIndexCache = io.papermc.paper.swift.feature.SwiftFeatures.FEATURE_INDEX_CACHE;
-+            Map<Integer, List<Structure>> structuresByStep = swiftIndexCache
-+                ? this.swift$featureIndex.structuresByStep(structuresRegistry)
++            // FastPaper start - structures by step once per generator (fastpaper.featureIndexCache)
++            final boolean fastPaperIndexCache = io.papermc.paper.fastpaper.feature.FastPaperFeatures.FEATURE_INDEX_CACHE;
++            Map<Integer, List<Structure>> structuresByStep = fastPaperIndexCache
++                ? this.fastpaper$featureIndex.structuresByStep(structuresRegistry)
 +                : structuresRegistry.stream().collect(Collectors.groupingBy(structure -> structure.step().ordinal()));
-+            // Swift end - structures by step once per generator
++            // FastPaper end - structures by step once per generator
              List<FeatureSorter.StepFeatureData> featureList = this.featuresPerStep.get();
              // Leaf start - Matter - Secure Seed
              WorldgenRandom random = org.dreeam.leaf.config.modules.misc.SecureSeed.enabled
@@ -740,16 +740,16 @@ index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c4
                      // Paper end - optimise chunk generation
                  }
              });
-+            // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip); every biome found, also those
++            // FastPaper start - biome filter without a biome lookup (fastpaper.biomeFilterSkip); every biome found, also those
 +            // the biome source does not list
 +            @SuppressWarnings("unchecked")
-+            final Holder<Biome>[] swiftNearbyBiomes = io.papermc.paper.swift.feature.SwiftFeatures.BIOME_FILTER_SKIP && level instanceof WorldGenRegion
++            final Holder<Biome>[] fastPaperNearbyBiomes = io.papermc.paper.fastpaper.feature.FastPaperFeatures.BIOME_FILTER_SKIP && level instanceof WorldGenRegion
 +                ? possibleBiomes.toArray(new Holder[0]) : null;
-+            // Swift end - biome filter without a biome lookup
++            // FastPaper end - biome filter without a biome lookup
              possibleBiomes.retainAll(this.biomeSource.possibleBiomes());
              int featureStepCount = featureList.size();
              FeaturePlacer placer = new FeaturePlacer(level, this);
-+            placer.swift$setNearbyBiomes(swiftNearbyBiomes, origin.getX(), origin.getZ()); // Swift - biome filter without a biome lookup
++            placer.fastpaper$setNearbyBiomes(fastPaperNearbyBiomes, origin.getX(), origin.getZ()); // FastPaper - biome filter without a biome lookup
  
              try {
                  Registry<PlacedFeature> featureRegistry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
@@ -757,14 +757,14 @@ index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c4
                      }
  
                      if (stepIndex < featureStepCount) {
-+                        // Swift start - feature indices once per generator (swift.featureIndexCache)
-+                        final int[] swiftIndices = swiftIndexCache
-+                            ? this.swift$featureIndex.featuresOfStep(possibleBiomes, stepIndex, featureList, this.generationSettingsGetter)
++                        // FastPaper start - feature indices once per generator (fastpaper.featureIndexCache)
++                        final int[] fastPaperIndices = fastPaperIndexCache
++                            ? this.fastpaper$featureIndex.featuresOfStep(possibleBiomes, stepIndex, featureList, this.generationSettingsGetter)
 +                            : null;
                          IntSet possibleFeaturesThisStep = new IntArraySet();
  
-+                        if (swiftIndices == null || io.papermc.paper.swift.SwiftVerify.ENABLED)
-+                        // Swift end - feature indices once per generator
++                        if (fastPaperIndices == null || io.papermc.paper.fastpaper.FastPaperVerify.ENABLED)
++                        // FastPaper end - feature indices once per generator
                          for (Holder<Biome> biome : possibleBiomes) {
                              List<HolderSet<PlacedFeature>> featuresInBiome = this.generationSettingsGetter.apply(biome).features();
                              if (stepIndex < featuresInBiome.size()) {
@@ -775,28 +775,28 @@ index 9a566185e571e40563019bd686ec96e16eb970cf..e0146e4d0a165140adbed8319517a1c4
 -                        int numberOfFeaturesInStep = possibleFeaturesThisStep.size();
 -                        int[] indexArray = possibleFeaturesThisStep.toIntArray();
 -                        Arrays.sort(indexArray);
-+                        // Swift start - feature indices once per generator
++                        // FastPaper start - feature indices once per generator
 +                        int[] indexArray;
-+                        if (swiftIndices == null || io.papermc.paper.swift.SwiftVerify.ENABLED) {
++                        if (fastPaperIndices == null || io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
 +                            indexArray = possibleFeaturesThisStep.toIntArray();
 +                            Arrays.sort(indexArray);
-+                            if (swiftIndices != null) {
-+                                io.papermc.paper.swift.SwiftVerify.checked();
-+                                if (!Arrays.equals(indexArray, swiftIndices)) {
-+                                    io.papermc.paper.swift.SwiftVerify.mismatch("featureIndexCache", "step " + stepIndex + " in " + centerPos
-+                                        + ": cached " + Arrays.toString(swiftIndices) + ", computed " + Arrays.toString(indexArray));
++                            if (fastPaperIndices != null) {
++                                io.papermc.paper.fastpaper.FastPaperVerify.checked();
++                                if (!Arrays.equals(indexArray, fastPaperIndices)) {
++                                    io.papermc.paper.fastpaper.FastPaperVerify.mismatch("featureIndexCache", "step " + stepIndex + " in " + centerPos
++                                        + ": cached " + Arrays.toString(fastPaperIndices) + ", computed " + Arrays.toString(indexArray));
 +                                }
 +                            }
 +                        } else {
-+                            indexArray = swiftIndices;
++                            indexArray = fastPaperIndices;
 +                        }
 +                        int numberOfFeaturesInStep = indexArray.length;
-+                        // Swift end - feature indices once per generator
++                        // FastPaper end - feature indices once per generator
                          FeatureSorter.StepFeatureData stepFeatureData = featureList.get(stepIndex);
  
                          for (int featureIndex = 0; featureIndex < numberOfFeaturesInStep; featureIndex++) {
 diff --git a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
-index 8e18feb6a8c0311e12e04067145995a1895cd577..80547efd75203fd096b949d984b288367dd617f5 100644
+index 8e18feb6a8c0311e12e04067145995a1895cd577..77b82f30f25558cf134247d4da6bb2e062667d61 100644
 --- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
 +++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
 @@ -608,8 +608,10 @@ public record SerializableChunkData(
@@ -805,10 +805,10 @@ index 8e18feb6a8c0311e12e04067145995a1895cd577..80547efd75203fd096b949d984b28836
              if (chunkSection != null) {
 -                sectionTag.store("block_states", blockStatesCodec, chunkSection.getStates());
 -                sectionTag.store("biomes", biomeCodec, chunkSection.getBiomes());
-+                // Swift start - section NBT without codecs
-+                io.papermc.paper.swift.compression.SwiftSectionNbt.storeBlockStates(sectionTag, chunkSection.getStates(), blockStatesCodec);
-+                io.papermc.paper.swift.compression.SwiftSectionNbt.storeBiomes(sectionTag, chunkSection.getBiomes(), biomeCodec);
-+                // Swift end - section NBT without codecs
++                // FastPaper start - section NBT without codecs
++                io.papermc.paper.fastpaper.compression.FastPaperSectionNbt.storeBlockStates(sectionTag, chunkSection.getStates(), blockStatesCodec);
++                io.papermc.paper.fastpaper.compression.FastPaperSectionNbt.storeBiomes(sectionTag, chunkSection.getBiomes(), biomeCodec);
++                // FastPaper end - section NBT without codecs
              }
  
              if (section.blockLight != null) {
@@ -818,99 +818,99 @@ index 8e18feb6a8c0311e12e04067145995a1895cd577..80547efd75203fd096b949d984b28836
      private static void saveTicks(final CompoundTag levelData, final ChunkAccess.PackedTicks ticksForSerialization) {
 -        levelData.store("block_ticks", BLOCK_TICKS_CODEC, ticksForSerialization.blocks());
 -        levelData.store("fluid_ticks", FLUID_TICKS_CODEC, ticksForSerialization.fluids());
-+        // Swift start - section NBT without codecs
-+        io.papermc.paper.swift.compression.SwiftSectionNbt.storeList(levelData, "block_ticks", BLOCK_TICKS_CODEC, ticksForSerialization.blocks());
-+        io.papermc.paper.swift.compression.SwiftSectionNbt.storeList(levelData, "fluid_ticks", FLUID_TICKS_CODEC, ticksForSerialization.fluids());
-+        // Swift end - section NBT without codecs
++        // FastPaper start - section NBT without codecs
++        io.papermc.paper.fastpaper.compression.FastPaperSectionNbt.storeList(levelData, "block_ticks", BLOCK_TICKS_CODEC, ticksForSerialization.blocks());
++        io.papermc.paper.fastpaper.compression.FastPaperSectionNbt.storeList(levelData, "fluid_ticks", FLUID_TICKS_CODEC, ticksForSerialization.fluids());
++        // FastPaper end - section NBT without codecs
      }
  
      public static ChunkStatus getChunkStatusFromTag(final @Nullable CompoundTag tag) {
 diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
-index 5dc9ae11e5075d2059c28438f9afa39598f92219..1033058d48c5746ca33701bcb5f468e4a27a6085 100644
+index 4e7e70eed0574c320b5f4dea904defd2cd9311fa..37bb9e917c4bb657cbca94126e0a9005857c4263 100644
 --- a/net/minecraft/world/level/levelgen/Aquifer.java
 +++ b/net/minecraft/world/level/levelgen/Aquifer.java
 @@ -165,12 +165,72 @@ public interface Aquifer {
-         private int swift$anchorY;
-         private int swift$anchorZ;
-         private boolean swift$anchorValid;
--        private final int[] swift$anchorIndex = new int[12];
--        private final int[] swift$anchorLocX = new int[12];
--        private final int[] swift$anchorLocY = new int[12];
--        private final int[] swift$anchorLocZ = new int[12];
-+        private int[] swift$anchorIndex = new int[12];
-+        private int[] swift$anchorLocX = new int[12];
-+        private int[] swift$anchorLocY = new int[12];
-+        private int[] swift$anchorLocZ = new int[12];
-+        // Swift start - aquifer anchor table (swift.aquiferAnchorTable): anchors by the grid index of their own cell
-+        private final @Nullable SwiftAnchor @Nullable [] swift$anchors;
+         private int fastpaper$anchorY;
+         private int fastpaper$anchorZ;
+         private boolean fastpaper$anchorValid;
+-        private final int[] fastpaper$anchorIndex = new int[12];
+-        private final int[] fastpaper$anchorLocX = new int[12];
+-        private final int[] fastpaper$anchorLocY = new int[12];
+-        private final int[] fastpaper$anchorLocZ = new int[12];
++        private int[] fastpaper$anchorIndex = new int[12];
++        private int[] fastpaper$anchorLocX = new int[12];
++        private int[] fastpaper$anchorLocY = new int[12];
++        private int[] fastpaper$anchorLocZ = new int[12];
++        // FastPaper start - aquifer anchor table (fastpaper.aquiferAnchorTable): anchors by the grid index of their own cell
++        private final @Nullable FastPaperAnchor @Nullable [] fastpaper$anchors;
 +
-+        private record SwiftAnchor(int[] index, int[] locX, int[] locY, int[] locZ) {
++        private record FastPaperAnchor(int[] index, int[] locX, int[] locY, int[] locZ) {
 +        }
 +
 +        /** Points the current locations at the anchor's; false when they still have to be decoded into them. */
-+        private boolean swift$loadAnchor(final int gridX, final int gridY, final int gridZ) {
-+            if (this.swift$anchors == null) {
++        private boolean fastpaper$loadAnchor(final int gridX, final int gridY, final int gridZ) {
++            if (this.fastpaper$anchors == null) {
 +                return false;
 +            }
 +            final int index = this.getIndex(gridX, gridY, gridZ);
-+            SwiftAnchor anchor = this.swift$anchors[index];
++            FastPaperAnchor anchor = this.fastpaper$anchors[index];
 +            final boolean decoded = anchor != null;
 +            if (!decoded) {
-+                this.swift$anchors[index] = anchor = new SwiftAnchor(new int[12], new int[12], new int[12], new int[12]);
++                this.fastpaper$anchors[index] = anchor = new FastPaperAnchor(new int[12], new int[12], new int[12], new int[12]);
 +            }
-+            this.swift$anchorIndex = anchor.index;
-+            this.swift$anchorLocX = anchor.locX;
-+            this.swift$anchorLocY = anchor.locY;
-+            this.swift$anchorLocZ = anchor.locZ;
++            this.fastpaper$anchorIndex = anchor.index;
++            this.fastpaper$anchorLocX = anchor.locX;
++            this.fastpaper$anchorLocY = anchor.locY;
++            this.fastpaper$anchorLocZ = anchor.locZ;
 +            return decoded;
 +        }
-+        // Swift end - aquifer anchor table
-         private final int[] swift$keys = new int[12]; // Swift - branch-free nearest four (lab/masked-branches)
-         private int swift$m2; // Swift - lazy nearest four (lab)
-+        // Swift start - aquifer column runs (swift.aquiferColumnRun)
++        // FastPaper end - aquifer anchor table
+         private final int[] fastpaper$keys = new int[12]; // FastPaper - branch-free nearest four (lab/masked-branches)
+         private int fastpaper$m2; // FastPaper - lazy nearest four (lab)
++        // FastPaper start - aquifer column runs (fastpaper.aquiferColumnRun)
 +        /** similarity(d1, d2) is below {@link #FLOWING_UPDATE_SIMULARITY} from this difference on: only the nearest status counts. */
-+        private static final int SWIFT_ALONE_DISTANCE = Mth.square(12) - Mth.square(10) + 1;
-+        private final boolean swift$columnRuns = SwiftAquifer.COLUMN_RUN && !SwiftVerify.ENABLED;
-+        private int swift$runX;
-+        private int swift$runZ;
-+        private int swift$runMinY = Integer.MAX_VALUE;
-+        private int swift$runMaxY = Integer.MIN_VALUE;
-+        private Aquifer.@Nullable FluidStatus swift$runStatus;
++        private static final int FASTPAPER_ALONE_DISTANCE = Mth.square(12) - Mth.square(10) + 1;
++        private final boolean fastpaper$columnRuns = FastPaperAquifer.COLUMN_RUN && !FastPaperVerify.ENABLED;
++        private int fastpaper$runX;
++        private int fastpaper$runZ;
++        private int fastpaper$runMinY = Integer.MAX_VALUE;
++        private int fastpaper$runMaxY = Integer.MIN_VALUE;
++        private Aquifer.@Nullable FluidStatus fastpaper$runStatus;
 +
 +        /**
-+         * Records the blocks from {@code blockY} down for which {@code slot} stays nearest by {@link #SWIFT_ALONE_DISTANCE}.
++         * Records the blocks from {@code blockY} down for which {@code slot} stays nearest by {@link #FASTPAPER_ALONE_DISTANCE}.
 +         * One block down changes {@code d(other) - d(slot)} by {@code -2 * (y(slot) - y(other))}, so only lower locations
 +         * catch up. The run ends with the grid anchor, whose 12 locations the distances are for.
 +         */
-+        private void swift$startRun(final int blockX, final int blockY, final int blockZ, final int yAnchor, final int slot, final int distanceSqr) {
++        private void fastpaper$startRun(final int blockX, final int blockY, final int blockZ, final int yAnchor, final int slot, final int distanceSqr) {
 +            int length = blockY - (yAnchor * 12 - 1);
-+            final int slotY = this.swift$anchorLocY[slot];
++            final int slotY = this.fastpaper$anchorLocY[slot];
 +            for (int other = 0; other < 12; other++) {
-+                final int lower = slotY - this.swift$anchorLocY[other];
++                final int lower = slotY - this.fastpaper$anchorLocY[other];
 +                if (lower > 0) {
-+                    final int spare = (this.swift$keys[other] >> 4) - distanceSqr - SWIFT_ALONE_DISTANCE;
++                    final int spare = (this.fastpaper$keys[other] >> 4) - distanceSqr - FASTPAPER_ALONE_DISTANCE;
 +                    if (spare < 2 * lower * length) {
 +                        length = spare / (2 * lower);
 +                    }
 +                }
 +            }
 +            if (length > 0) {
-+                this.swift$runX = blockX;
-+                this.swift$runZ = blockZ;
-+                this.swift$runMinY = blockY - length;
-+                this.swift$runMaxY = blockY;
-+                this.swift$runStatus = this.getAquiferStatus(this.swift$anchorIndex[slot]);
++                this.fastpaper$runX = blockX;
++                this.fastpaper$runZ = blockZ;
++                this.fastpaper$runMinY = blockY - length;
++                this.fastpaper$runMaxY = blockY;
++                this.fastpaper$runStatus = this.getAquiferStatus(this.fastpaper$anchorIndex[slot]);
 +            }
 +        }
-+        // Swift end - aquifer column runs
-         // Swift end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
++        // FastPaper end - aquifer column runs
+         // FastPaper end - reuse the 12 decoded neighbour locations while the grid anchor stays the same
          private final int skipSamplingAboveY;
          private final int minGridX;
 @@ -212,6 +272,7 @@ public interface Aquifer {
              this.aquiferCache = new Aquifer.FluidStatus[totalGridSize];
              this.aquiferLocationCache = new long[totalGridSize];
              Arrays.fill(this.aquiferLocationCache, Long.MAX_VALUE);
-+            this.swift$anchors = SwiftAquifer.ANCHOR_TABLE ? new SwiftAnchor[totalGridSize] : null; // Swift - aquifer anchor table
++            this.fastpaper$anchors = FastPaperAquifer.ANCHOR_TABLE ? new FastPaperAnchor[totalGridSize] : null; // FastPaper - aquifer anchor table
              int maxAdjustedSurfaceLevel = this.adjustSurfaceLevel(
                  this.maxSurfaceLevel(fromGridX(this.minGridX, 0), fromGridZ(this.minGridZ, 0), fromGridX(maxGridX, 9), fromGridZ(maxGridZ, 9))
              );
@@ -918,75 +918,75 @@ index 5dc9ae11e5075d2059c28438f9afa39598f92219..1033058d48c5746ca33701bcb5f468e4
                  return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : Blocks.LAVA.defaultBlockState();
              }
  
-+            // Swift start - aquifer column runs: what the similarity12 < FLOWING_UPDATE_SIMULARITY branch below answers
-+            if (blockY <= this.swift$runMaxY && blockY >= this.swift$runMinY && blockX == this.swift$runX && blockZ == this.swift$runZ) {
++            // FastPaper start - aquifer column runs: what the similarity12 < FLOWING_UPDATE_SIMULARITY branch below answers
++            if (blockY <= this.fastpaper$runMaxY && blockY >= this.fastpaper$runMinY && blockX == this.fastpaper$runX && blockZ == this.fastpaper$runZ) {
 +                this.shouldScheduleFluidUpdate = false;
-+                return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : this.swift$runStatus.at(blockY);
++                return SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? Blocks.AIR.defaultBlockState() : this.fastpaper$runStatus.at(blockY);
 +            }
-+            // Swift end - aquifer column runs
++            // FastPaper end - aquifer column runs
 +
              int xAnchor = gridX(blockX + -5);
              int yAnchor = gridY(blockY + 1);
              int zAnchor = gridZ(blockZ + -5);
 @@ -298,6 +366,7 @@ public interface Aquifer {
-                     || zAnchor != this.swift$anchorZ) {
+                     || zAnchor != this.fastpaper$anchorZ) {
                      int slot = 0;
  
-+                    if (!this.swift$loadAnchor(xAnchor, yAnchor, zAnchor)) // Swift - aquifer anchor table
++                    if (!this.fastpaper$loadAnchor(xAnchor, yAnchor, zAnchor)) // FastPaper - aquifer anchor table
                      for (int x1 = 0; x1 <= 1; x1++) {
                          for (int y1 = -1; y1 <= 1; y1++) {
                              for (int z1 = 0; z1 <= 1; z1++) {
 @@ -358,6 +427,11 @@ public interface Aquifer {
-                     closestIndex2 = this.swift$anchorIndex[15 - (m2 & 15)];
-                     this.swift$m2 = m2;
-                     swift$lazy34 = true;
-+                    // Swift start - aquifer column runs
-+                    if (this.swift$columnRuns && distanceSqr2 - distanceSqr1 >= SWIFT_ALONE_DISTANCE) {
-+                        this.swift$startRun(blockX, blockY, blockZ, yAnchor, 15 - (m1 & 15), distanceSqr1);
+                     closestIndex2 = this.fastpaper$anchorIndex[15 - (m2 & 15)];
+                     this.fastpaper$m2 = m2;
+                     fastpaper$lazy34 = true;
++                    // FastPaper start - aquifer column runs
++                    if (this.fastpaper$columnRuns && distanceSqr2 - distanceSqr1 >= FASTPAPER_ALONE_DISTANCE) {
++                        this.fastpaper$startRun(blockX, blockY, blockZ, yAnchor, 15 - (m1 & 15), distanceSqr1);
 +                    }
-+                    // Swift end - aquifer column runs
++                    // FastPaper end - aquifer column runs
                  } else
-                 // Swift end - lazy nearest four
-                 if (SwiftAquifer.TOP4_KEYS) {
+                 // FastPaper end - lazy nearest four
+                 if (FastPaperAquifer.TOP4_KEYS) {
 diff --git a/net/minecraft/world/level/levelgen/Heightmap.java b/net/minecraft/world/level/levelgen/Heightmap.java
-index 84a1455c153e2ecbfc3e128903dd83ee9a53e952..5d4eb3e7b4df795170dba31cba85010847aa3c91 100644
+index 84a1455c153e2ecbfc3e128903dd83ee9a53e952..0bc70800af19634377488ad4ed9453a8b5edcb7d 100644
 --- a/net/minecraft/world/level/levelgen/Heightmap.java
 +++ b/net/minecraft/world/level/levelgen/Heightmap.java
 @@ -64,6 +64,14 @@ public class Heightmap {
                  allHeightmaps.add(chunk.getOrCreateHeightmapUnprimed(type));
              }
  
-+            // Swift start - prime from the section storage (swift.fastHeightmapPriming)
-+            if (io.papermc.paper.swift.feature.SwiftFeatures.FAST_HEIGHTMAP_PRIMING
++            // FastPaper start - prime from the section storage (fastpaper.fastHeightmapPriming)
++            if (io.papermc.paper.fastpaper.feature.FastPaperFeatures.FAST_HEIGHTMAP_PRIMING
 +                && chunk.getClass() == net.minecraft.world.level.chunk.ProtoChunk.class) {
-+                io.papermc.paper.swift.feature.SwiftHeightmapPriming.prime(chunk, allHeightmaps);
++                io.papermc.paper.fastpaper.feature.FastPaperHeightmapPriming.prime(chunk, allHeightmaps);
 +                return;
 +            }
-+            // Swift end - prime from the section storage
++            // FastPaper end - prime from the section storage
 +
              List<Heightmap> remainingHeightmaps = new ObjectArrayList<>(size);
              int highestSectionPosition = chunk.getHighestSectionPosition() + 16;
              BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
-index 9e4e4381b8083787e2effa757e7bad1c4e13bce5..575c5431fd1e2332664c9ec24562d2b29ce5e598 100644
+index b475f5f0c7817cb1ec09b1f289a3245eca1082af..f18cc1dac57830d62401bb6204622bdac3a1134c 100644
 --- a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
 +++ b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
 @@ -51,6 +51,9 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
          return CODEC;
      }
  
-+    /** {@code swift.interpolateColumns} - a cell's four columns of a row are stepped side by side. Same float operations per column. */
-+    public static volatile boolean SWIFT_INTERPOLATE_COLUMNS = Boolean.parseBoolean(System.getProperty("swift.interpolateColumns", "true")); // Swift - not final: parity tests flip it
++    /** {@code fastpaper.interpolateColumns} - a cell's four columns of a row are stepped side by side. Same float operations per column. */
++    public static volatile boolean FASTPAPER_INTERPOLATE_COLUMNS = Boolean.parseBoolean(System.getProperty("fastpaper.interpolateColumns", "true")); // FastPaper - not final: parity tests flip it
 +
      private record Sampler(DensitySampler input, int cellSizeXz, int cellSizeY, float cellSizeXzInv, float cellSizeYInv) implements DensitySampler {
-         // Swift - lazy section density
+         // FastPaper - lazy section density
          @Override
 @@ -189,6 +192,43 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
                  float v10_ = Mth.lerp(alphaZ, v100, v101);
                  float v11_ = Mth.lerp(alphaZ, v110, v111);
  
-+                // Swift start - interpolate four columns side by side: each keeps its own running sum, as below
-+                if (x0 == 0 && x1 == 3 && SWIFT_INTERPOLATE_COLUMNS) {
++                // FastPaper start - interpolate four columns side by side: each keeps its own running sum, as below
++                if (x0 == 0 && x1 == 3 && FASTPAPER_INTERPOLATE_COLUMNS) {
 +                    final float alpha1 = 1 * this.cellSizeXzInv;
 +                    final float alpha2 = 2 * this.cellSizeXzInv;
 +                    final float alpha3 = 3 * this.cellSizeXzInv;
@@ -1020,40 +1020,40 @@ index 9e4e4381b8083787e2effa757e7bad1c4e13bce5..575c5431fd1e2332664c9ec24562d2b2
 +                    }
 +                    continue;
 +                }
-+                // Swift end - interpolate four columns side by side
++                // FastPaper end - interpolate four columns side by side
 +
                  for (int x = x0; x <= x1; x++) {
                      int outputX = cellOutputX + x;
                      float alphaX = x * this.cellSizeXzInv;
 diff --git a/net/minecraft/world/level/levelgen/feature/OreFeature.java b/net/minecraft/world/level/levelgen/feature/OreFeature.java
-index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241cc3935bd 100644
+index dbd0c0af3c4dded6cf2fc1061f6f6c9c4451fb83..53955bebd863cc9d244c0c645763509af20cf4cc 100644
 --- a/net/minecraft/world/level/levelgen/feature/OreFeature.java
 +++ b/net/minecraft/world/level/levelgen/feature/OreFeature.java
 @@ -2,6 +2,8 @@ package net.minecraft.world.level.levelgen.feature;
  
  import com.mojang.serialization.MapCodec;
- import io.papermc.paper.swift.SwiftVerify; // Swift - shadow verification
-+import io.papermc.paper.swift.feature.SwiftFeatures; // Swift - decoration switches
-+import io.papermc.paper.swift.feature.SwiftOreBits; // Swift - reused tested bits
- import io.papermc.paper.swift.worldgen.SwiftOreHeight; // Swift - build height hoist switch (patch 0260)
+ import io.papermc.paper.fastpaper.FastPaperVerify; // FastPaper - shadow verification
++import io.papermc.paper.fastpaper.feature.FastPaperFeatures; // FastPaper - decoration switches
++import io.papermc.paper.fastpaper.feature.FastPaperOreBits; // FastPaper - reused tested bits
+ import io.papermc.paper.fastpaper.worldgen.FastPaperOreHeight; // FastPaper - build height hoist switch (patch 0260)
  import java.util.BitSet;
  import java.util.List;
 @@ -22,8 +24,184 @@ public class OreFeature extends AbstractOreFeature {
  
      public OreFeature(final List<BlockReplacement> targetStates, final int size, final float discardChanceOnAirExposure) {
          super(targetStates, size, discardChanceOnAirExposure);
-+        // Swift start - fast ore placement
-+        this.swift$targets = targetStates.toArray(new BlockReplacement[0]);
-+        this.swift$stateOnlyTargets = this.getClass() == OreFeature.class && swift$stateOnly(this.swift$targets);
-+        // Swift end - fast ore placement
++        // FastPaper start - fast ore placement
++        this.fastpaper$targets = targetStates.toArray(new BlockReplacement[0]);
++        this.fastpaper$stateOnlyTargets = this.getClass() == OreFeature.class && fastpaper$stateOnly(this.fastpaper$targets);
++        // FastPaper end - fast ore placement
      }
  
-+    // Swift start - fast ore placement (swift.oreFastPlace)
-+    private final BlockReplacement[] swift$targets;
++    // FastPaper start - fast ore placement (fastpaper.oreFastPlace)
++    private final BlockReplacement[] fastpaper$targets;
 +    /** Every target test is a function of the block state alone: no position, no random draw. */
-+    private final boolean swift$stateOnlyTargets;
++    private final boolean fastpaper$stateOnlyTargets;
 +
-+    private static boolean swift$stateOnly(final BlockReplacement[] targets) {
++    private static boolean fastpaper$stateOnly(final BlockReplacement[] targets) {
 +        if (targets.length > Long.SIZE) {
 +            return false;
 +        }
@@ -1079,17 +1079,17 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
 +     * <li>The target tests only read the block state, so their answer for the last hit and the last miss is kept.</li>
 +     * </ul>
 +     */
-+    private boolean swift$placeSpheres(
++    private boolean fastpaper$placeSpheres(
 +        final WorldGenLevel level, final RandomSource random, final double[] data,
 +        final int xStart, final int yStart, final int zStart, final int sizeXZ, final int sizeY
 +    ) {
-+        final BlockReplacement[] targets = this.swift$targets;
++        final BlockReplacement[] targets = this.fastpaper$targets;
 +        final float discard = this.discardChanceOnAirExposure;
 +        final int minY = level.getMinY();
 +        final int maxY = level.getMaxY();
 +        final int strideZ = sizeXZ * sizeY;
 +        final BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
-+        final SwiftOreBits bits = SwiftOreBits.acquire();
++        final FastPaperOreBits bits = FastPaperOreBits.acquire();
 +        double[] ysq = new double[32];
 +        double[] zsq = new double[32];
 +        BlockState miss = null;
@@ -1189,7 +1189,7 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
 +                            }
 +                            for (long left = hitTargets; left != 0L; left &= left - 1L) {
 +                                if (discard <= 0.0F || !(discard >= 1.0F) && random.nextFloat() >= discard
-+                                    || !swift$adjacentToAir(section, getter, orePos, x, y, z)) {
++                                    || !fastpaper$adjacentToAir(section, getter, orePos, x, y, z)) {
 +                                    section.setBlockState(x & 15, y & 15, z & 15, targets[Long.numberOfTrailingZeros(left)].state(), false);
 +                                    placed = true;
 +                                    break;
@@ -1204,7 +1204,7 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
 +        return placed;
 +    }
 +
-+    private static boolean swift$adjacentToAir(
++    private static boolean fastpaper$adjacentToAir(
 +        final LevelChunkSection section, final java.util.function.Function<BlockPos, BlockState> getter,
 +        final BlockPos.MutableBlockPos orePos, final int x, final int y, final int z
 +    ) {
@@ -1218,7 +1218,7 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
 +        }
 +        return isAdjacentToAir(getter, orePos.set(x, y, z));
 +    }
-+    // Swift end - fast ore placement
++    // FastPaper end - fast ore placement
 +
      public OreFeature(final List<BlockReplacement> targetStates, final int size) {
          this(targetStates, size, 0.0F);
@@ -1227,14 +1227,14 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
          int sizeXZ = 2 * (Mth.ceil(spreadXY) + maxRadius);
          int sizeY = 2 * (2 + maxRadius);
  
-+        // Swift start - fast ore placement: test the columns chunk by chunk
-+        if (SwiftFeatures.ORE_FAST_PLACE && level instanceof net.minecraft.server.level.WorldGenRegion region) {
-+            final int reached = region.swift$anyColumnReaches(Heightmap.Types.OCEAN_FLOOR_WG, xStart, zStart, xStart + sizeXZ, zStart + sizeXZ, yStart);
++        // FastPaper start - fast ore placement: test the columns chunk by chunk
++        if (FastPaperFeatures.ORE_FAST_PLACE && level instanceof net.minecraft.server.level.WorldGenRegion region) {
++            final int reached = region.fastpaper$anyColumnReaches(Heightmap.Types.OCEAN_FLOOR_WG, xStart, zStart, xStart + sizeXZ, zStart + sizeXZ, yStart);
 +            if (reached >= 0) {
 +                return reached == 1 && this.doPlace(level, random, x0, x1, z0, z1, y0, y1, xStart, yStart, zStart, sizeXZ, sizeY);
 +            }
 +        }
-+        // Swift end - fast ore placement
++        // FastPaper end - fast ore placement
          for (int xprobe = xStart; xprobe <= xStart + sizeXZ; xprobe++) {
              for (int zprobe = zStart; zprobe <= zStart + sizeXZ; zprobe++) {
                  if (yStart <= level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, xprobe, zprobe)) {
@@ -1243,40 +1243,40 @@ index 6b4862594915a94cfa7178e3a920ecb154459b7e..b4b4e950c6b52b21bd852de6259ed241
      ) {
          int placed = 0;
 -        BitSet tested = org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
-+        // Swift start - fast ore placement: the levels whose write check only depends on the chunk and y
-+        final boolean swiftFast = SwiftFeatures.ORE_FAST_PLACE && this.swift$stateOnlyTargets
++        // FastPaper start - fast ore placement: the levels whose write check only depends on the chunk and y
++        final boolean fastPaperFast = FastPaperFeatures.ORE_FAST_PLACE && this.fastpaper$stateOnlyTargets
 +            && (level instanceof net.minecraft.server.level.WorldGenRegion || level instanceof net.minecraft.server.level.ServerLevel);
-+        // Swift end - fast ore placement
-+        BitSet tested = swiftFast ? null : org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
++        // FastPaper end - fast ore placement
++        BitSet tested = fastPaperFast ? null : org.dreeam.leaf.util.cache.CachedOrNewBitsGetter.getCachedOrNewBitSet(sizeXZ * sizeY * sizeXZ); // Leaf - C2ME - Reduce Allocations
          BlockPos.MutableBlockPos orePos = new BlockPos.MutableBlockPos();
          double[] data = new double[this.size * 4];
-         // Swift start - read the build height once per vein (patch 0260)
+         // FastPaper start - read the build height once per vein (patch 0260)
 @@ -139,6 +329,11 @@ public class OreFeature extends AbstractOreFeature {
              }
          }
  
-+        // Swift start - fast ore placement
-+        if (swiftFast) {
-+            return this.swift$placeSpheres(level, random, data, xStart, yStart, zStart, sizeXZ, sizeY);
++        // FastPaper start - fast ore placement
++        if (fastPaperFast) {
++            return this.fastpaper$placeSpheres(level, random, data, xStart, yStart, zStart, sizeXZ, sizeY);
 +        }
-+        // Swift end - fast ore placement
-         double[] swiftYsqBuffer = new double[16]; // Swift - sphere tables, grown on demand
-         double[] swiftZsqBuffer = new double[16]; // Swift - sphere tables
++        // FastPaper end - fast ore placement
+         double[] fastPaperYsqBuffer = new double[16]; // FastPaper - sphere tables, grown on demand
+         double[] fastPaperZsqBuffer = new double[16]; // FastPaper - sphere tables
          try (BulkSectionAccess sectionGetter = new BulkSectionAccess(level)) {
 diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
-index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b66ced08b 100644
+index f7df4055af178f3230854f62ed56135a9527912c..b7c184d6629e3bfd1e41edbecfbd4378108d601a 100644
 --- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
 +++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
 @@ -128,6 +128,21 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
          this.stoneDepthAbove = stoneDepthAbove;
      }
  
-+    // Swift start - deep surface layers
++    // FastPaper start - deep surface layers
 +    /**
 +     * Moves the context to a block whose remaining rules read the position alone. Column values (surface depth,
 +     * gradients) and stone and water depths keep those of the last {@link #updateXZ} and {@link #updateY}.
 +     */
-+    public void swift$moveTo(final int blockX, final int blockY, final int blockZ) {
++    public void fastpaper$moveTo(final int blockX, final int blockY, final int blockZ) {
 +        this.lastUpdateXZ++;
 +        this.lastUpdateY++;
 +        this.biome = null;
@@ -1284,27 +1284,27 @@ index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b
 +        this.blockY = blockY;
 +        this.blockZ = blockZ;
 +    }
-+    // Swift end - deep surface layers
++    // FastPaper end - deep surface layers
 +
      public double getSurfaceSecondary() {
          if (this.lastSurfaceDepth2Update != this.lastUpdateXZ) {
              this.lastSurfaceDepth2Update = this.lastUpdateXZ;
 @@ -266,6 +281,34 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
      }
-     private static final java.util.concurrent.atomic.AtomicBoolean SWIFT_ORE_VEIN_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
+     private static final java.util.concurrent.atomic.AtomicBoolean FASTPAPER_ORE_VEIN_LOGGED = new java.util.concurrent.atomic.AtomicBoolean();
  
-+    // Swift start - lazy ore richness
-+    /** {@code swift.oreVeinLazyRichness} - a vein's richness volume is sampled on the first block that reads it. */
-+    public static volatile boolean SWIFT_ORE_VEIN_LAZY_RICHNESS = Boolean.parseBoolean(System.getProperty("swift.oreVeinLazyRichness", "true")); // not final: tests flip it
++    // FastPaper start - lazy ore richness
++    /** {@code fastpaper.oreVeinLazyRichness} - a vein's richness volume is sampled on the first block that reads it. */
++    public static volatile boolean FASTPAPER_ORE_VEIN_LAZY_RICHNESS = Boolean.parseBoolean(System.getProperty("fastpaper.oreVeinLazyRichness", "true")); // not final: tests flip it
 +
 +    /**
-+     * {@link #swift$getDensitiesInSections}, sampled when a block first asks. The rule reads richness only where a vein's
++     * {@link #fastpaper$getDensitiesInSections}, sampled when a block first asks. The rule reads richness only where a vein's
 +     * density is positive, which most chunks have nowhere. The volume and the samplers are fixed for the lifetime of
 +     * this context, so the time of sampling does not change a value.
 +     */
-+    public MaterialRules.DensityGetter swift$getDensitiesInSectionsLazily(final DensityFunction function, final boolean[] skip) {
-+        if (!SWIFT_ORE_VEIN_LAZY_RICHNESS) {
-+            return this.swift$getDensitiesInSections(function, skip);
++    public MaterialRules.DensityGetter fastpaper$getDensitiesInSectionsLazily(final DensityFunction function, final boolean[] skip) {
++        if (!FASTPAPER_ORE_VEIN_LAZY_RICHNESS) {
++            return this.fastpaper$getDensitiesInSections(function, skip);
 +        }
 +        return new MaterialRules.DensityGetter() {
 +            private MaterialRules.@Nullable DensityGetter sampled;
@@ -1313,23 +1313,23 @@ index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b
 +            public float get() {
 +                MaterialRules.DensityGetter getter = this.sampled;
 +                if (getter == null) {
-+                    this.sampled = getter = MaterialRuleContext.this.swift$getDensitiesInSections(function, skip);
++                    this.sampled = getter = MaterialRuleContext.this.fastpaper$getDensitiesInSections(function, skip);
 +                }
 +                return getter.get();
 +            }
 +        };
 +    }
-+    // Swift end - lazy ore richness
++    // FastPaper end - lazy ore richness
 +
      /** The prefill getter, sampled only over the sections not marked in {@code skip} (16-aligned sub-volumes). */
-     public MaterialRules.DensityGetter swift$getDensitiesInSections(final DensityFunction function, final boolean[] skip) {
+     public MaterialRules.DensityGetter fastpaper$getDensitiesInSections(final DensityFunction function, final boolean[] skip) {
          final DensitySampler.Bound sampler = this.densitySamplers.get(function);
 @@ -362,6 +405,38 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
              return y < this.lastLo || y > this.lastHi;
          }
  
-+        // Swift start - deep surface layers: the block y range outside which swift$nonPositive() holds in live sections
-+        public int swift$columnMinY(final int blockX, final int blockZ) {
++        // FastPaper start - deep surface layers: the block y range outside which fastpaper$nonPositive() holds in live sections
++        public int fastpaper$columnMinY(final int blockX, final int blockZ) {
 +            final int column = this.column(blockX, blockZ);
 +            if (column < 0) {
 +                return Integer.MIN_VALUE;
@@ -1337,7 +1337,7 @@ index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b
 +            return this.lo[column] == Integer.MAX_VALUE ? Integer.MAX_VALUE : this.lo[column] + this.volume.minBlockY();
 +        }
 +
-+        public int swift$columnMaxY(final int blockX, final int blockZ) {
++        public int fastpaper$columnMaxY(final int blockX, final int blockZ) {
 +            final int column = this.column(blockX, blockZ);
 +            if (column < 0) {
 +                return Integer.MAX_VALUE;
@@ -1358,13 +1358,13 @@ index 5c088891288519893e2b240a9829f654ad26aafc..efd7073f925c5b4b6d0c4597fea2856b
 +            }
 +            return column;
 +        }
-+        // Swift end - deep surface layers
++        // FastPaper end - deep surface layers
 +
          private void scan(final int column) {
              final float[] values = this.buffer.values;
              final int sizeY = this.volume.sizeY();
 diff --git a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
-index 0ed8d7fbab99b6a2936f3857946b79b116f5610b..2ecfb1f0d934456a900850e9e9a0c71814ac2fa0 100644
+index 0ed8d7fbab99b6a2936f3857946b79b116f5610b..28990eec9e0082fec551e419cf47a83db2822fe9 100644
 --- a/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
 +++ b/net/minecraft/world/level/levelgen/material/condition/AbovePreliminarySurfaceCondition.java
 @@ -15,6 +15,18 @@ public enum AbovePreliminarySurfaceCondition implements MaterialCondition {
@@ -1372,7 +1372,7 @@ index 0ed8d7fbab99b6a2936f3857946b79b116f5610b..2ecfb1f0d934456a900850e9e9a0c718
      @Override
      public ConditionEvaluator compile(final MaterialRuleContext context) {
 -        return () -> context.blockY() >= context.getMinSurfaceLevel();
-+        // Swift start - deep surface layers
++        // FastPaper start - deep surface layers
 +        return new ConditionEvaluator() {
 +            @Override
 +            public boolean test() {
@@ -1380,15 +1380,15 @@ index 0ed8d7fbab99b6a2936f3857946b79b116f5610b..2ecfb1f0d934456a900850e9e9a0c718
 +            }
 +
 +            @Override
-+            public byte swift$deepResult(final int blockY) {
-+                return SWIFT_FALSE;
++            public byte fastpaper$deepResult(final int blockY) {
++                return FASTPAPER_FALSE;
 +            }
 +        };
-+        // Swift end - deep surface layers
++        // FastPaper end - deep surface layers
      }
  }
 diff --git a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
-index 8da4604be7c0715fee6eaeb5e39a12393c70890c..0a46529bb4418fe4cf6ca931491f66c3d4f67191 100644
+index 8da4604be7c0715fee6eaeb5e39a12393c70890c..467c8f2d353079f06c3b885e9110598b0af50bde 100644
 --- a/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
 +++ b/net/minecraft/world/level/levelgen/material/condition/BiomeCondition.java
 @@ -25,11 +25,11 @@ public record BiomeCondition(HolderSet<Biome> biomes) implements MaterialConditi
@@ -1396,40 +1396,40 @@ index 8da4604be7c0715fee6eaeb5e39a12393c70890c..0a46529bb4418fe4cf6ca931491f66c3
          if (possibleBiomes != null) {
              if (this.canNeverMatch(possibleBiomes)) {
 -                return () -> false;
-+                return ConditionEvaluator.swift$constant(false); // Swift - deep surface layers
++                return ConditionEvaluator.fastpaper$constant(false); // FastPaper - deep surface layers
              }
  
              if (this.willAlwaysMatch(possibleBiomes)) {
 -                return () -> true;
-+                return ConditionEvaluator.swift$constant(true); // Swift - deep surface layers
++                return ConditionEvaluator.fastpaper$constant(true); // FastPaper - deep surface layers
              }
          }
  
 diff --git a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
-index 72c4099d9f941920cf41a4f01db641aab6a59359..bbf78e34f3eb04451d1334c308963f766e307430 100644
+index d854fe01a359054ded9b1abc122e3f5f66794f86..880a392ab09c5ec24b04c9abc0900b534ed36280 100644
 --- a/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
 +++ b/net/minecraft/world/level/levelgen/material/condition/ConditionEvaluator.java
 @@ -14,4 +14,34 @@ public interface ConditionEvaluator {
          return this.test();
      }
-     // Swift end
+     // FastPaper end
 +
-+    // Swift start - deep surface layers (swift.surfaceDeepLayers)
-+    byte SWIFT_FALSE = 0;
-+    byte SWIFT_TRUE = 1;
++    // FastPaper start - deep surface layers (fastpaper.surfaceDeepLayers)
++    byte FASTPAPER_FALSE = 0;
++    byte FASTPAPER_TRUE = 1;
 +    /** Depends on the block position alone, and testing it has no effect another test can see. */
-+    byte SWIFT_POSITIONAL = 2;
-+    byte SWIFT_UNKNOWN = -1;
++    byte FASTPAPER_POSITIONAL = 2;
++    byte FASTPAPER_UNKNOWN = -1;
 +
 +    /**
 +     * What {@link #test()} answers for the blocks of layer {@code blockY} in every column whose
 +     * {@code getMinSurfaceLevel()} is above {@code blockY}.
 +     */
-+    default byte swift$deepResult(final int blockY) {
-+        return SWIFT_UNKNOWN;
++    default byte fastpaper$deepResult(final int blockY) {
++        return FASTPAPER_UNKNOWN;
 +    }
 +
-+    static ConditionEvaluator swift$constant(final boolean value) {
++    static ConditionEvaluator fastpaper$constant(final boolean value) {
 +        return new ConditionEvaluator() {
 +            @Override
 +            public boolean test() {
@@ -1437,15 +1437,15 @@ index 72c4099d9f941920cf41a4f01db641aab6a59359..bbf78e34f3eb04451d1334c308963f76
 +            }
 +
 +            @Override
-+            public byte swift$deepResult(final int blockY) {
-+                return value ? SWIFT_TRUE : SWIFT_FALSE;
++            public byte fastpaper$deepResult(final int blockY) {
++                return value ? FASTPAPER_TRUE : FASTPAPER_FALSE;
 +            }
 +        };
 +    }
-+    // Swift end - deep surface layers
++    // FastPaper end - deep surface layers
  }
 diff --git a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
-index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..9792df50503000dd11ca2b849263a515c86d6879 100644
+index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..4ebf8efd9d9d75f4af563aeecc745e58371b3bd2 100644
 --- a/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
 +++ b/net/minecraft/world/level/levelgen/material/condition/NotCondition.java
 @@ -17,6 +17,19 @@ public record NotCondition(MaterialCondition target) implements MaterialConditio
@@ -1453,7 +1453,7 @@ index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..9792df50503000dd11ca2b849263a515
      public ConditionEvaluator compile(final MaterialRuleContext context) {
          ConditionEvaluator target = this.target.compile(context);
 -        return () -> !target.test();
-+        // Swift start - deep surface layers
++        // FastPaper start - deep surface layers
 +        return new ConditionEvaluator() {
 +            @Override
 +            public boolean test() {
@@ -1461,98 +1461,98 @@ index fe2510dd7c184767249b3a7ef7ae2da07ae59e57..9792df50503000dd11ca2b849263a515
 +            }
 +
 +            @Override
-+            public byte swift$deepResult(final int blockY) {
-+                final byte result = target.swift$deepResult(blockY);
-+                return result == SWIFT_FALSE ? SWIFT_TRUE : result == SWIFT_TRUE ? SWIFT_FALSE : result;
++            public byte fastpaper$deepResult(final int blockY) {
++                final byte result = target.fastpaper$deepResult(blockY);
++                return result == FASTPAPER_FALSE ? FASTPAPER_TRUE : result == FASTPAPER_TRUE ? FASTPAPER_FALSE : result;
 +            }
 +        };
-+        // Swift end - deep surface layers
++        // FastPaper end - deep surface layers
      }
  }
 diff --git a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
-index bc5c7b08a97d747e5b2f0f06ba3a5aa1adc2f510..5afc1f4cb2f75dfed65da496259807b39adb50a6 100644
+index 3e666b874476b45a1a279a98dffef8219605806d..5fd50eb39c9057f907dbc087d5f5c6989f375b01 100644
 --- a/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
 +++ b/net/minecraft/world/level/levelgen/material/condition/VerticalGradientCondition.java
 @@ -30,6 +30,13 @@ public record VerticalGradientCondition(Identifier randomName, VerticalAnchor tr
          final int falseAtAndAbove = ruleContext.resolveAnchorY(this.falseAtAndAbove);
          final PositionalRandomFactory randomFactory = ruleContext.getOrCreateRandomFactory(this.randomName);
          return new MaterialRuleContext.LazyYCondition(ruleContext) {
-+            // Swift start - deep surface layers
++            // FastPaper start - deep surface layers
 +            @Override
-+            public byte swift$deepResult(final int blockY) {
-+                return blockY <= trueAtAndBelow ? SWIFT_TRUE : blockY >= falseAtAndAbove ? SWIFT_FALSE : SWIFT_POSITIONAL;
++            public byte fastpaper$deepResult(final int blockY) {
++                return blockY <= trueAtAndBelow ? FASTPAPER_TRUE : blockY >= falseAtAndAbove ? FASTPAPER_FALSE : FASTPAPER_POSITIONAL;
 +            }
-+            // Swift end - deep surface layers
++            // FastPaper end - deep surface layers
 +
              @Override
              protected boolean compute() {
                  int blockY = this.context.blockY();
 diff --git a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
-index de92d5b408779c18d9b27eeff07f6effd272c4d2..5aad6d4676ed873ac703fc4998985ffbd4270109 100644
+index 1676ba188b9fae43df241f13bfb584440c78bb7b..eebc167949dc380cd77522b85f268f0db3ed3f3a 100644
 --- a/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
 +++ b/net/minecraft/world/level/levelgen/material/rule/OreVeinRule.java
 @@ -56,14 +56,20 @@ public record OreVeinRule(
-         final boolean[] swift$dead = MaterialRuleContext.SWIFT_ORE_VEIN_SECTIONS ? context.swift$nonPositiveSections(this.density) : null;
-         final int swift$minY = context.swift$volumeMinY();
-         MaterialRules.DensityGetter densitySampler = swift$dead != null ? context.swift$getDensitiesInSections(this.density, swift$dead) : context.getDensitiesInChunk(this.density, true);
--        MaterialRules.DensityGetter richnessSampler = swift$dead != null ? context.swift$getDensitiesInSections(this.richness, swift$dead) : context.getDensitiesInChunk(this.richness, true);
-+        MaterialRules.DensityGetter richnessSampler = swift$dead != null ? context.swift$getDensitiesInSectionsLazily(this.richness, swift$dead) : context.getDensitiesInChunk(this.richness, true);
-         // Swift end - ore vein sections
-         final MaterialRuleContext.SwiftSectionDensity swift$columns = MaterialRuleContext.SWIFT_ORE_VEIN_COLUMNS
-             && densitySampler instanceof MaterialRuleContext.SwiftSectionDensity sectionDensity ? sectionDensity : null; // Swift - ore vein columns
+         final boolean[] fastpaper$dead = MaterialRuleContext.FASTPAPER_ORE_VEIN_SECTIONS ? context.fastpaper$nonPositiveSections(this.density) : null;
+         final int fastpaper$minY = context.fastpaper$volumeMinY();
+         MaterialRules.DensityGetter densitySampler = fastpaper$dead != null ? context.fastpaper$getDensitiesInSections(this.density, fastpaper$dead) : context.getDensitiesInChunk(this.density, true);
+-        MaterialRules.DensityGetter richnessSampler = fastpaper$dead != null ? context.fastpaper$getDensitiesInSections(this.richness, fastpaper$dead) : context.getDensitiesInChunk(this.richness, true);
++        MaterialRules.DensityGetter richnessSampler = fastpaper$dead != null ? context.fastpaper$getDensitiesInSectionsLazily(this.richness, fastpaper$dead) : context.getDensitiesInChunk(this.richness, true);
+         // FastPaper end - ore vein sections
+         final MaterialRuleContext.FastPaperSectionDensity fastpaper$columns = MaterialRuleContext.FASTPAPER_ORE_VEIN_COLUMNS
+             && densitySampler instanceof MaterialRuleContext.FastPaperSectionDensity sectionDensity ? sectionDensity : null; // FastPaper - ore vein columns
          MaterialRules.DensityGetter fillerGapSampler = context.getDensitiesInChunk(this.fillerGap, false);
          PositionalRandomFactory randomFactory = context.getOrCreateRandomFactory(Identifier.withDefaultNamespace("ore"));
          BlockState fillerBlock = SharedConstants.DEBUG_ORE_VEINS ? Blocks.OAK_BUTTON.defaultBlockState() : this.fillerBlock;
 -        return (blockX, blockY, blockZ) -> {
-+        // Swift start - deep surface layers
-+        final boolean swift$deepStates = defaultState == null
-+            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(this.oreBlock)
-+            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(this.rawOreBlock)
-+            && io.papermc.paper.swift.worldgen.SwiftFastSurface.deepState(fillerBlock);
-+        final RuleEvaluator swift$evaluator = (blockX, blockY, blockZ) -> {
-+        // Swift end - deep surface layers
-             if (swift$dead != null) { // Swift - ore vein sections
-                 final int section = (blockY - swift$minY) >> 4;
-                 if (section >= 0 && section < swift$dead.length && swift$dead[section]) {
++        // FastPaper start - deep surface layers
++        final boolean fastpaper$deepStates = defaultState == null
++            && io.papermc.paper.fastpaper.worldgen.FastPaperFastSurface.deepState(this.oreBlock)
++            && io.papermc.paper.fastpaper.worldgen.FastPaperFastSurface.deepState(this.rawOreBlock)
++            && io.papermc.paper.fastpaper.worldgen.FastPaperFastSurface.deepState(fillerBlock);
++        final RuleEvaluator fastpaper$evaluator = (blockX, blockY, blockZ) -> {
++        // FastPaper end - deep surface layers
+             if (fastpaper$dead != null) { // FastPaper - ore vein sections
+                 final int section = (blockY - fastpaper$minY) >> 4;
+                 if (section >= 0 && section < fastpaper$dead.length && fastpaper$dead[section]) {
 @@ -91,6 +97,36 @@ public record OreVeinRule(
                  }
              }
          };
-+        // Swift start - deep surface layers
-+        if (!swift$deepStates || swift$dead == null) {
-+            return swift$evaluator;
++        // FastPaper start - deep surface layers
++        if (!fastpaper$deepStates || fastpaper$dead == null) {
++            return fastpaper$evaluator;
 +        }
 +        return new RuleEvaluator() {
 +            @Override
 +            public BlockState tryApply(final int blockX, final int blockY, final int blockZ) {
-+                return swift$evaluator.tryApply(blockX, blockY, blockZ);
++                return fastpaper$evaluator.tryApply(blockX, blockY, blockZ);
 +            }
 +
 +            @Override
-+            public byte swift$deepResult(final int blockY) {
-+                final int section = (blockY - swift$minY) >> 4;
-+                if (section < 0 || section >= swift$dead.length) {
-+                    return SWIFT_UNKNOWN;
++            public byte fastpaper$deepResult(final int blockY) {
++                final int section = (blockY - fastpaper$minY) >> 4;
++                if (section < 0 || section >= fastpaper$dead.length) {
++                    return FASTPAPER_UNKNOWN;
 +                }
-+                return swift$dead[section] ? SWIFT_NULL : SWIFT_POSITIONAL;
++                return fastpaper$dead[section] ? FASTPAPER_NULL : FASTPAPER_POSITIONAL;
 +            }
 +
 +            @Override
-+            public int swift$columnMinY(final int blockX, final int blockZ) {
-+                return swift$columns == null ? Integer.MIN_VALUE : swift$columns.swift$columnMinY(blockX, blockZ);
++            public int fastpaper$columnMinY(final int blockX, final int blockZ) {
++                return fastpaper$columns == null ? Integer.MIN_VALUE : fastpaper$columns.fastpaper$columnMinY(blockX, blockZ);
 +            }
 +
 +            @Override
-+            public int swift$columnMaxY(final int blockX, final int blockZ) {
-+                return swift$columns == null ? Integer.MAX_VALUE : swift$columns.swift$columnMaxY(blockX, blockZ);
++            public int fastpaper$columnMaxY(final int blockX, final int blockZ) {
++                return fastpaper$columns == null ? Integer.MAX_VALUE : fastpaper$columns.fastpaper$columnMaxY(blockX, blockZ);
 +            }
 +        };
-+        // Swift end - deep surface layers
++        // FastPaper end - deep surface layers
      }
  
      @Override
 diff --git a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
-index 26ef504c95d06457891badee90d0387d74c1d0cc..42e23cc04a8487d7e0bafe362afeb1cdf69424a4 100644
+index 26ef504c95d06457891badee90d0387d74c1d0cc..b408f871c486b5887839fb2592ba844a66315f20 100644
 --- a/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
 +++ b/net/minecraft/world/level/levelgen/material/rule/RuleEvaluator.java
 @@ -6,4 +6,26 @@ import org.jspecify.annotations.Nullable;
@@ -1560,75 +1560,75 @@ index 26ef504c95d06457891badee90d0387d74c1d0cc..42e23cc04a8487d7e0bafe362afeb1cd
  public interface RuleEvaluator {
      @Nullable BlockState tryApply(int blockX, int blockY, int blockZ);
 +
-+    // Swift start - deep surface layers (swift.surfaceDeepLayers)
-+    byte SWIFT_NULL = 0;
-+    /** Depends on the block position alone, has no visible effect, and only yields states {@code SwiftFastSurface#deepState} accepts. */
-+    byte SWIFT_POSITIONAL = 2;
-+    byte SWIFT_UNKNOWN = -1;
++    // FastPaper start - deep surface layers (fastpaper.surfaceDeepLayers)
++    byte FASTPAPER_NULL = 0;
++    /** Depends on the block position alone, has no visible effect, and only yields states {@code FastPaperFastSurface#deepState} accepts. */
++    byte FASTPAPER_POSITIONAL = 2;
++    byte FASTPAPER_UNKNOWN = -1;
 +
 +    /** What {@link #tryApply} answers for the blocks of layer {@code blockY} below the preliminary surface. */
-+    default byte swift$deepResult(final int blockY) {
-+        return SWIFT_UNKNOWN;
++    default byte fastpaper$deepResult(final int blockY) {
++        return FASTPAPER_UNKNOWN;
 +    }
 +
-+    /** The lowest block y of a column at which a {@link #SWIFT_POSITIONAL} layer can answer something other than null. */
-+    default int swift$columnMinY(final int blockX, final int blockZ) {
++    /** The lowest block y of a column at which a {@link #FASTPAPER_POSITIONAL} layer can answer something other than null. */
++    default int fastpaper$columnMinY(final int blockX, final int blockZ) {
 +        return Integer.MIN_VALUE;
 +    }
 +
-+    /** The highest block y of a column at which a {@link #SWIFT_POSITIONAL} layer can answer something other than null. */
-+    default int swift$columnMaxY(final int blockX, final int blockZ) {
++    /** The highest block y of a column at which a {@link #FASTPAPER_POSITIONAL} layer can answer something other than null. */
++    default int fastpaper$columnMaxY(final int blockX, final int blockZ) {
 +        return Integer.MAX_VALUE;
 +    }
-+    // Swift end - deep surface layers
++    // FastPaper end - deep surface layers
  }
 diff --git a/net/minecraft/world/level/levelgen/placement/BiomeFilter.java b/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
-index 1345397185b96b42a90a73d07461faefc869733a..85befb30534832664f2c2c75e3ff35a30d52f8cb 100644
+index 1345397185b96b42a90a73d07461faefc869733a..ac5dd4f1430d974c3afeae9ec9f03117adf00424 100644
 --- a/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
 +++ b/net/minecraft/world/level/levelgen/placement/BiomeFilter.java
 @@ -21,6 +21,19 @@ public class BiomeFilter implements PlacementFilter {
      public boolean shouldPlace(final PlacementContext context, final RandomSource random, final BlockPos origin) {
          PlacedFeature feature = context.topFeature()
              .orElseThrow(() -> new IllegalStateException("Tried to biome check an unregistered feature, or a feature that should not restrict the biome"));
-+        // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
-+        if (context.swift$biomeSurelyHas(feature, origin)) {
-+            if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
-+                io.papermc.paper.swift.SwiftVerify.checked();
++        // FastPaper start - biome filter without a biome lookup (fastpaper.biomeFilterSkip)
++        if (context.fastpaper$biomeSurelyHas(feature, origin)) {
++            if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
++                io.papermc.paper.fastpaper.FastPaperVerify.checked();
 +                final Holder<Biome> actual = context.getLevel().getBiome(origin);
 +                if (!context.generator().getBiomeGenerationSettings(actual).hasFeature(feature)) {
-+                    io.papermc.paper.swift.SwiftVerify.mismatch("biomeFilterSkip", feature + " is not in " + actual + " at " + origin);
++                    io.papermc.paper.fastpaper.FastPaperVerify.mismatch("biomeFilterSkip", feature + " is not in " + actual + " at " + origin);
 +                    return false;
 +                }
 +            }
 +            return true;
 +        }
-+        // Swift end - biome filter without a biome lookup
++        // FastPaper end - biome filter without a biome lookup
          Holder<Biome> biome = context.getLevel().getBiome(origin);
          return context.generator().getBiomeGenerationSettings(biome).hasFeature(feature);
      }
 diff --git a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
-index fcb9c9b04dc73bde3f8f006f6e0046285e7bb150..4b14b82c33de2a043620ee22c607c02403382d98 100644
+index ee649fa9d8ffca340b0d3dcb69a916197a7ed1ac..c5de347be7979ef5d20e887441b28defee626a63 100644
 --- a/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
 +++ b/net/minecraft/world/level/levelgen/placement/FeaturePlacer.java
 @@ -26,6 +26,22 @@ public class FeaturePlacer {
          this.generator = generator;
      }
  
-+    // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
-+    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] swift$nearbyBiomes;
-+    private int swift$originX;
-+    private int swift$originZ;
++    // FastPaper start - biome filter without a biome lookup (fastpaper.biomeFilterSkip)
++    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] fastpaper$nearbyBiomes;
++    private int fastpaper$originX;
++    private int fastpaper$originZ;
 +
-+    /** See {@link PlacementContext#swift$setNearbyBiomes}. */
-+    public void swift$setNearbyBiomes(
++    /** See {@link PlacementContext#fastpaper$setNearbyBiomes}. */
++    public void fastpaper$setNearbyBiomes(
 +        final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] biomes,
 +        final int originX, final int originZ
 +    ) {
-+        this.swift$nearbyBiomes = biomes;
-+        this.swift$originX = originX;
-+        this.swift$originZ = originZ;
++        this.fastpaper$nearbyBiomes = biomes;
++        this.fastpaper$originX = originX;
++        this.fastpaper$originZ = originZ;
 +    }
-+    // Swift end - biome filter without a biome lookup
++    // FastPaper end - biome filter without a biome lookup
 +
      public boolean place(final PlacedFeature placedFeature, final RandomSource random, final BlockPos origin) {
          return this.place(placedFeature, random, origin, false);
@@ -1637,64 +1637,64 @@ index fcb9c9b04dc73bde3f8f006f6e0046285e7bb150..4b14b82c33de2a043620ee22c607c024
      private boolean place(final PlacedFeature placedFeature, final RandomSource random, final BlockPos origin, final boolean biomeCheck) {
          Optional<PlacedFeature> topFeature = biomeCheck ? Optional.of(placedFeature) : Optional.empty();
          PlacementContext context = new PlacementContext(this.level, this.generator, topFeature);
-+        context.swift$setNearbyBiomes(this.swift$nearbyBiomes, this.swift$originX, this.swift$originZ); // Swift - biome filter without a biome lookup
++        context.fastpaper$setNearbyBiomes(this.fastpaper$nearbyBiomes, this.fastpaper$originX, this.fastpaper$originZ); // FastPaper - biome filter without a biome lookup
          Feature feature = placedFeature.feature().value();
          List<PlacementModifier> placement = placedFeature.placement();
          if (placement.isEmpty()) {
 diff --git a/net/minecraft/world/level/levelgen/placement/PlacementContext.java b/net/minecraft/world/level/levelgen/placement/PlacementContext.java
-index 21a65ff27a4b1ec5b66b855782c8707f7929d482..a5f5ceb170bd1d2649aa335fbc81d6e2278b61cd 100644
+index 21a65ff27a4b1ec5b66b855782c8707f7929d482..5e888c84ee03788521ddc8d11e5a90b52dc9e310 100644
 --- a/net/minecraft/world/level/levelgen/placement/PlacementContext.java
 +++ b/net/minecraft/world/level/levelgen/placement/PlacementContext.java
 @@ -20,6 +20,53 @@ public class PlacementContext extends WorldGenerationContext {
          this.topFeature = topFeature;
      }
  
-+    // Swift start - biome filter without a biome lookup (swift.biomeFilterSkip)
-+    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] swift$nearbyBiomes;
-+    private int swift$originX;
-+    private int swift$originZ;
-+    private boolean swift$everyBiomeChecked;
-+    private boolean swift$everyBiomeHasFeature;
++    // FastPaper start - biome filter without a biome lookup (fastpaper.biomeFilterSkip)
++    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] fastpaper$nearbyBiomes;
++    private int fastpaper$originX;
++    private int fastpaper$originZ;
++    private boolean fastpaper$everyBiomeChecked;
++    private boolean fastpaper$everyBiomeHasFeature;
 +
 +    /**
 +     * @param biomes every biome of the 3x3 chunks around the decorated chunk (more is allowed), or null when unknown
 +     */
-+    public void swift$setNearbyBiomes(
++    public void fastpaper$setNearbyBiomes(
 +        final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> @org.jspecify.annotations.Nullable [] biomes,
 +        final int originX, final int originZ
 +    ) {
-+        this.swift$nearbyBiomes = biomes;
-+        this.swift$originX = originX;
-+        this.swift$originZ = originZ;
++        this.fastpaper$nearbyBiomes = biomes;
++        this.fastpaper$originX = originX;
++        this.fastpaper$originZ = originZ;
 +    }
 +
 +    /**
 +     * True when the biome at the position has the feature whatever that biome is. The zoomed biome of a block is stored
 +     * at most 5 blocks away from it, so positions 11 blocks around the chunk only read the 3x3 chunks.
 +     */
-+    public boolean swift$biomeSurelyHas(final PlacedFeature feature, final BlockPos pos) {
-+        if (this.swift$nearbyBiomes == null) {
++    public boolean fastpaper$biomeSurelyHas(final PlacedFeature feature, final BlockPos pos) {
++        if (this.fastpaper$nearbyBiomes == null) {
 +            return false;
 +        }
-+        final int x = pos.getX() - this.swift$originX;
-+        final int z = pos.getZ() - this.swift$originZ;
++        final int x = pos.getX() - this.fastpaper$originX;
++        final int z = pos.getZ() - this.fastpaper$originZ;
 +        if (x < -11 || x > 26 || z < -11 || z > 26) {
 +            return false;
 +        }
-+        if (!this.swift$everyBiomeChecked) {
-+            this.swift$everyBiomeChecked = true;
++        if (!this.fastpaper$everyBiomeChecked) {
++            this.fastpaper$everyBiomeChecked = true;
 +            boolean all = true;
-+            for (final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome : this.swift$nearbyBiomes) {
++            for (final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome : this.fastpaper$nearbyBiomes) {
 +                if (!this.generator.getBiomeGenerationSettings(biome).hasFeature(feature)) {
 +                    all = false;
 +                    break;
 +                }
 +            }
-+            this.swift$everyBiomeHasFeature = all;
++            this.fastpaper$everyBiomeHasFeature = all;
 +        }
-+        return this.swift$everyBiomeHasFeature;
++        return this.fastpaper$everyBiomeHasFeature;
 +    }
-+    // Swift end - biome filter without a biome lookup
++    // FastPaper end - biome filter without a biome lookup
 +
      public int getHeight(final Heightmap.Types type, final int x, final int z) {
          return this.level.getHeight(type, x, z);

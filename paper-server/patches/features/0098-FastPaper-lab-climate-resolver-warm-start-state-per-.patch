@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 18:33:32 +0100
+Subject: [PATCH] FastPaper lab: climate resolver warm-start state per thread
+
+
+diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
+index f7efb19c87cd16858a3cbda8117fa4535c57ee07..86a7f078db6510ee9a499cdaf2c99145b8a4e2ea 100644
+--- a/net/minecraft/world/level/biome/Climate.java
++++ b/net/minecraft/world/level/biome/Climate.java
+@@ -340,6 +340,11 @@ public class Climate {
+             return this.fastpaper$findNearestWith(target, this.lastReturned.get()); // FastPaper - same search, explicit warm-start state (lab test hook)
+         }
+ 
++        // FastPaper - the calling thread's warm-start state, the object moonrise$findNearest uses on this thread
++        public final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> fastpaper$threadState() {
++            return this.lastReturned.get();
++        }
++
+         // FastPaper start - the body of moonrise$findNearest with the per-thread warm-start state passed in, so a test can run
+         // two searches side by side from identical states
+         public final T fastpaper$findNearestWith(final Climate.TargetPoint target, final ca.spottedleaf.moonrise.patches.chunk_gen.climate_rtree.RTreeLeafDistance<T> ret) {
+diff --git a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+index 7cbc170c4184ec7289bc1a52ceb9152c9fac267a..97c525da606e1a6156764d296b97b20d084063c2 100644
+--- a/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
++++ b/net/minecraft/world/level/biome/MultiNoiseBiomeSource.java
+@@ -87,6 +87,20 @@ public class MultiNoiseBiomeSource extends BiomeSource {
+         sampler.erosion().sampleVolume(erosion, volume);
+         sampler.depth().sampleVolume(depth, volume);
+         sampler.weirdness().sampleVolume(ridges, volume);
++        // FastPaper start - climate resolver state (lab): the per-thread warm-start state is looked up once per thread for
++        // this resolver instead of once per quart; it is the same object the ThreadLocal returns on the calling thread
++        if (io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.HOIST_STATE) {
++            final Climate.RTree<Holder<Biome>> tree = this.parameters().fastpaper$index();
++            final io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.ThreadState<Holder<Biome>> state = new io.papermc.paper.fastpaper.worldgen.FastPaperClimateTree.ThreadState<>(tree);
++            return (quartX, quartY, quartZ) -> {
++                int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
++                return tree.fastpaper$findNearestWith(
++                    Climate.target(temperature.get(index), vegetation.get(index), continents.get(index), erosion.get(index), depth.get(index), ridges.get(index)),
++                    state.get()
++                );
++            };
++        }
++        // FastPaper end - climate resolver state
+         return (quartX, quartY, quartZ) -> {
+             int index = volume.indexUnchecked(quartX - minQuartX, quartY - minQuartY, quartZ - minQuartZ);
+             return this.getNoiseBiome(

@@ -1,12 +1,12 @@
-// Swift - server performance bench: a mob farm next to a player, MSPT compared across modes.
+// FastPaper - server performance bench: a mob farm next to a player, MSPT compared across modes.
 //
 // For each mode: fresh flat world (fixed seed, no natural spawning), a glass pen of 45x45 blocks around
 // spawn, 1400 mobs summoned in it (400 villagers, 300 cows, 300 sheep, 200 pigs, 200 chickens), one
 // spectator bot in the middle so every mob is inside Paper's entity activation range. After a warm-up
 // the server's own /mspt (1-minute average) is read, plus min/max over the window.
 //
-// usage: node perf-bench.mjs [mode ...]      modes: vanilla, swift, parallel (default: all three)
-//   expects run-bench/swift-paper.jar and run-bench/plugins/ViaVersion.jar + ViaBackwards.jar
+// usage: node perf-bench.mjs [mode ...]      modes: vanilla, fastpaper, parallel (default: all three)
+//   expects run-bench/fastpaper.jar and run-bench/plugins/ViaVersion.jar + ViaBackwards.jar
 import mc from 'minecraft-protocol'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,26 +17,26 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const RUN = path.resolve(HERE, '..', '..', 'run-bench')
 const PORT = 25571
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const OFF = ['-Dswift.selectorIndex=false', '-Dswift.selectorTagIndex=false', '-Dswift.nbtKeyFilter=false', '-Dswift.flatBrainLoop=false',
-  '-Dswift.poiSearchBitset=false', '-Dswift.poiRetain=false', '-Dswift.poiEmptySearchCache=false', '-Dswift.spawnCostSkip=false',
-  '-Dswift.allyFastPath=false', '-Dswift.nearestFirstLineOfSight=false', '-Dswift.sensorSort=false', '-Dswift.spawnLazyBiome=false', '-Dswift.packedBoxes=false']
+const OFF = ['-Dfastpaper.selectorIndex=false', '-Dfastpaper.selectorTagIndex=false', '-Dfastpaper.nbtKeyFilter=false', '-Dfastpaper.flatBrainLoop=false',
+  '-Dfastpaper.poiSearchBitset=false', '-Dfastpaper.poiRetain=false', '-Dfastpaper.poiEmptySearchCache=false', '-Dfastpaper.spawnCostSkip=false',
+  '-Dfastpaper.allyFastPath=false', '-Dfastpaper.nearestFirstLineOfSight=false', '-Dfastpaper.sensorSort=false', '-Dfastpaper.spawnLazyBiome=false', '-Dfastpaper.packedBoxes=false']
 // parallel ticking, the parallel tracker and async pathfinding are on by default; serial modes turn all three off
-const SERIAL = ['-Dswift.asyncEntities=false', '-Dswift.asyncTracker=false', '-Dswift.asyncPathfinding=false']
+const SERIAL = ['-Dfastpaper.asyncEntities=false', '-Dfastpaper.asyncTracker=false', '-Dfastpaper.asyncPathfinding=false']
 const MODES = {
   vanilla: [...OFF, ...SERIAL],
-  swift: [...SERIAL],
-  parallel: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncPathfinding=false'],
+  fastpaper: [...SERIAL],
+  parallel: ['-Dfastpaper.asyncEntities=true', '-Dfastpaper.asyncTracker=true', '-Dfastpaper.asyncPathfinding=false'],
   // stock Paper (run-bench/paper-upstream.jar, built from the commit the fork branched from) vs the fork with its defaults
   paper: [],
   fork: [],
-  nodefer: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncEntities.deferPushes=false'],
-  nolos: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.nearestFirstLineOfSight=false'],
-  // async pathfinding on top of 'swift' (serial ticking) and on top of 'parallel'
-  asyncpath: ['-Dswift.asyncEntities=false', '-Dswift.asyncTracker=false', '-Dswift.asyncPathfinding=true'],
-  forkpath: ['-Dswift.asyncEntities=true', '-Dswift.asyncTracker=true', '-Dswift.asyncPathfinding=true'],
-  // single switches off, on top of 'swift' (serial ticking)
-  nopacked: [...SERIAL, '-Dswift.packedBoxes=false'],
-  nolazybiome: [...SERIAL, '-Dswift.spawnLazyBiome=false']
+  nodefer: ['-Dfastpaper.asyncEntities=true', '-Dfastpaper.asyncTracker=true', '-Dfastpaper.asyncEntities.deferPushes=false'],
+  nolos: ['-Dfastpaper.asyncEntities=true', '-Dfastpaper.asyncTracker=true', '-Dfastpaper.nearestFirstLineOfSight=false'],
+  // async pathfinding on top of 'fastpaper' (serial ticking) and on top of 'parallel'
+  asyncpath: ['-Dfastpaper.asyncEntities=false', '-Dfastpaper.asyncTracker=false', '-Dfastpaper.asyncPathfinding=true'],
+  forkpath: ['-Dfastpaper.asyncEntities=true', '-Dfastpaper.asyncTracker=true', '-Dfastpaper.asyncPathfinding=true'],
+  // single switches off, on top of 'fastpaper' (serial ticking)
+  nopacked: [...SERIAL, '-Dfastpaper.packedBoxes=false'],
+  nolazybiome: [...SERIAL, '-Dfastpaper.spawnLazyBiome=false']
 }
 const JARS = { paper: 'paper-upstream.jar' }
 const WARMUP_S = Number(process.env.WARMUP_S || (process.env.SCENARIO === 'spawn' ? 150 : 45))
@@ -56,23 +56,23 @@ function prepare () {
   fs.writeFileSync(path.join(RUN, 'server.properties'), [
     'online-mode=false', `server-port=${PORT}`,
     // spawn: a normal world (mixed biomes, caves, oceans) with a fixed seed; everything else: a flat plains world
-    ...(spawn ? ['level-seed=swift-spawn', 'generate-structures=true', 'view-distance=10', 'simulation-distance=10']
-      : ['level-type=minecraft\\:flat', 'level-seed=swift-bench',
+    ...(spawn ? ['level-seed=-263247039', 'generate-structures=true', 'view-distance=10', 'simulation-distance=10']
+      : ['level-type=minecraft\\:flat', 'level-seed=-279262730',
         'generator-settings={"layers"\\:[{"block"\\:"minecraft\\:bedrock","height"\\:1},{"block"\\:"minecraft\\:dirt","height"\\:2},{"block"\\:"minecraft\\:grass_block","height"\\:1}],"biome"\\:"minecraft\\:plains"}',
         'generate-structures=false', 'view-distance=6', 'simulation-distance=6']),
-    'spawn-protection=0', `spawn-monsters=${spawn}`, `spawn-animals=${spawn}`, 'max-players=12', 'white-list=false', 'motd=swift-bench'
+    'spawn-protection=0', `spawn-monsters=${spawn}`, `spawn-animals=${spawn}`, 'max-players=12', 'white-list=false', 'motd=fastpaper-bench'
   ].join('\n') + '\n')
   // spawn: the spawn settings of a real 19-player server profile (attempts every tick, normal caps); other
   // scenarios get Bukkit's defaults back
   const bukkit = path.join(RUN, 'bukkit.yml')
   if (spawn) {
     fs.writeFileSync(bukkit, [
-      '# swift-bench spawn scenario', 'spawn-limits:', '  monsters: 70', '  animals: 10', '  water-animals: 15', '  water-ambient: 20',
+      '# fastpaper-bench spawn scenario', 'spawn-limits:', '  monsters: 70', '  animals: 10', '  water-animals: 15', '  water-ambient: 20',
       '  water-underground-creature: 5', '  axolotls: 5', '  ambient: 15', 'ticks-per:', '  animal-spawns: 400', '  monster-spawns: 1',
       '  water-spawns: 1', '  water-ambient-spawns: 1', '  water-underground-creature-spawns: 1', '  axolotl-spawns: 1', '  ambient-spawns: 1',
       '  autosave: 6000'
     ].join('\n') + '\n')
-  } else if (fs.existsSync(bukkit) && fs.readFileSync(bukkit, 'utf8').startsWith('# swift-bench spawn scenario')) {
+  } else if (fs.existsSync(bukkit) && fs.readFileSync(bukkit, 'utf8').startsWith('# fastpaper-bench spawn scenario')) {
     fs.rmSync(bukkit)
   }
 }
@@ -80,7 +80,7 @@ function prepare () {
 function startServer (mode, flags) {
   return new Promise((resolve, reject) => {
     const heap = SCENARIO === 'huge' ? '10G' : '4G'
-    const proc = spawn('java', [`-Xms${heap}`, `-Xmx${heap}`, ...flags, '-jar', JARS[mode] || 'swift-paper.jar', '--nogui'], { cwd: RUN, stdio: ['pipe', 'pipe', 'pipe'] })
+    const proc = spawn('java', [`-Xms${heap}`, `-Xmx${heap}`, ...flags, '-jar', JARS[mode] || 'fastpaper.jar', '--nogui'], { cwd: RUN, stdio: ['pipe', 'pipe', 'pipe'] })
     const log = fs.createWriteStream(path.join(RUN, `bench-${SCENARIO}-${mode}.log`))
     proc.lines = []
     let done = false
@@ -218,7 +218,7 @@ async function runMode (mode) {
   const entities = (await command(proc, 'execute if entity @e[type=!player]', 0, COUNT)).find(l => COUNT.test(l)) || ''
   console.log(`[${mode}] ${n} mobs summoned (${entities.trim()}); warming up ${WARMUP_S}s`)
   await sleep(WARMUP_S * 1000)
-  // spark: every thread (main + Swift entity workers), sleeping threads ignored; stopped (and uploaded) after the window
+  // spark: every thread (main + FastPaper entity workers), sleeping threads ignored; stopped (and uploaded) after the window
   await command(proc, 'spark profiler start --thread * --ignore-sleeping', 0, /[Pp]rofiler|spark/)
   const samples = []
   const windowEnd = Date.now() + MEASURE_S * 1000
@@ -242,7 +242,7 @@ async function runMode (mode) {
   return result
 }
 
-const modes = process.argv.slice(2).length ? process.argv.slice(2) : ['vanilla', 'swift', 'parallel']
+const modes = process.argv.slice(2).length ? process.argv.slice(2) : ['vanilla', 'fastpaper', 'parallel']
 const results = []
 for (const mode of modes) results.push(await runMode(mode))
 fs.writeFileSync(path.join(RUN, `bench-results-${SCENARIO}.json`), JSON.stringify(results, null, 2))

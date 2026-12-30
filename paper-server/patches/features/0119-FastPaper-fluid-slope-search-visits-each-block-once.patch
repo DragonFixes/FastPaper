@@ -5,7 +5,7 @@ Subject: [PATCH] FastPaper: fluid slope search visits each block once
 
 
 diff --git a/net/minecraft/world/level/material/FlowingFluid.java b/net/minecraft/world/level/material/FlowingFluid.java
-index 7ebd7c33cac817f1258c26e96729c742de31e3da..1299a0c1ebe2d720d077c46b9436e64bfcad9e9c 100644
+index 7ebd7c33cac817f1258c26e96729c742de31e3da..8cc3a02787acc14eb62438a860ebd0e157142e9d 100644
 --- a/net/minecraft/world/level/material/FlowingFluid.java
 +++ b/net/minecraft/world/level/material/FlowingFluid.java
 @@ -342,6 +342,86 @@ public abstract class FlowingFluid extends Fluid {
@@ -80,11 +80,11 @@ index 7ebd7c33cac817f1258c26e96729c742de31e3da..1299a0c1ebe2d720d077c46b9436e64b
 +            return this.getSlopeDistance(level, pos, 1, from, state, context);
 +        }
 +        final int distance = this.fastpaper$getSlopeDistance(level, pos, from, state, context, limit);
-+        if (io.papermc.paper.swift.SwiftVerify.ENABLED) {
++        if (io.papermc.paper.fastpaper.FastPaperVerify.ENABLED) {
 +            final int original = this.getSlopeDistance(level, pos, 1, from, state, context);
-+            io.papermc.paper.swift.SwiftVerify.checked();
++            io.papermc.paper.fastpaper.FastPaperVerify.checked();
 +            if (original <= limit ? distance != original : distance <= limit) {
-+                io.papermc.paper.swift.SwiftVerify.mismatch("fluidSlopeSearch", pos + " from " + from + ": fast " + distance + " original " + original + " limit " + limit);
++                io.papermc.paper.fastpaper.FastPaperVerify.mismatch("fluidSlopeSearch", pos + " from " + from + ": fast " + distance + " original " + original + " limit " + limit);
 +                return original;
 +            }
 +        }

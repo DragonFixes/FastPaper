@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:async_item_pickup_no_dupe",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 200,
+  "setup_ticks": 0,
+  "required": true
+}

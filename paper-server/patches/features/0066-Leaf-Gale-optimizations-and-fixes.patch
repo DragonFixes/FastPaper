@@ -90,12 +90,12 @@ index 710c31d6765cb83c08af350887ec71127255f2fd..af65c55101f11733b8df60d8169c1f69
  
                  return null;
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
-index 5675cf02d7bf95b32ec1f51a3d3c68a03a4f9c73..7c6632c6aed67ec6a5436e81ef8e4fac0082b297 100644
+index 406cf62717e87f3d473c64b7e3a1f64e68033716..331ed68b8af3ed6c3b20ae530b786c52fbd88897 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 @@ -448,7 +448,6 @@ public final class ChunkEntitySlices {
  
-     private static final class BasicEntityList<E extends Entity> implements SwiftBoxList { // Swift - packed boxes
+     private static final class BasicEntityList<E extends Entity> implements FastPaperBoxList { // FastPaper - packed boxes
  
 -        private static final Entity[] EMPTY = new Entity[0];
          private static final int DEFAULT_CAPACITY = 4;
@@ -747,7 +747,7 @@ index e9f53520d99454536f32bb491ed1ef6b2a5ee07a..a64cdb78f17b8a65642caffb65fd91b8
          this.values[this.vp++ & 0xFF] = (int)(usedRam * 100L / Runtime.getRuntime().maxMemory());
          this.repaint();
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index 4df6275e6d3040e48259f2bbfb27a64d939b3f8f..02e82078fa9aaa1cc2ec7e5aef57f868d578e74c 100644
+index ab23b2b02796ae32ef5394262fbd07a0521376d7..e0f98ccfd947b697078bec0005dd7711d0bec778 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
 @@ -138,7 +138,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
@@ -773,7 +773,7 @@ index 66c2d7b25627afb47efc6c1dbdc8ee2655491ff9..2fd7ce2685a23e4e5e16246a88053070
                  if (!itemStack.isEmpty()) {
                      slots.add(Pair.of(slot, itemStack.copy()));
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 74562228125f6c9356d1416beb08f3aa4caea64e..6abeffed9de4f8a913f69f91e4eadbd054b57529 100644
+index 9be9036faae3b8bfff325b1c41aec0428b4846ae..dd6bbb843b246f807d540641b10d3141a34e5944 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -929,7 +929,21 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -786,14 +786,14 @@ index 74562228125f6c9356d1416beb08f3aa4caea64e..6abeffed9de4f8a913f69f91e4eadbd0
 +                                        this.tickNonPassenger(entity);
 +                                    } catch (Throwable t) {
 +                                        // Paper start - Prevent block entity and entity crashes
-+                                        io.papermc.paper.swift.async.SwiftAsync.ENTITY_TICK_ERRORS.incrementAndGet(); // Swift - async entities: counted for tests
++                                        io.papermc.paper.fastpaper.async.FastPaperAsync.ENTITY_TICK_ERRORS.incrementAndGet(); // FastPaper - async entities: counted for tests
 +                                        final String msg = String.format("Entity threw exception at %s:%s,%s,%s", io.papermc.paper.util.MCUtil.getLevelName(entity.level()), entity.getX(), entity.getY(), entity.getZ());
 +                                        MinecraftServer.LOGGER.error(msg, t);
 +                                        getCraftServer().getPluginManager().callEvent(new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerInternalException(msg, t))); // Paper - ServerExceptionEvent
 +                                        entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
 +                                        // Paper end - Prevent block entity and entity crashes
 +                                    }
-+                                    if (!io.papermc.paper.swift.async.SwiftAsync.parallel) // Swift - async entities: chunk tasks only between serial ticks
++                                    if (!io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) // FastPaper - async entities: chunk tasks only between serial ticks
 +                                    this.moonrise$midTickTasks(); // Paper - rewrite chunk system
 +                                    // Gale end - Airplane - remove lambda from ticking guard - copied from guardEntityTick
                                      profiler.pop();
@@ -1486,7 +1486,7 @@ index e83bddd0ad8a64b0accdd7c7ffed33a3d91f5900..f3c19a8d7078e50d89f3d1fc3d1ffb84
                      if (!itemStack.isEmpty()) {
                          to.setItemSlot(slot, itemStack.copyAndClear());
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 675786e0e8bbb38bdb1e6857497bd78429ade5f3..3150fbfc95497ac7573d4df80859499e94955258 100644
+index c2af73f8d3b5dda4a1f677b723bc33a73b2c8590..fcbe547e4f91a0ca96a3123148db05691288381d 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -285,6 +285,7 @@ public abstract class Entity
@@ -1696,7 +1696,7 @@ index 4b018c64d3123bb7a0687491d2ac3a535302890c..0e4d6c9a35d29c240a0cf30694211ea3
  
      private static Map<EquipmentSlot, Float> createForAllSlots(final List<EquipmentSlot> slots, final float dropChance) {
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 80db9ce042af8caaf5159e91b2903d23548d5dd6..e24ff2db7f402620f75219eb3584e420ef4d6e8b 100644
+index da5b7e5e050368f688363d62c636480e5c9cac90..e68c8c6eb0e447900956fbc5c25e54f22d7bc04c 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
 @@ -461,7 +461,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
@@ -1743,7 +1743,7 @@ index 80db9ce042af8caaf5159e91b2903d23548d5dd6..e24ff2db7f402620f75219eb3584e420
 +
      @Override
      public boolean hurtServer(final ServerLevel level, final DamageSource source, float damage) {
-         final boolean swift$held = io.papermc.paper.swift.async.SwiftAsync.lock(); try { // Swift - async entities: serialise shared-state writes
+         final boolean fastpaper$held = io.papermc.paper.fastpaper.async.FastPaperAsync.lock(); try { // FastPaper - async entities: serialise shared-state writes
 @@ -3665,7 +3672,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          Map<org.bukkit.inventory.EquipmentSlot, io.papermc.paper.event.entity.EntityEquipmentChangedEvent.EquipmentChange> equipmentChanges = null;
          // Paper end - EntityEquipmentChangedEvent
@@ -1763,7 +1763,7 @@ index 80db9ce042af8caaf5159e91b2903d23548d5dd6..e24ff2db7f402620f75219eb3584e420
                      return true;
                  }
 diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
-index 5514f4810f3653d5211368be341fd7985ebdc6e0..599cfbf06dd62fd19a77786ebe151f529e4b249a 100644
+index 32c08738ca584190ece4e1c98ae996c044a40d78..3b504c2d8175637563853a7970c19bba6454f55a 100644
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
 @@ -397,7 +397,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
@@ -2007,7 +2007,7 @@ index 0da4d7d500e4297457081b4c83862296c9b92e72..be7b5d1b671aaa60d190b649ebd9086f
          return hasLineOfSight;
      }
 diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
-index 933c894f63aa16f447d8fe094cd378b8c6d89cde..0c4a073c7ece5c1570799fd40dd09a23178c444c 100644
+index da6aac19648c7f1d5cddd8a0bcc1f5244c657249..a89363a287296e922f39ac951262fa0e92ac63f9 100644
 --- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
 +++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
 @@ -93,9 +93,18 @@ public class TargetingConditions {
@@ -2565,7 +2565,7 @@ index 356a3a0dda09af007c3fbddfe360b38f4d7204ce..aff8d67c9b9797402a3bf6c5bce54af1
  
      @Override
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 90c095b221e73e4c586d5fac2eccf8cfa4f2a13a..fb7dc66efd2e91ab27b29ee8f2ccd5a0eb7853bb 100644
+index cc1c2388642ef6e0a320cbfaa6f487e455bc2c2d..bba14a41760ed157ec73d0548ffd1991a1404e27 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
 @@ -181,6 +181,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
@@ -2584,7 +2584,7 @@ index 90c095b221e73e4c586d5fac2eccf8cfa4f2a13a..fb7dc66efd2e91ab27b29ee8f2ccd5a0
 +            entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD); // Gale - Airplane - remove lambda from ticking guard - diff on change ServerLevel#tick
              // Paper end - Prevent block entity and entity crashes
          }
-         if (!io.papermc.paper.swift.async.SwiftAsync.parallel) // Swift - async entities: chunk tasks only between serial ticks
+         if (!io.papermc.paper.fastpaper.async.FastPaperAsync.parallel) // FastPaper - async entities: chunk tasks only between serial ticks
 @@ -1952,7 +1953,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      public org.bukkit.entity.Entity[] getChunkEntities(int chunkX, int chunkZ) {
          ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices slices = ((ServerLevel)this).moonrise$getEntityLookup().getChunk(chunkX, chunkZ);

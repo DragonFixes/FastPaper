@@ -179,8 +179,8 @@ final class PlayerView {
 
 <div class="card"><h3>Persistence</h3>
 <dl><dt>What</dt><dd>LIVE saves as normal. PROXY and GENERATING both save as a flagged section with no block data.</dd>
-<dt>How</dt><dd>Add a <code>swift:gen</code> byte per section to the chunk NBT. Generation is pure, so a section that was mid-generation at a crash restarts and gives the same result.</dd>
-<dt>Exit</dt><dd>A <code>/swiftgen materialize &lt;radius|all&gt;</code> command and an offline batch tool. Vanilla Paper would read a flagged section as air, so a world must be materialized before it leaves the fork.</dd></dl></div>
+<dt>How</dt><dd>Add a <code>fastpaper:gen</code> byte per section to the chunk NBT. Generation is pure, so a section that was mid-generation at a crash restarts and gives the same result.</dd>
+<dt>Exit</dt><dd>A <code>/fastpapergen materialize &lt;radius|all&gt;</code> command and an offline batch tool. Vanilla Paper would read a flagged section as air, so a world must be materialized before it leaves the fork.</dd></dl></div>
 
 </div>
 
@@ -271,7 +271,7 @@ stateDiagram-v2
 <p>The win is largest where players load far more columns than they go under, such as elytra travel, high view distance and the outer view-distance ring outside spawn range. It is smallest in a base area where everything nearby ends up generated anyway. Phase 0 has to replace these guesses with numbers before any later phase is judged.</p>
 
 <h2>Build order</h2>
-<p>Each phase lands as Paper patches on its own branch off <code>swift</code>, behind one config switch, and ends in a check you can rerun.</p>
+<p>Each phase lands as Paper patches on its own branch off <code>fastpaper</code>, behind one config switch, and ends in a check you can rerun.</p>
 <div class="phase"><b>P0</b><p><strong>Measure first.</strong> A <code>run-bench</code> scenario that generates a fixed seed and region and reports ms per column per stage (noise, surface, carvers, features, light), plus bytes sent per player. Without it no later phase can claim a win.</p></div>
 <div class="phase"><b>P1</b><p><strong>Section-ranged noise.</strong> <code>DensityVolume</code> per section. Check: 24 section fills match one column fill, bit for bit, over 10,000 columns.</p></div>
 <div class="phase"><b>P2</b><p><strong>Proxy, write barrier, persistence.</strong> First version: the first demand on a column materializes its whole remainder with vanilla decoration. That proves the state machine, saving, reload, the blocking path and the client resend before per-section features exist. Check: fake-player GameTests that dig, blow up and flood into proxies and find real blocks, plus a restart mid-generation.</p></div>

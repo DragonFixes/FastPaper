@@ -1,7 +1,7 @@
-// Swift - run the selector bot scenario with every Swift speed-up on, then with all off, on fresh
+// FastPaper - run the selector bot scenario with every FastPaper speed-up on, then with all off, on fresh
 // identical worlds, and require identical transcripts. Exit code 0 = identical.
 //
-// usage: node compare.mjs            (expects run-bots/swift-paper.jar; build with ./gradlew createPaperclipJar)
+// usage: node compare.mjs            (expects run-bots/fastpaper.jar; build with ./gradlew createPaperclipJar)
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -10,13 +10,13 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const RUN = path.resolve(HERE, '..', '..', 'run-bots')
 const OFF = [
-  '-Dswift.selectorIndex=false', '-Dswift.selectorTagIndex=false', '-Dswift.nbtKeyFilter=false', '-Dswift.flatBrainLoop=false',
-  '-Dswift.poiSearchBitset=false', '-Dswift.poiRetain=false', '-Dswift.poiEmptySearchCache=false', '-Dswift.spawnCostSkip=false', '-Dswift.allyFastPath=false', '-Dswift.nearestFirstLineOfSight=false', '-Dswift.sensorSort=false', '-Dswift.spawnLazyBiome=false', '-Dswift.packedBoxes=false'
+  '-Dfastpaper.selectorIndex=false', '-Dfastpaper.selectorTagIndex=false', '-Dfastpaper.nbtKeyFilter=false', '-Dfastpaper.flatBrainLoop=false',
+  '-Dfastpaper.poiSearchBitset=false', '-Dfastpaper.poiRetain=false', '-Dfastpaper.poiEmptySearchCache=false', '-Dfastpaper.spawnCostSkip=false', '-Dfastpaper.allyFastPath=false', '-Dfastpaper.nearestFirstLineOfSight=false', '-Dfastpaper.sensorSort=false', '-Dfastpaper.spawnLazyBiome=false', '-Dfastpaper.packedBoxes=false'
 ]
 
 // Parallel ticking, async pathfinding and async locate are on by default and change tick order or timing, so both
 // runs turn them off: the transcripts compare only the gameplay-identical switches.
-const TIMING = ['-Dswift.asyncEntities=false', '-Dswift.asyncPathfinding=false', '-Dfastpaper.asyncLocate=false']
+const TIMING = ['-Dfastpaper.asyncEntities=false', '-Dfastpaper.asyncPathfinding=false', '-Dfastpaper.asyncLocate=false']
 
 for (const [mode, flags] of [['on', TIMING], ['off', [...TIMING, ...OFF]]]) {
   const r = spawnSync(process.execPath, [path.join(HERE, 'selector-bots.mjs'), mode, ...flags], { stdio: 'inherit' })

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Swift - squish (cramming) deaths per tick in perf-bench logs: for each run-bench/bench-<scenario>-<mode>.log,
+# FastPaper - squish (cramming) deaths per tick in perf-bench logs: for each run-bench/bench-<scenario>-<mode>.log,
 # deaths within the first N ticks after the mobs were summoned, using the run's measured TPS.
 # usage: sh deaths-per-tick.sh <scenario> <mode> <tps> [<mode> <tps> ...]
 cd "$(dirname "$0")/../../run-bench" || exit 1

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:look_interact_villager_targets_player",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 400,
+  "setup_ticks": 0,
+  "required": true
+}

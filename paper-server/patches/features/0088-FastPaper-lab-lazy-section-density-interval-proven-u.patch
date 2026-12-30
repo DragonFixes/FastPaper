@@ -1,0 +1,616 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 14:39:21 +0100
+Subject: [PATCH] FastPaper: lab lazy section density (interval-proven uniform
+ sections skip block density)
+
+
+diff --git a/net/minecraft/world/level/levelgen/Beardifier.java b/net/minecraft/world/level/levelgen/Beardifier.java
+index 7e2c64b1962fa36e006c0cd4a4f1df4616f419d8..a4419434e8d85af8b231fcc15639350754bd81b9 100644
+--- a/net/minecraft/world/level/levelgen/Beardifier.java
++++ b/net/minecraft/world/level/levelgen/Beardifier.java
+@@ -143,6 +143,16 @@ public class Beardifier implements DensitySampler {
+         }
+     }
+ 
++    // FastPaper start - lazy section density: exactly 0 outside the affected box, unknown inside
++    @Override
++    public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++        if (this.affectedBox == null || !this.affectedBox.intersects(env.minX, env.minY, env.minZ, env.maxX, env.maxY, env.maxZ)) {
++            return new double[]{0.0, 0.0};
++        }
++        return null;
++    }
++    // FastPaper end - lazy section density
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         return this.affectedBox != null && this.affectedBox.isInside(blockX, blockY, blockZ) ? this.sampleValueUnchecked(blockX, blockY, blockZ) : 0.0F;
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java b/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
+index 4c093aed0b39ead8350daf5b0c805b5851ea3a4f..4dd7eeafb58bbcce1bdcbb52ca1108e279ce0347 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/CachingDensitySampler.java
+@@ -6,6 +6,11 @@ public record CachingDensitySampler(int id, DensitySampler input) implements Den
+         context.sampleVolumeCached(this.id, this.input, outputBuffer, volume);
+     }
+ 
++    @Override
++    public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++        return this.input.fastpaper$interval(context, env); // FastPaper - lazy section density
++    }
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         return context.sampleValueCached(this.id, this.input, blockX, blockY, blockZ);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java b/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
+index a375409a24a7f234169e3384356f4a0ed33289c8..864790eb71892c15e2655dd19cacb2e80215b639 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/ContextBoundSampler.java
+@@ -9,6 +9,11 @@ public record ContextBoundSampler(ContextKey<? extends DensitySampler> key, Dens
+         sampler.sampleVolume(context, outputBuffer, volume);
+     }
+ 
++    @Override
++    public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++        return context.getFieldOrDefault(this.key, this.fallbackSampler).fastpaper$interval(context, env); // FastPaper - lazy section density
++    }
++
+     @Override
+     public float sampleValue(final SamplerContext context, final int blockX, final int blockY, final int blockZ) {
+         DensitySampler sampler = context.getFieldOrDefault(this.key, this.fallbackSampler);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java b/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
+index c2fabcf2f68375c4c61123741632106ac0eb6430..1f3ebe7a4e33f5ceb87f64a11d7cee31dd37baf2 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/DensitySampler.java
+@@ -22,6 +22,13 @@ public interface DensitySampler {
+ 
+     float sampleValue(SamplerContext context, int blockX, int blockY, int blockZ);
+ 
++    // FastPaper start - lazy section density (lab/masked-branches): a sound interval of this sampler over env's section,
++    // or null when unknown
++    default double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++        return null;
++    }
++    // FastPaper end - lazy section density
++
+     default DensitySampler.Bound bind(final SamplerContext context) {
+         return new DensitySampler.Bound(this, context);
+     }
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java b/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
+index b4520b2b9942ce5e16eb7290b1aa79dfb9e46189..eb2166fd857243b5729fddcb2e35becd6a1c5d15 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/SamplerContext.java
+@@ -14,6 +14,7 @@ public class SamplerContext {
+     private final ContextMap userFields;
+     private final DensityBufferArena bufferArena;
+     private SamplerContext.CacheCell @Nullable [] cacheCells;
++    public io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env fastpaper$lazyEnv; // FastPaper - lazy section density (lab/masked-branches)
+ 
+     private SamplerContext(final ContextMap userFields, final DensityBufferArena bufferArena, final boolean enableCaches) {
+         this.userFields = userFields;
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
+index b46205f228ee1e06fa80d44bc34c75b0d262ce96..e4b00cef978e739cb806f233755c53db5267d23f 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/ConstantFunction.java
+@@ -42,6 +42,11 @@ public record ConstantFunction(float value) implements DensityFunction {
+     }
+ 
+     public record Sampler(float value) implements DensitySampler {
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final net.minecraft.world.level.levelgen.densityfunction.SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            return new double[]{this.value, this.value}; // FastPaper - lazy section density
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             outputBuffer.fill(this.value);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
+index d556f6231a43e31a22239b27702da0f836685642..c1ac26ed373a5bf2e6519a85dbefac256f5da871 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/GradientFunction.java
+@@ -78,6 +78,21 @@ public record GradientFunction(Direction.Axis axis, TilingMode tiling, int fromC
+     private record ClampedSampler(
+         @Override Direction.Axis axis, int fromCoordinate, int minCoordinate, int maxCoordinate, float fromValue, float coordinateFactor
+     ) implements GradientFunction.GradientSampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final net.minecraft.world.level.levelgen.densityfunction.SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final int lo;
++            final int hi;
++            switch (this.axis) {
++                case X -> { lo = env.minX; hi = env.maxX; }
++                case Y -> { lo = env.minY; hi = env.maxY; }
++                default -> { lo = env.minZ; hi = env.maxZ; }
++            }
++            final double a = this.compute(lo);
++            final double b = this.compute(hi);
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             GradientFunction.GradientSampler.sampleVolume(this, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java b/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
+index 3d1453a90f743a2ed21c7f4bd10a9099db4d9c28..9da5bd0199b852281de5593dcb1d4440886b05d7 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/generator/NoiseFunction.java
+@@ -83,6 +83,13 @@ public record NoiseFunction(
+     }
+ 
+     public record Sampler(Noise noise, double xzScale, double yScale) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             outputBuffer.fill(0.0F);
+@@ -97,6 +104,13 @@ public record NoiseFunction(
+ 
+     public record ShiftedXyzSampler(DensitySampler shiftX, DensitySampler shiftY, DensitySampler shiftZ, Noise noise, double xzScale, double yScale)
+         implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.shiftX.sampleVolume(context, outputBuffer, volume);
+@@ -137,6 +151,13 @@ public record NoiseFunction(
+     }
+ 
+     public record ShiftedXzSampler(DensitySampler shiftX, DensitySampler shiftZ, Noise noise, double xzScale, double yScale) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final net.minecraft.util.Interval range = this.noise.range();
++            return range.isNaI() ? null : io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(range.min(), range.max());
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.shiftX.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
+index f54ddd8943e503f251e0db5c6dd0edb8f5ca700e..805a32843609ee60334f77efaed07735c75242f6 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/BinaryFunction.java
+@@ -152,6 +152,16 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record AddSampler(DensitySampler left, DensitySampler right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            final double[] r = this.right.fastpaper$interval(context, env);
++            if (r == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(l[0] + r[0], l[1] + r[1]);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -172,6 +182,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstAddSampler(DensitySampler left, float right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(l[0] + this.right, l[1] + this.right);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -204,6 +222,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMaxSampler(DensitySampler left, float right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            return new double[]{Math.max(l[0], this.right), Math.max(l[1], this.right)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -222,6 +248,14 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMinSampler(DensitySampler left, float right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            return new double[]{Math.min(l[0], this.right), Math.min(l[1], this.right)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -240,6 +274,15 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record ConstMulSampler(DensitySampler left, float right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            final double a = l[0] * this.right, b = l[1] * this.right;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -293,6 +336,20 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MaxSampler(DensitySampler left, DensitySampler right, float rightMaxValue) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            if (l[0] > 0.0) {
++                // the result is > 0 whatever the right side is: bound its high end with the right side's range
++                return new double[]{l[0], Math.max(l[1], this.rightMaxValue)};
++            }
++            final double[] r = this.right.fastpaper$interval(context, env);
++            if (r == null) return new double[]{l[0], Math.max(l[1], this.rightMaxValue)};
++            return new double[]{Math.max(l[0], r[0]), Math.max(l[1], r[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -317,6 +374,20 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MinSampler(DensitySampler left, DensitySampler right, float rightMinValue) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            if (l[1] <= 0.0) {
++                // the result is <= 0 whatever the right side is: bound its low end with the right side's range
++                return new double[]{Math.min(l[0], this.rightMinValue), l[1]};
++            }
++            final double[] r = this.right.fastpaper$interval(context, env);
++            if (r == null) return new double[]{Math.min(l[0], this.rightMinValue), l[1]};
++            return new double[]{Math.min(l[0], r[0]), Math.min(l[1], r[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+@@ -341,6 +412,16 @@ public record BinaryFunction(BinaryFunction.Type type, DensityFunction left, Den
+     }
+ 
+     public record MulSampler(DensitySampler left, DensitySampler right) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] l = this.left.fastpaper$interval(context, env);
++            if (l == null) return null;
++            final double[] r = this.right.fastpaper$interval(context, env);
++            if (r == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.mul(l, r);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.left.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
+index 8ef43ef0cdf5a31a00b4a99046d5e4490aabd457..9bb6ae5d40119fa1d59c3005a90a9b49df12f895 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/BlendDensityFunction.java
+@@ -43,6 +43,13 @@ public record BlendDensityFunction(DensityFunction input) implements DensityFunc
+     }
+ 
+     private record Sampler(DensitySampler input) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final net.minecraft.world.level.levelgen.blending.Blender blender = context.getField(net.minecraft.world.level.levelgen.blending.Blender.CONTEXT_KEY);
++            return blender != null && !blender.isEmpty() ? null : this.input.fastpaper$interval(context, env);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
+index c3cc591f4640a0a4484464dbd6b2583f2b6a394b..c46d134e3b764f78926d1cce6982d55c4f070e74 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/ClampFunction.java
+@@ -57,6 +57,14 @@ public record ClampFunction(DensityFunction input, float min, float max) impleme
+     }
+ 
+     public record Sampler(DensitySampler input, float min, float max) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null) return null;
++            return new double[]{net.minecraft.util.Mth.clamp(i[0], this.min, this.max), net.minecraft.util.Mth.clamp(i[1], this.min, this.max)};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+index 69e7106a9006f8b3f48f201d2d0c996e83d8e6be..b475f5f0c7817cb1ec09b1f289a3245eca1082af 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/InterpolatedFunction.java
+@@ -52,6 +52,12 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+     }
+ 
+     private record Sampler(DensitySampler input, int cellSizeXz, int cellSizeY, float cellSizeXzInv, float cellSizeYInv) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            return env.interpolated(this, context, this.input, this.cellSizeXz, this.cellSizeY);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             if ((volume.stepBlockX() == this.cellSizeXz || volume.sizeX() == 1)
+@@ -118,6 +124,8 @@ public record InterpolatedFunction(DensityFunction input, int cellSizeXz, int ce
+             );
+ 
+             try (ScopedDensityBuffer cellBuffer = context.acquireBuffer(cellVolume)) {
++                // FastPaper - lazy section density: reuse the corner grid the section intervals computed (same values)
++                if (context.fastpaper$lazyEnv == null || !io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.gatherCorners(context, this, cellVolume, cellBuffer))
+                 this.input.sampleVolume(context, cellBuffer, cellVolume);
+ 
+                 for (int cellZ = 0; cellZ < cellCountZ; cellZ++) {
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
+index 817eb41b3ff89157bba4caf0081a553cd9e11d0a..d5ec30208669b4fbe399113cd2f3bef6cc9fc8a8 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/IntervalSelectFunction.java
+@@ -97,6 +97,20 @@ public record IntervalSelectFunction(DensityFunction input, FloatList thresholds
+     }
+ 
+     private record Sampler(DensitySampler input, float[] thresholds, DensitySampler[] samplers) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            double lo = Double.POSITIVE_INFINITY;
++            double hi = Double.NEGATIVE_INFINITY;
++            for (final DensitySampler sampler : this.samplers) {
++                final double[] i = sampler.fastpaper$interval(context, env);
++                if (i == null) return null;
++                lo = Math.min(lo, i[0]);
++                hi = Math.max(hi, i[1]);
++            }
++            return new double[]{lo, hi};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
+index 9eb77fed666fc692d2da205795e1486091209bdf..0f3fa7ca4ce8c3a5a0259574a7912943ffba17ec 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/LerpFunction.java
+@@ -61,6 +61,18 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record ConstFirstSampler(DensitySampler alpha, float first, DensitySampler second) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] a = this.alpha.fastpaper$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return new double[]{this.first, this.first};
++            final double[] s = this.second.fastpaper$interval(context, env);
++            if (s == null) return null;
++            if (a[0] == 1.0 && a[1] == 1.0) return s;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.lerp(a, new double[]{this.first, this.first}, s);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+@@ -96,6 +108,18 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record ConstSecondSampler(DensitySampler alpha, DensitySampler first, float second) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] a = this.alpha.fastpaper$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 1.0 && a[1] == 1.0) return new double[]{this.second, this.second};
++            final double[] f = this.first.fastpaper$interval(context, env);
++            if (f == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return f;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.lerp(a, f, new double[]{this.second, this.second});
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+@@ -129,6 +153,20 @@ public record LerpFunction(DensityFunction alpha, DensityFunction first, Density
+     }
+ 
+     public record Sampler(DensitySampler alpha, DensitySampler first, DensitySampler second) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] a = this.alpha.fastpaper$interval(context, env);
++            if (a == null) return null;
++            if (a[0] == 0.0 && a[1] == 0.0) return this.first.fastpaper$interval(context, env);
++            if (a[0] == 1.0 && a[1] == 1.0) return this.second.fastpaper$interval(context, env);
++            final double[] f = this.first.fastpaper$interval(context, env);
++            if (f == null) return null;
++            final double[] s = this.second.fastpaper$interval(context, env);
++            if (s == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.lerp(a, f, s);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.alpha.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
+index ea54379dbdfce512a84578a4ae290804fafee72e..f0712cbfe01de2aa29dbb7669d43b0b33d130c07 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/RangeChoiceFunction.java
+@@ -64,6 +64,18 @@ public record RangeChoiceFunction(DensityFunction input, float minInclusive, flo
+ 
+     private record ConstSampler(DensitySampler input, float minInclusive, float maxExclusive, float whenInRange, float whenOutOfRange)
+         implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] in = this.input.fastpaper$interval(context, env);
++            if (in == null) return null;
++            final boolean allIn = in[0] >= this.minInclusive && in[1] < this.maxExclusive;
++            final boolean allOut = in[1] < this.minInclusive || in[0] >= this.maxExclusive;
++            if (allIn) return new double[]{this.whenInRange, this.whenInRange};
++            if (allOut) return new double[]{this.whenOutOfRange, this.whenOutOfRange};
++            return new double[]{Math.min(this.whenInRange, this.whenOutOfRange), Math.max(this.whenInRange, this.whenOutOfRange)};
++        }
++
+         private float choose(final float input) {
+             return input >= this.minInclusive && input < this.maxExclusive ? this.whenInRange : this.whenOutOfRange;
+         }
+@@ -85,6 +97,22 @@ public record RangeChoiceFunction(DensityFunction input, float minInclusive, flo
+ 
+     private record Sampler(DensitySampler input, float minInclusive, float maxExclusive, DensitySampler whenInRange, DensitySampler whenOutOfRange)
+         implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] in = this.input.fastpaper$interval(context, env);
++            if (in == null) return null;
++            final boolean allIn = in[0] >= this.minInclusive && in[1] < this.maxExclusive;
++            final boolean allOut = in[1] < this.minInclusive || in[0] >= this.maxExclusive;
++            if (allIn) return this.whenInRange.fastpaper$interval(context, env);
++            if (allOut) return this.whenOutOfRange.fastpaper$interval(context, env);
++            final double[] a = this.whenInRange.fastpaper$interval(context, env);
++            if (a == null) return null;
++            final double[] b = this.whenOutOfRange.fastpaper$interval(context, env);
++            if (b == null) return null;
++            return new double[]{Math.min(a[0], b[0]), Math.max(a[1], b[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.whenInRange.sampleVolume(context, outputBuffer, volume);
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
+index f949e352daf5eeb7ccb4614178cc35b9cb0027d0..293d41cb0808d81229e40a636968f131a2844815 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/SliceFunction.java
+@@ -147,6 +147,12 @@ public record SliceFunction(Direction.Axis axis, int coordinate, DensityFunction
+     }
+ 
+     public record YSampler(DensitySampler input, int y) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            return env.slice(this, context, this.y);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             if (volume.sizeY() == 1 && volume.minBlockY() == this.y) {
+diff --git a/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java b/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
+index 438f8f944ba27f2b935f6773cc5a9db093de8803..96b8306737bfc876c45f10f42a095e489baff2e4 100644
+--- a/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
++++ b/net/minecraft/world/level/levelgen/densityfunction/op/UnaryFunction.java
+@@ -67,6 +67,16 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record AbsSampler(DensitySampler input) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null) return null;
++            if (i[0] >= 0.0) return i;
++            if (i[1] <= 0.0) return new double[]{-i[1], -i[0]};
++            return new double[]{0.0, Math.max(-i[0], i[1])};
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -83,6 +93,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record CubeSampler(DensitySampler input) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(i[0] * i[0] * i[0], i[1] * i[1] * i[1]);
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -99,6 +117,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record LeakyReLUSampler(DensitySampler input, float negativeFactor) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null || this.negativeFactor < 0.0F) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(i[0] > 0.0 ? i[0] : i[0] * this.negativeFactor, i[1] > 0.0 ? i[1] : i[1] * this.negativeFactor);
++        }
++
+         private static float apply(final float negativeFactor, final float input) {
+             return input > 0.0F ? input : input * negativeFactor;
+         }
+@@ -199,6 +225,16 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record SquareSampler(DensitySampler input) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null) return null;
++            final double a = i[0] * i[0];
++            final double b = i[1] * i[1];
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(i[0] <= 0.0 && i[1] >= 0.0 ? 0.0 : Math.min(a, b), Math.max(a, b));
++        }
++
+         @Override
+         public void sampleVolume(final SamplerContext context, final DensityBuffer outputBuffer, final DensityVolume volume) {
+             this.input.sampleVolume(context, outputBuffer, volume);
+@@ -215,6 +251,14 @@ public record UnaryFunction(UnaryFunction.Type type, DensityFunction input) impl
+     }
+ 
+     public record SqueezeSampler(DensitySampler input) implements DensitySampler {
++        // FastPaper - lazy section density
++        @Override
++        public double @org.jspecify.annotations.Nullable [] fastpaper$interval(final SamplerContext context, final io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.Env env) {
++            final double[] i = this.input.fastpaper$interval(context, env);
++            if (i == null) return null;
++            return io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.widen(io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.squeeze(i[0]), io.papermc.paper.fastpaper.worldgen.FastPaperLazyDensity.squeeze(i[1]));
++        }
++
+         private static float apply(final float input) {
+             float clampedInput = Mth.clamp(input, -1.0F, 1.0F);
+             return clampedInput / 2.0F - Mth.cube(clampedInput) / 24.0F;

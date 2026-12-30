@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:brain_piglin_admires_gold",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 600,
+  "setup_ticks": 0,
+  "required": true
+}

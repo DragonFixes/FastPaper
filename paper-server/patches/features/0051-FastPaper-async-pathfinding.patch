@@ -1,0 +1,706 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Sat, 21 Nov 2026 13:02:42 +0100
+Subject: [PATCH] FastPaper: async pathfinding
+
+
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index e7d355009fb2545ea536fda79227d4f09826b7fc..5dd07dbcbc64cc69c3352846c58ae9d62878b44f 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -223,6 +223,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+     @Override
+     public void inactiveTick() {
+         super.inactiveTick();
++        this.navigation.fastpaper$resolvePending(); // FastPaper - async pathfinding: apply last tick's paths
+         if (!this.aware) return; // Paper - Do not tick AI for inactive unaware mobs
+         final boolean isThrottled = this.level().paperConfig().entities.behavior.inactiveMobGoalSelectorThrottleRate.enabled() && inactiveTickDisableCounter++ % this.level().paperConfig().entities.behavior.inactiveMobGoalSelectorThrottleRate.intValue() != 0; // Paper - Throttle inactive goal selector ticking
+         if (this.goalSelector.inactiveTick() && !isThrottled) {
+@@ -819,6 +820,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+ 
+     @Override
+     protected final void serverAiStep() {
++        this.navigation.fastpaper$resolvePending(); // FastPaper - async pathfinding: apply last tick's paths
+         this.noActionTime++;
+         // Paper start - Allow nerfed mobs to jump and float
+         if (!this.aware) {
+diff --git a/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java b/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java
+index b40da004b5281a041ee896ae176bfb9c4660f353..30c949cb326831d288fd713ed4ba12a37a2461e2 100644
+--- a/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java
++++ b/net/minecraft/world/entity/ai/behavior/MoveToTargetSink.java
+@@ -122,6 +122,31 @@ public class MoveToTargetSink extends Behavior<Mob> {
+         Brain<?> brain = body.getBrain();
+         if (this.reachedTarget(body, walkTarget)) {
+             brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
++        // FastPaper start - async pathfinding: the search is still running; walk as soon as the path is applied, and
++        // do what follows (the "can't reach" memory, the partial step when there is no path) at that moment
++        } else if (this.path != null && this.path.fastpaper$isPending() && this.path.fastpaper$job() != null) {
++            final Path pending = this.path;
++            pending.fastpaper$job().whenApplied(found -> {
++                if (found && pending.canReach()) {
++                    brain.eraseMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE);
++                } else if (!brain.hasMemoryValue(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE)) {
++                    brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, timestamp);
++                }
++                if (!found && this.path == pending) {
++                    Vec3 partialStep = DefaultRandomPos.getPosTowards((PathfinderMob)body, 10, 7, Vec3.atBottomCenterOf(targetPos), (float) (Math.PI / 2));
++                    Path partial = partialStep == null ? null : body.getNavigation().createPath(partialStep.x, partialStep.y, partialStep.z, 0);
++                    if (partial != null) {
++                        this.path = partial;
++                        brain.setMemory(MemoryModuleType.PATH, partial);
++                        body.getNavigation().moveTo(partial, this.speedModifier);
++                    } else {
++                        // no way at all: as if the behaviour had not started (it stops on its next check)
++                        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
++                    }
++                }
++            });
++            return true;
++        // FastPaper end
+         } else {
+             boolean canReach = this.path != null && this.path.canReach();
+             if (canReach) {
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index f042ddf76f3a39c389e099f09dd5cb07483d2046..673a940f0c422834998c3f72d4b952cd18e15d78 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -55,6 +55,82 @@ public abstract class PathNavigation {
+     public final PathFinder pathFinder;
+     private boolean isStuck;
+     private float requiredPathLength = 16.0F;
++    // FastPaper start - async pathfinding (FastPaperPathfinding): paths requested and not yet applied, in request order;
++    // the pending path moveTo() installed, with the path it replaced and its speed; block changes seen meanwhile
++    private final java.util.ArrayList<Path> fastpaper$pending = new java.util.ArrayList<>(2);
++    private @Nullable Path fastpaper$moveToPath;
++    private @Nullable Path fastpaper$moveToPrevious;
++    private double fastpaper$moveToSpeed;
++    private boolean fastpaper$moveToEntity;
++    private java.util.@Nullable List<BlockPos> fastpaper$blockChanges;
++
++    /** Applies every path this navigation requested and has not applied yet (start of the mob's AI step). */
++    public void fastpaper$resolvePending() {
++        while (!this.fastpaper$pending.isEmpty()) {
++            final Path first = this.fastpaper$pending.get(0);
++            if (first.fastpaper$isPending()) {
++                first.fastpaper$resolve(); // fastpaper$onResolved removes it
++            } else {
++                this.fastpaper$removePending(first); // applied elsewhere already
++            }
++        }
++    }
++
++    // by identity: Path.equals compares contents (and two pending requests can come out equal)
++    private void fastpaper$removePending(final Path path) {
++        for (int i = 0; i < this.fastpaper$pending.size(); i++) {
++            if (this.fastpaper$pending.get(i) == path) {
++                this.fastpaper$pending.remove(i);
++                return;
++            }
++        }
++    }
++
++    /**
++     * A requested path's search finished and was filled in: what createPath and moveTo would have done with the
++     * result, now. {@code found} is false when the search found no path (createPath would have returned null).
++     */
++    public void fastpaper$onResolved(final Path path, final boolean found, final int reachRange) {
++        this.fastpaper$removePending(path);
++        if (found && path.getTarget() != null) {
++            this.targetPos = path.getTarget();
++            this.reachRange = reachRange;
++            this.resetStuckTimeout();
++        }
++        if (this.path == path) {
++            if (this.fastpaper$moveToPath == path) {
++                this.fastpaper$moveToPath = null;
++                this.path = this.fastpaper$moveToPrevious;
++                this.fastpaper$moveToPrevious = null;
++                final boolean moving = this.moveTo(found ? path : null, this.fastpaper$moveToSpeed);
++                if (this.fastpaper$moveToEntity) {
++                    if (moving) {
++                        this.lastFailure = 0;
++                        this.pathfindFailures = 0;
++                    } else {
++                        this.pathfindFailures++;
++                        this.lastFailure = net.minecraft.server.MinecraftServer.currentTick;
++                    }
++                }
++            } else if (!found) {
++                this.path = null;
++            }
++            final java.util.List<BlockPos> changes = this.fastpaper$blockChanges;
++            this.fastpaper$blockChanges = null;
++            if (changes != null) {
++                for (final BlockPos pos : changes) {
++                    if (this.shouldRecomputePath(pos)) {
++                        this.recomputePath();
++                        break;
++                    }
++                }
++            }
++        } else if (this.fastpaper$moveToPath == path) {
++            this.fastpaper$moveToPath = null;
++            this.fastpaper$moveToPrevious = null;
++        }
++    }
++    // FastPaper end
+ 
+     public PathNavigation(final Mob mob, final Level level) {
+         this.mob = mob;
+@@ -167,6 +243,15 @@ public abstract class PathNavigation {
+             return null;
+         }
+ 
++        // FastPaper start - async pathfinding: a search still running for these targets answers this request too
++        if (this.path != null && this.path.fastpaper$isPending()) {
++            final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Job job = this.path.fastpaper$job();
++            if (job != null && targets.containsAll(job.targets())) {
++                return this.path;
++            }
++            this.path.fastpaper$resolve();
++        }
++        // FastPaper end
+         if (this.path != null && !this.path.isDone() && targets.contains(this.targetPos)) {
+             return this.path;
+         }
+@@ -193,6 +278,21 @@ public abstract class PathNavigation {
+         BlockPos fromPos = above ? this.mob.blockPosition().above() : this.mob.blockPosition();
+         int radius = (int)(maxPathLength + radiusOffset);
+         PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius));
++        // FastPaper start - async pathfinding: the search runs on a pathfinding thread; the bookkeeping below happens
++        // when the path is applied (fastpaper$onResolved)
++        if (io.papermc.paper.fastpaper.entity.FastPaperPathfinding.eligible(this, this.mob)) {
++            final Path pending = io.papermc.paper.fastpaper.entity.FastPaperPathfinding.request(this, region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
++            profiler.pop();
++            if (pending != null) {
++                // a mob whose AI step never runs (NoAI, a plugin asking for paths) applies its oldest one here
++                if (this.fastpaper$pending.size() >= 4) {
++                    this.fastpaper$pending.get(0).fastpaper$resolve();
++                }
++                this.fastpaper$pending.add(pending);
++            }
++            return pending;
++        }
++        // FastPaper end
+         Path path = this.pathFinder.findPath(region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
+         profiler.pop();
+         if (path != null && path.getTarget() != null) {
+@@ -228,6 +328,13 @@ public abstract class PathNavigation {
+         }
+         // Paper end - Perf: Optimise pathfinding
+         Path newPath = this.createPath(target, reachRange);
++        // FastPaper start - async pathfinding: success or failure is counted when the path is applied
++        if (newPath != null && newPath.fastpaper$isPending()) {
++            this.moveTo(newPath, speedModifier);
++            this.fastpaper$moveToEntity = this.fastpaper$moveToPath == newPath;
++            return true;
++        }
++        // FastPaper end
+         // Paper start - Perf: Optimise pathfinding
+         if (newPath != null && this.moveTo(newPath, speedModifier)) {
+             this.lastFailure = 0;
+@@ -242,6 +349,21 @@ public abstract class PathNavigation {
+     }
+ 
+     public boolean moveTo(final @Nullable Path newPath, final double speedModifier) {
++        // FastPaper start - async pathfinding: install the pending path; the rest of moveTo runs when it is applied
++        if (newPath != null && newPath.fastpaper$isPending()) {
++            if (this.path != newPath) {
++                if (this.path != null && this.path.fastpaper$isPending()) {
++                    this.path.fastpaper$resolve();
++                }
++                this.fastpaper$moveToPrevious = this.path;
++                this.path = newPath;
++            }
++            this.fastpaper$moveToPath = newPath;
++            this.fastpaper$moveToSpeed = speedModifier;
++            this.fastpaper$moveToEntity = false;
++            return true;
++        }
++        // FastPaper end
+         if (newPath == null) {
+             this.path = null;
+             return false;
+@@ -273,6 +395,9 @@ public abstract class PathNavigation {
+ 
+     public void tick() {
+         this.tick++;
++        if (this.path != null && this.path.fastpaper$isPending()) {
++            return; // FastPaper - async pathfinding: no path to follow until it is applied
++        }
+         if (this.hasDelayedRecomputation) {
+             this.recomputePath();
+         }
+@@ -394,7 +519,7 @@ public abstract class PathNavigation {
+     }
+ 
+     public boolean isDone() {
+-        return this.path == null || this.path.isDone();
++        return this.path == null || !this.path.fastpaper$isPending() && this.path.isDone(); // FastPaper - a pending path is not done
+     }
+ 
+     public boolean isInProgress() {
+@@ -461,6 +586,14 @@ public abstract class PathNavigation {
+     public boolean shouldRecomputePath(final BlockPos pos) {
+         if (this.hasDelayedRecomputation) {
+             return false;
++        // FastPaper start - async pathfinding: decided when the path is applied (the search may predate the change)
++        } else if (this.path != null && this.path.fastpaper$isPending()) {
++            if (this.fastpaper$blockChanges == null) {
++                this.fastpaper$blockChanges = new java.util.ArrayList<>(2);
++            }
++            this.fastpaper$blockChanges.add(pos.immutable());
++            return false;
++        // FastPaper end
+         } else if (this.path != null && !this.path.isDone() && this.path.getNodeCount() != 0) {
+             Node target = this.path.getEndNode();
+             Vec3 middlePos = new Vec3((target.x + this.mob.getX()) / 2.0, (target.y + this.mob.getY()) / 2.0, (target.z + this.mob.getZ()) / 2.0);
+diff --git a/net/minecraft/world/level/pathfinder/Path.java b/net/minecraft/world/level/pathfinder/Path.java
+index 551bb7fac42ccd9ccd6ea4a5abc766e970180a77..bb794418cb3134b623c93e6264bc7a2aff113680 100644
+--- a/net/minecraft/world/level/pathfinder/Path.java
++++ b/net/minecraft/world/level/pathfinder/Path.java
+@@ -40,9 +40,74 @@ public final class Path {
+     public final List<Node> nodes;
+     private Path.@Nullable DebugData debugData;
+     private int nextNodeIndex;
+-    private final BlockPos target;
+-    private final float distToTarget;
+-    private final boolean reached;
++    private BlockPos target; // FastPaper - not final: a pending path is filled in when its search finishes
++    private float distToTarget; // FastPaper
++    private boolean reached; // FastPaper
++    // FastPaper start - async pathfinding: while the search for this path runs, every method first waits for it
++    // (or runs it on the calling thread if no pathfinding thread has started it yet). Cleared once filled in.
++    private volatile io.papermc.paper.fastpaper.entity.FastPaperPathfinding.@Nullable Job fastpaper$job;
++
++    private Path(final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Job job) {
++        this.nodes = new java.util.ArrayList<>();
++        this.target = BlockPos.ZERO;
++        this.distToTarget = Float.MAX_VALUE;
++        this.reached = false;
++        this.fastpaper$job = job;
++    }
++
++    public static Path fastpaper$pending(final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Job job) {
++        return new Path(job);
++    }
++
++    /** True while the search for this path has not been applied to it (no method has needed the result yet). */
++    public boolean fastpaper$isPending() {
++        return this.fastpaper$job != null;
++    }
++
++    public io.papermc.paper.fastpaper.entity.FastPaperPathfinding.@Nullable Job fastpaper$job() {
++        return this.fastpaper$job;
++    }
++
++    /** Waits for the search (if any) and fills this path in. */
++    public void fastpaper$resolve() {
++        final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Job job = this.fastpaper$job;
++        if (job != null) {
++            job.resolve();
++        }
++    }
++
++    /** This path, or null when its search found none (a synchronous search would have returned null). */
++    public @Nullable Path fastpaper$orNull() {
++        final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Job job = this.fastpaper$job;
++        if (job != null) {
++            job.resolve();
++            return job.foundNone() ? null : this;
++        }
++        return this.fastpaper$none ? null : this;
++    }
++
++    private boolean fastpaper$none;
++
++    /** Called once by the job, holding its lock: copies the search result in (an empty path if there is none). */
++    public void fastpaper$fill(final @Nullable Path result) {
++        if (result != null) {
++            this.nodes.addAll(result.nodes);
++            this.target = result.target;
++            this.distToTarget = result.distToTarget;
++            this.reached = result.reached;
++            this.debugData = result.debugData;
++        } else {
++            this.fastpaper$none = true;
++        }
++        this.fastpaper$job = null;
++    }
++
++    private void fastpaper$await() {
++        if (this.fastpaper$job != null) {
++            this.fastpaper$resolve();
++        }
++    }
++    // FastPaper end
+ 
+     public Path(final List<Node> nodes, final BlockPos target, final boolean reached) {
+         this.nodes = nodes;
+@@ -52,48 +117,59 @@ public final class Path {
+     }
+ 
+     public void advance() {
++        this.fastpaper$await(); // FastPaper
+         this.nextNodeIndex++;
+     }
+ 
+     public boolean notStarted() {
++        this.fastpaper$await(); // FastPaper
+         return this.nextNodeIndex <= 0;
+     }
+ 
+     public boolean isDone() {
++        this.fastpaper$await(); // FastPaper
+         return this.nextNodeIndex >= this.nodes.size();
+     }
+ 
+     public @Nullable Node getEndNode() {
++        this.fastpaper$await(); // FastPaper
+         return !this.nodes.isEmpty() ? this.nodes.get(this.nodes.size() - 1) : null;
+     }
+ 
+     public Node getNode(final int i) {
++        this.fastpaper$await(); // FastPaper
+         return this.nodes.get(i);
+     }
+ 
+     public void truncateNodes(final int index) {
++        this.fastpaper$await(); // FastPaper
+         if (this.nodes.size() > index) {
+             this.nodes.subList(index, this.nodes.size()).clear();
+         }
+     }
+ 
+     public void replaceNode(final int index, final Node replaceWith) {
++        this.fastpaper$await(); // FastPaper
+         this.nodes.set(index, replaceWith);
+     }
+ 
+     public int getNodeCount() {
++        this.fastpaper$await(); // FastPaper
+         return this.nodes.size();
+     }
+ 
+     public int getNextNodeIndex() {
++        this.fastpaper$await(); // FastPaper
+         return this.nextNodeIndex;
+     }
+ 
+     public void setNextNodeIndex(final int nextNodeIndex) {
++        this.fastpaper$await(); // FastPaper
+         this.nextNodeIndex = nextNodeIndex;
+     }
+ 
+     public Vec3 getEntityPosAtNode(final Entity entity, final int index) {
++        this.fastpaper$await(); // FastPaper
+         Node node = this.nodes.get(index);
+         double x = node.x + (int)(entity.getBbWidth() + 1.0F) * 0.5;
+         double y = node.y;
+@@ -102,31 +178,40 @@ public final class Path {
+     }
+ 
+     public BlockPos getNodePos(final int index) {
++        this.fastpaper$await(); // FastPaper
+         return this.nodes.get(index).asBlockPos();
+     }
+ 
+     public Vec3 getNextEntityPos(final Entity entity) {
++        this.fastpaper$await(); // FastPaper
+         return this.getEntityPosAtNode(entity, this.nextNodeIndex);
+     }
+ 
+     public BlockPos getNextNodePos() {
++        this.fastpaper$await(); // FastPaper
+         return this.nodes.get(this.nextNodeIndex).asBlockPos();
+     }
+ 
+     public Node getNextNode() {
++        this.fastpaper$await(); // FastPaper
+         return this.nodes.get(this.nextNodeIndex);
+     }
+ 
+     public @Nullable Node getPreviousNode() {
++        this.fastpaper$await(); // FastPaper
+         return this.nextNodeIndex > 0 ? this.nodes.get(this.nextNodeIndex - 1) : null;
+     }
+ 
+     public boolean sameAs(final @Nullable Path path) {
++        this.fastpaper$await(); // FastPaper
++        if (path != null) path.fastpaper$await(); // FastPaper
+         return path != null && this.nodes.equals(path.nodes);
+     }
+ 
+     @Override
+     public boolean equals(final Object obj) {
++        this.fastpaper$await(); // FastPaper
++        if (obj instanceof Path other) other.fastpaper$await(); // FastPaper
+         return obj instanceof Path path
+             && this.nextNodeIndex == path.nextNodeIndex
+             && this.debugData == path.debugData
+@@ -137,10 +222,12 @@ public final class Path {
+ 
+     @Override
+     public int hashCode() {
++        this.fastpaper$await(); // FastPaper
+         return this.nextNodeIndex + this.nodes.hashCode() * 31;
+     }
+ 
+     public boolean canReach() {
++        this.fastpaper$await(); // FastPaper
+         return this.reached;
+     }
+ 
+@@ -150,23 +237,28 @@ public final class Path {
+     }
+ 
+     public Path.@Nullable DebugData debugData() {
++        this.fastpaper$await(); // FastPaper
+         return this.debugData;
+     }
+ 
+     @Override
+     public String toString() {
++        this.fastpaper$await(); // FastPaper
+         return "Path(length=" + this.nodes.size() + ")";
+     }
+ 
+     public BlockPos getTarget() {
++        this.fastpaper$await(); // FastPaper
+         return this.target;
+     }
+ 
+     public float getDistToTarget() {
++        this.fastpaper$await(); // FastPaper
+         return this.distToTarget;
+     }
+ 
+     public Path copy() {
++        this.fastpaper$await(); // FastPaper
+         Path result = new Path(this.nodes, this.target, this.reached);
+         result.debugData = this.debugData;
+         result.nextNodeIndex = this.nextNodeIndex;
+diff --git a/net/minecraft/world/level/pathfinder/PathFinder.java b/net/minecraft/world/level/pathfinder/PathFinder.java
+index b903ae067130b460fca782fa8f37e9405670eeee..8991351233644759581b53b2b240fb6e1ec9db2c 100644
+--- a/net/minecraft/world/level/pathfinder/PathFinder.java
++++ b/net/minecraft/world/level/pathfinder/PathFinder.java
+@@ -66,6 +66,46 @@ public class PathFinder {
+         return path;
+     }
+ 
++    // FastPaper start - async pathfinding
++    public int fastpaper$maxVisitedNodes() {
++        return this.maxVisitedNodes;
++    }
++
++    public boolean fastpaper$capturesDebug() {
++        return this.captureDebug.getAsBoolean();
++    }
++
++    // findPath(region, ...) in two halves. fastpaper$prepare is everything that reads
++    // the mob (main thread); fastpaper$search is the A* search over the region, which only reads blocks and the
++    // state prepare() took, so it may run on another thread. Together they do what findPath does, except that
++    // a failed start also calls done() (this PathFinder is pooled, and the next search is for another mob).
++    public io.papermc.paper.fastpaper.entity.FastPaperPathfinding.@Nullable Search fastpaper$prepare(
++        final PathNavigationRegion level, final Mob entity, final Set<BlockPos> targets, final float maxPathLength, final int reachRange, final float maxVisitedNodesMultiplier
++    ) {
++        this.openSet.clear();
++        this.nodeEvaluator.prepare(level, entity);
++        Node from = this.nodeEvaluator.getStart();
++        if (from == null) {
++            this.nodeEvaluator.done();
++            return null;
++        }
++
++        List<Map.Entry<Target, BlockPos>> tos = Lists.newArrayList();
++        for (BlockPos pos : targets) {
++            tos.add(new java.util.AbstractMap.SimpleEntry<>(this.nodeEvaluator.getTarget(pos.getX(), pos.getY(), pos.getZ()), pos));
++        }
++        return new io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Search(this, from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
++    }
++
++    public @Nullable Path fastpaper$search(final io.papermc.paper.fastpaper.entity.FastPaperPathfinding.Search search) {
++        try {
++            return this.findPath(search.from(), search.targets(), search.maxPathLength(), search.reachRange(), search.maxVisitedNodesMultiplier());
++        } finally {
++            this.nodeEvaluator.done();
++        }
++    }
++    // FastPaper end
++
+     private @Nullable Path findPath(
+         final Node from, final List<Map.Entry<Target, BlockPos>> targets, final float maxPathLength, final int reachRange, final float maxVisitedNodesMultiplier // Paper - optimize collection
+     ) {
+diff --git a/net/minecraft/world/level/pathfinder/PathTypeCache.java b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+index 1a50ec0d56bb4b9c3b0958a0281028c8eff1000c..02f8a6cce7a815d41b511b592dde7498600f0c98 100644
+--- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
++++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+@@ -8,8 +8,14 @@ import org.jspecify.annotations.Nullable;
+ public class PathTypeCache {
+     private static final int SIZE = 4096;
+     private static final int MASK = 4095;
+-    private final long[] positions = new long[4096];
+-    private final PathType[] pathTypes = new PathType[4096];
++    // FastPaper start - thread-safe: one immutable entry per slot, so a reader never pairs a key with another key's type
++    // (parallel entity ticking and async pathfinding share this cache between threads; the two parallel arrays
++    // could be read half-updated). Same hits and misses as the two arrays when used from one thread.
++    private record Entry(long key, PathType type) {
++    }
++
++    private final Entry[] entries = new Entry[4096];
++    // FastPaper end
+ 
+     public PathType getOrCompute(final BlockGetter level, final BlockPos pos) {
+         long key = pos.asLong();
+@@ -19,21 +25,22 @@ public class PathTypeCache {
+     }
+ 
+     private @Nullable PathType get(final int index, final long key) {
+-        return this.positions[index] == key ? this.pathTypes[index] : null;
++        final Entry entry = this.entries[index]; // FastPaper
++        return entry != null && entry.key == key ? entry.type : null; // FastPaper
+     }
+ 
+     private PathType compute(final BlockGetter level, final BlockPos pos, final int index, final long key) {
+         PathType pathType = WalkNodeEvaluator.getPathTypeFromState(level, pos);
+-        this.positions[index] = key;
+-        this.pathTypes[index] = pathType;
++        this.entries[index] = new Entry(key, pathType); // FastPaper
+         return pathType;
+     }
+ 
+     public void invalidate(final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        if (this.positions[index] == key) {
+-            this.pathTypes[index] = null;
++        final Entry entry = this.entries[index]; // FastPaper
++        if (entry != null && entry.key == key) { // FastPaper
++            this.entries[index] = null; // FastPaper
+         }
+     }
+ 
+diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+index 7beeebdf6ddef8114ff8f56f438776c4daf1aa3e..0193f6f080cf85a66dcac4fe9e807da8ee2f99a8 100644
+--- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
++++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
+@@ -33,11 +33,35 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+     private final Long2ObjectMap<PathType> pathTypesByPosCacheByMob = new Long2ObjectOpenHashMap<>();
+     private final Object2BooleanMap<AABB> collisionCache = new Object2BooleanOpenHashMap<>();
+     private final Node[] reusableNeighbors = new Node[Direction.Plane.HORIZONTAL.length()];
++    // FastPaper start - async pathfinding: the mob state the neighbour search reads, taken in prepare(). The search
++    // may run on another thread while the mob moves on; synchronously these are exactly the live values (the mob
++    // cannot change during a search).
++    private double fastpaper$x;
++    private double fastpaper$y;
++    private double fastpaper$z;
++    private BlockPos fastpaper$blockPos;
++    private AABB fastpaper$bb;
++    private float fastpaper$maxUpStep;
++    private int fastpaper$maxFallDistance;
++    private float fastpaper$bbWidth;
++    private float fastpaper$bbHeight;
++    // FastPaper end
+ 
+     @Override
+     public void prepare(final PathNavigationRegion level, final Mob entity) {
+         super.prepare(level, entity);
+         entity.onPathfindingStart();
++        // FastPaper start - async pathfinding: mob state for the search
++        this.fastpaper$x = entity.getX();
++        this.fastpaper$y = entity.getY();
++        this.fastpaper$z = entity.getZ();
++        this.fastpaper$blockPos = entity.blockPosition();
++        this.fastpaper$bb = entity.getBoundingBox();
++        this.fastpaper$maxUpStep = entity.maxUpStep();
++        this.fastpaper$maxFallDistance = entity.getMaxFallDistance();
++        this.fastpaper$bbWidth = entity.getBbWidth();
++        this.fastpaper$bbHeight = entity.getBbHeight();
++        // FastPaper end
+     }
+ 
+     @Override
+@@ -120,7 +144,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+         PathType blockPathTypeAbove = this.getCachedPathType(pos.x, pos.y + 1, pos.z);
+         PathType blockPathTypeCurrent = this.getCachedPathType(pos.x, pos.y, pos.z);
+         if (this.mob.getPathfindingMalus(blockPathTypeAbove) >= 0.0F && blockPathTypeCurrent != PathType.STICKY_HONEY) {
+-            jumpSize = Mth.floor(Math.max(1.0F, this.mob.maxUpStep()));
++            jumpSize = Mth.floor(Math.max(1.0F, this.fastpaper$maxUpStep)); // FastPaper
+         }
+ 
+         double posHeight = this.getFloorLevel(new BlockPos(pos.x, pos.y, pos.z));
+@@ -166,8 +190,8 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+         }
+ 
+         if (ew.type != PathType.WALKABLE_DOOR && ns.type != PathType.WALKABLE_DOOR) {
+-            if (!(this.mob.getBbWidth() > 1.0F) || !(ew.costMalus > 0.0F) && !(ns.costMalus > 0.0F)) {
+-                boolean canPassBetweenPosts = ns.type == PathType.FENCE && ew.type == PathType.FENCE && this.mob.getBbWidth() < 0.5;
++            if (!(this.fastpaper$bbWidth > 1.0F) || !(ew.costMalus > 0.0F) && !(ns.costMalus > 0.0F)) { // FastPaper
++                boolean canPassBetweenPosts = ns.type == PathType.FENCE && ew.type == PathType.FENCE && this.fastpaper$bbWidth < 0.5; // FastPaper
+                 return (ns.y < pos.y || ns.costMalus >= 0.0F || canPassBetweenPosts) && (ew.y < pos.y || ew.costMalus >= 0.0F || canPassBetweenPosts);
+             } else {
+                 return false;
+@@ -186,9 +210,9 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+     }
+ 
+     private boolean canReachWithoutCollision(final Node posTo) {
+-        AABB bb = this.mob.getBoundingBox();
++        AABB bb = this.fastpaper$bb; // FastPaper
+         Vec3 delta = new Vec3(
+-            posTo.x - this.mob.getX() + bb.getXsize() / 2.0, posTo.y - this.mob.getY() + bb.getYsize() / 2.0, posTo.z - this.mob.getZ() + bb.getZsize() / 2.0
++            posTo.x - this.fastpaper$x + bb.getXsize() / 2.0, posTo.y - this.fastpaper$y + bb.getYsize() / 2.0, posTo.z - this.fastpaper$z + bb.getZsize() / 2.0 // FastPaper
+         );
+         int steps = Mth.ceil(delta.length() / bb.getSize());
+         delta = delta.scale(1.0F / steps);
+@@ -269,7 +293,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+     }
+ 
+     private double getMobJumpHeight() {
+-        return Math.max(1.125, this.mob.maxUpStep());
++        return Math.max(1.125, this.fastpaper$maxUpStep); // FastPaper
+     }
+ 
+     private Node getNodeAndUpdateCostToMax(final int x, final int y, final int z, final PathType pathType, final float cost) {
+@@ -309,7 +333,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+             return null;
+         }
+ 
+-        if (this.mob.getBbWidth() >= 1.0F) {
++        if (this.fastpaper$bbWidth >= 1.0F) { // FastPaper
+             return nodeAbove;
+         }
+ 
+@@ -319,13 +343,13 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+ 
+         double centerX = x - travelDirection.getStepX() + 0.5;
+         double centerZ = z - travelDirection.getStepZ() + 0.5;
+-        double halfWidth = this.mob.getBbWidth() / 2.0;
++        double halfWidth = this.fastpaper$bbWidth / 2.0; // FastPaper
+         AABB grow = new AABB(
+             centerX - halfWidth,
+             this.getFloorLevel(reusablePos.set(centerX, y + 1, centerZ)) + 0.001,
+             centerZ - halfWidth,
+             centerX + halfWidth,
+-            this.mob.getBbHeight() + this.getFloorLevel(reusablePos.set((double)nodeAbove.x, (double)nodeAbove.y, (double)nodeAbove.z)) - 0.002,
++            this.fastpaper$bbHeight + this.getFloorLevel(reusablePos.set((double)nodeAbove.x, (double)nodeAbove.y, (double)nodeAbove.z)) - 0.002, // FastPaper
+             centerZ + halfWidth
+         );
+         return this.hasCollisions(grow) ? null : nodeAbove;
+@@ -349,7 +373,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+ 
+     private Node tryFindFirstGroundNodeBelow(final int x, final int y, final int z) {
+         for (int currentY = y - 1; currentY >= this.mob.level().getMinY(); currentY--) {
+-            if (y - currentY > this.mob.getMaxFallDistance()) {
++            if (y - currentY > this.fastpaper$maxFallDistance) { // FastPaper
+                 return this.getBlockedNode(x, currentY, z);
+             }
+ 
+@@ -428,7 +452,7 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+                     int yy = dy + y;
+                     int zz = dz + z;
+                     PathType blockType = this.getPathType(context, xx, yy, zz);
+-                    BlockPos mobPosition = this.mob.blockPosition();
++                    BlockPos mobPosition = this.fastpaper$blockPos; // FastPaper
+                     boolean canPassDoors = this.canPassDoors();
+                     if (blockType == PathType.DOOR_WOOD_CLOSED && this.canOpenDoors() && canPassDoors) {
+                         blockType = PathType.WALKABLE_DOOR;

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "fastpaper:poi_villager_claims_bed_freed_later",
+  "environment": "fastpaper:day",
+  "structure": "fastpaper:platform",
+  "max_ticks": 1500,
+  "setup_ticks": 0,
+  "required": true
+}

@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: swiftality <155652101+Swift-ality@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 16:54:09 +0100
+Subject: [PATCH] FastPaper lab: oreVeinSections default on
+
+
+diff --git a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+index ba42280c4568cdbd7519401192ea6a905bd4ead9..23c370cbe7fa8924a02e6cb127c72aa42971e142 100644
+--- a/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
++++ b/net/minecraft/world/level/levelgen/material/MaterialRuleContext.java
+@@ -229,7 +229,7 @@ public final class MaterialRuleContext implements ca.spottedleaf.moonrise.patche
+ 
+     // FastPaper start - ore vein sections (lab): a vein's density is y-gated, so most 16-block sections of the chunk are proven
+     // <= 0 (interval arithmetic, no sampling) and the rule answers there without the density/richness prefill
+-    public static volatile boolean FASTPAPER_ORE_VEIN_SECTIONS = Boolean.parseBoolean(System.getProperty("fastpaper.oreVeinSections", "false"));
++    public static volatile boolean FASTPAPER_ORE_VEIN_SECTIONS = Boolean.parseBoolean(System.getProperty("fastpaper.oreVeinSections", "true"));
+ 
+     public int fastpaper$volumeMinY() {
+         return this.expectedVolume.minBlockY();
