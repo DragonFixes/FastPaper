@@ -162,8 +162,11 @@ with `! scripts\publish-jar.bat` when it is not set. The API lives in
 
 ## Release order
 
-**ALWAYS publish to at least `experimental` every time a task that changes the server is finished**, without being asked:
-commit, push `master` to `origin`, build from that commit with a clean working tree, then run
+**ALWAYS publish to at least `experimental` after every big finish**, without being asked: a feature, a round of
+optimizations, a large rename or refactor, or an important fix that is done and tested. Do not publish after every little
+change (docs, small tweaks, one step of a larger task); commit those, and they go out with the next big finish.
+
+To publish: commit, push `master` to `origin`, build from that commit with a clean working tree, then run
 `scripts\publish-server.bat -Channel experimental -Changes "..." -Force`. Servers on `stable` or `beta` do not pick these
 builds up. Say which build number was published. If a step fails, say so; do not call the task finished.
 
