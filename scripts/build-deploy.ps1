@@ -15,6 +15,9 @@
     Minecraft tree are both exactly as the last apply left them. Only one build
     can run per repository at a time.
 
+    A jar built from committed code is also kept in deploy\cache (the newest 5),
+    where publish-server finds it.
+
 .PARAMETER SkipPatches
     Skip the applyPatches step and build from the current working tree.
 
@@ -53,6 +56,7 @@ $deploy = Join-Path $root 'deploy'
 $libs = Join-Path $root 'paper-server\build\libs'
 $gradlew = Join-Path $root 'gradlew.bat'
 . (Join-Path $PSScriptRoot 'lib\PatchState.ps1')
+. (Join-Path $PSScriptRoot 'lib\JarCache.ps1')
 
 function Invoke-Gradle([string[]]$GradleArgs) {
     Write-Host "> gradlew $($GradleArgs -join ' ')" -ForegroundColor Cyan
@@ -109,6 +113,8 @@ try {
 
     Copy-Item -LiteralPath $jar.FullName -Destination $deploy -Force
     Write-Host "Deployed $(Join-Path $deploy $jar.Name)" -ForegroundColor Green
+    $cached = Save-CachedJar $root $jar.FullName
+    if ($cached) { Write-Host "Cached   $cached" } else { Write-Host 'Not cached: the jar holds code that is not committed.' -ForegroundColor Yellow }
     exit 0
 } catch {
     Write-Error $_ -ErrorAction Continue

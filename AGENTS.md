@@ -89,7 +89,7 @@ repository root.
 
 | Script | What it does |
 |---|---|
-| `build-deploy` | Deletes `deploy\*.jar`, applies patches, runs `createPaperclipJar`, copies the jar into `deploy\` |
+| `build-deploy` | Deletes `deploy\*.jar`, applies patches, runs `createPaperclipJar`, copies the jar into `deploy\` and `deploy\cache\` |
 | `apply-patches` | `gradlew applyPatches` |
 | `rebuild-patches` | `gradlew rebuildPatches` (after committing in `src/minecraft`); `-Fixup` runs `fixupSourcePatches` first |
 | `run-server` | Runs the jar from `deploy\` in a server folder |
@@ -98,7 +98,7 @@ repository root.
 | `clean` | Removes build output (and optionally `deploy\`) |
 | `build-loader` | Builds and tests `fastpaper-loader`, copies the jar to `deploy\loader\` |
 | `publish-jar` | Uploads a jar to `api.drak.gg` (`POST /api/v1/software/<project>/builds`); token from `DRAKGG_API_TOKEN` (process env, else the stored user/machine value), never printed |
-| `publish-server` | `publish-jar` for the server: newest `deploy\*-server.jar` as project `fastpaper`; `-Build` runs `build-deploy` first |
+| `publish-server` | `publish-jar` for the server: the jar in `deploy\cache\` with the server code of HEAD, as project `fastpaper`; `-Build` runs `build-deploy` if there is none |
 | `publish-loader` | `publish-jar` for the loader as project `fastpaper-loader`, labelled with the newest commit under `fastpaper-loader\`; `-Build` runs `build-loader` first |
 
 ```powershell
@@ -136,7 +136,7 @@ scripts\publish-jar.bat -Channel beta -Changes "..." -Force
 scripts\publish-jar.bat -Project fastpaper-loader        # publish the loader itself
 
 scripts\publish-server.bat -DryRun                       # what would be sent
-scripts\publish-server.bat -Build -Force                 # build-deploy, then publish
+scripts\publish-server.bat -Build -Force                 # publish the cached jar, building only if none matches
 scripts\publish-loader.bat -DryRun
 scripts\publish-loader.bat -Build -Force                 # build-loader (with tests), then publish
 ```
@@ -166,7 +166,12 @@ with `! scripts\publish-jar.bat` when it is not set. The API lives in
 optimizations, a large rename or refactor, or an important fix that is done and tested. Do not publish after every little
 change (docs, small tweaks, one step of a larger task); commit those, and they go out with the next big finish.
 
-To publish: commit, push `master` to `origin`, build from that commit with a clean working tree, then run
+**Publish from the jar cache; do not rebuild to publish.** `build-deploy` keeps the newest 5 jars built from committed code
+in `deploy\cache\`, and `publish-server` uploads the one whose server code equals HEAD's, so the jar that was tested is the
+jar that ships. Commit before building the jar to test. Commits after it that only touch docs, scripts, `gametests/` or the
+loader need no new build. Build again only when `publish-server` says that no cached jar matches; that jar needs testing too.
+
+To publish: commit, push `master` to `origin`, then run
 `scripts\publish-server.bat -Channel experimental -Changes "..." -Force`. Servers on `stable` or `beta` do not pick these
 builds up. Say which build number was published. If a step fails, say so; do not call the task finished.
 
@@ -174,8 +179,8 @@ builds up. Say which build number was published. If a step fails, say so; do not
 that fails.
 
 1. **Push** `master` to `origin`, once the change is committed and tested.
-2. **Build** the server jar from the pushed commit with a clean working tree (`scripts\build-deploy.bat`), in
-   the repository on `D:`. That is the master copy; do not build releases from a copy elsewhere.
+2. **Use the tested jar** from `deploy\cache\`. Only if none matches the pushed commit, build one with a clean working
+   tree (`scripts\build-deploy.bat`), in the repository on `D:`. That is the master copy; do not build releases from a copy elsewhere.
 3. **Publish to `beta`** (`scripts\publish-server.bat -Channel beta -Changes "..."`). Always pass `-Channel`: the
    script defaults to `stable`. Servers running the loader use `stable`, so they do not pick this build up.
 4. **Check the beta build on a real server**, by the user or on a test server the user asked for. Report what was
