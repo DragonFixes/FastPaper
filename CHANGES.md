@@ -1457,6 +1457,21 @@ one after another, so they stay static.
 | Purpur 97ae672b | Teleport-if-outside-border uses the real respawn world and a safe spot. The teleport cause is `PLUGIN` |
 | Purpur 4e3cd597 | With custom day or night lengths, clients get the clock speed when it changes, and the sky clock every 4 ticks instead of every tick |
 
+## 0126: command trees built safely off the main thread (FastPaper)
+
+Paper collects the commands sent to a player on another thread. A plugin that registered commands at that moment, for
+example one loaded by PlugManX, could make it fail with a `ConcurrentModificationException`, and the player did not get
+the new command list. A correctness fix, so it has no switch.
+
+- Nodes are matched by identity. Their hash code covers everything below them, and `/execute ... run` redirects to the
+  root, so matching by content read every command of the server.
+- Children are read from a copy taken under a lock (`CommandNode#childrenSnapshot`).
+- When a command redirects to one that was replaced, its children are converted like any others. **Differs from Paper**,
+  which sends them all: players no longer see subcommands they have no permission for there.
+
+**Tests:** unit test `UsableCommandsTest`, which builds the tree while another thread registers and removes commands. With
+the old lookup it fails with the same exception.
+
 ## How the changes are tested
 
 - **GameTests inside a real Paper server** (`./gradlew :paper-server:runGameTests`): behaviour tests

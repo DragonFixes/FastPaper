@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: DrakDv <business@drak.gg>
+Date: Wed, 30 Dec 2026 20:09:28 -0500
+Subject: [PATCH] FastPaper: build command trees off the main thread safely
+
+The commands sent to a player are collected on another thread. Nodes are now
+matched by identity instead of by the content of their whole subtree, children
+are read from a copy, and no node of the dispatcher ends up in the packet, so
+plugins can register commands meanwhile.
+
+diff --git a/com/mojang/brigadier/tree/CommandNode.java b/com/mojang/brigadier/tree/CommandNode.java
+index da387d68cf74519da91dc1ee6d49ee44ca3c430b..c3d27e2a7e2ff17243907d52f25e2a46231b0858 100644
+--- a/com/mojang/brigadier/tree/CommandNode.java
++++ b/com/mojang/brigadier/tree/CommandNode.java
+@@ -24,7 +24,15 @@ import java.util.concurrent.CompletableFuture;
+ import java.util.function.Predicate;
+ 
+ public abstract class CommandNode<S> implements Comparable<CommandNode<S>> {
+-    private final Map<String, CommandNode<S>> children = new LinkedHashMap<>();
++    // FastPaper start - command trees are read off the main thread
++    // Synchronized, so childrenSnapshot() is safe while the main thread adds or removes commands, also through reflection.
++    private final Map<String, CommandNode<S>> children = Collections.synchronizedMap(new LinkedHashMap<>());
++
++    /** A copy of the children that any thread may take and iterate. {@link #getChildren()} is a live view. */
++    public java.util.List<CommandNode<S>> childrenSnapshot() {
++        return new java.util.ArrayList<>(this.children.values());
++    }
++    // FastPaper end - command trees are read off the main thread
+     private final Map<String, LiteralCommandNode<S>> literals = new LinkedHashMap<>();
+     private final Map<String, ArgumentCommandNode<S, ?>> arguments = new LinkedHashMap<>();
+     public Predicate<S> requirement; // Paper - public-f
+diff --git a/net/minecraft/commands/Commands.java b/net/minecraft/commands/Commands.java
+index 6f59c3134c9ac84c867acf4ffca85a4e313e2ac1..72eaf31108e9755c9c25b7dbaccaca8d328748ea 100644
+--- a/net/minecraft/commands/Commands.java
++++ b/net/minecraft/commands/Commands.java
+@@ -484,7 +484,8 @@ public class Commands {
+         // Copy root node to avoid concurrent modification during building
+         final RootCommandNode<CommandSourceStack> rootNode = new RootCommandNode<>();
+         this.dispatcher.getRoot().getChildren().forEach(rootNode::addChild);
+-        COMMAND_SENDING_POOL.execute(() -> this.sendAsync(player, rootNode));
++        final RootCommandNode<CommandSourceStack> liveRoot = this.dispatcher.getRoot(); // FastPaper - command trees are read off the main thread
++        COMMAND_SENDING_POOL.execute(() -> this.sendAsync(player, rootNode, liveRoot)); // FastPaper - command trees are read off the main thread
+     }
+ 
+     // Fixed pool, but with discard policy
+@@ -498,14 +499,28 @@ public class Commands {
+         new java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+     );
+ 
+-    private void sendAsync(ServerPlayer player, RootCommandNode<CommandSourceStack> dispatcherRoot) {
++    // FastPaper start - command trees are read off the main thread
++    /**
++     * Builds the tree of commands the source can use. It shares no node with the dispatcher, so the packet can be made from
++     * it on any thread.
++     *
++     * @param rootCopy the children of {@code liveRoot}, copied on the main thread
++     * @param liveRoot the dispatcher's root, which commands such as {@code /execute run} redirect to
++     */
++    static <S> RootCommandNode<S> buildUsableCommands(final RootCommandNode<S> rootCopy, final RootCommandNode<S> liveRoot, final S source) {
++        // Keyed by identity: the hash code of a node covers everything below it, which the main thread may be changing.
++        final Map<CommandNode<S>, CommandNode<S>> converted = new java.util.IdentityHashMap<>();
++        final RootCommandNode<S> root = new RootCommandNode<>();
++        converted.put(rootCopy, root);
++        converted.put(liveRoot, root);
++        fillUsableCommands(rootCopy, root, source, converted);
++        return root;
++    }
++    // FastPaper end - command trees are read off the main thread
++
++    private void sendAsync(ServerPlayer player, RootCommandNode<CommandSourceStack> dispatcherRoot, RootCommandNode<CommandSourceStack> liveRoot) { // FastPaper - command trees are read off the main thread
+         // Paper end - Perf: Async command map building
+-        Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> playerCommands = new HashMap<>();
+-        RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
+-        // Paper start - Perf: Async command map building; pass copy of root
+-        playerCommands.put(dispatcherRoot, root);
+-        fillUsableCommands(dispatcherRoot, root, player.createCommandSourceStack(), playerCommands);
+-        // Paper end - Perf: Async command map building; pass copy of root
++        RootCommandNode<CommandSourceStack> root = buildUsableCommands(dispatcherRoot, liveRoot, player.createCommandSourceStack()); // FastPaper - command trees are read off the main thread
+ 
+         java.util.Collection<String> bukkit = new java.util.LinkedHashSet<>();
+         for (CommandNode<?> node : root.getChildren()) {
+@@ -548,7 +563,8 @@ public class Commands {
+     private static <S> void fillUsableCommands(
+         final CommandNode<S> source, final CommandNode<S> target, final S commandFilter, final Map<CommandNode<S>, CommandNode<S>> converted
+     ) {
+-        for (CommandNode<S> child : source.getChildren()) {
++        for (CommandNode<S> child : source.childrenSnapshot()) { // FastPaper - command trees are read off the main thread
++            final CommandNode<S> registered = child; // FastPaper - redirects point to the registered node, not its client node
+             // Paper start - Brigadier API
+             if (child.clientNode != null) {
+                 child = child.clientNode;
+@@ -572,6 +588,7 @@ public class Commands {
+                 - Don't allow command nodes to be deleted
+                 - Do this :)
+                  */
++                CommandNode<S> flattened = null; // FastPaper - command trees are read off the main thread
+                 // Is there an invalid command redirect?
+                 if (builder.getRedirect() != null && converted.get(builder.getRedirect()) == null) {
+                     // Create the argument builder with the same values as the specified node, but with a different literal and populated children
+@@ -585,9 +602,7 @@ public class Commands {
+                         redirectBuilder.executes(redirect.getCommand());
+                     }
+                     // Diff copied from LiteralCommand#createBuilder
+-                    for (final CommandNode<S> redirectChild : redirect.getChildren()) {
+-                        redirectBuilder.then(redirectChild);
+-                    }
++                    flattened = redirect; // FastPaper - its children are converted below; the nodes themselves belong to the dispatcher
+ 
+                     builder = redirectBuilder;
+                 }
+@@ -598,7 +613,14 @@ public class Commands {
+ 
+                 CommandNode<S> node = builder.build();
+                 converted.put(child, node);
++                converted.put(registered, node); // FastPaper - redirects point to the registered node, not its client node
+                 target.addChild(node);
++                // FastPaper start - command trees are read off the main thread
++                if (flattened != null) {
++                    converted.put(flattened, node); // Before its children, which may redirect back to it
++                    fillUsableCommands(flattened, node, commandFilter, converted);
++                }
++                // FastPaper end - command trees are read off the main thread
+                 if (!child.getChildren().isEmpty()) {
+                     fillUsableCommands(child, node, commandFilter, converted);
+                 }
