@@ -188,8 +188,9 @@ class CraftAsyncSchedulerBeatTest {
                 return;
             }
             drive.scheduler.runTaskLaterAsynchronously(plugin, () -> {
-                drive.record("outer");
+                // The driver starts the next tick once "outer" is recorded, so the inner task must be scheduled by then.
                 drive.scheduler.runTaskLaterAsynchronously(plugin, () -> drive.record("inner"), 1L);
+                drive.record("outer");
             }, 3L);
         });
     }
