@@ -4,6 +4,7 @@ import ca.spottedleaf.moonrise.common.PlatformHooks;
 import ca.spottedleaf.moonrise.common.util.CoordinateUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongLists;
 import java.util.ArrayList;
@@ -38,6 +39,16 @@ public final class LevelVisibility {
      * one more; the last one covers movement within a tick.
      */
     private static final int READ_MARGIN = 4;
+    /**
+     * Chunks around a player that are read at once, so that a player never lands in stone: the radius of an immediate
+     * sweep and one more for the ground heights.
+     */
+    private static final int NEAR_READ_RADIUS = 4;
+    /**
+     * {@code fastpaper.visibilityReadMicros}: time per tick for reading the other chunks around players. A player who
+     * joins or teleports needs hundreds of them. 0 reads them all in the same tick.
+     */
+    private static final long READ_BUDGET_NANOS = Long.getLong("fastpaper.visibilityReadMicros", 2000L) * 1000L;
 
     final ServerLevel level;
     final WorldVisibility world;
@@ -55,6 +66,8 @@ public final class LevelVisibility {
 
     /** Loaded chunks that were not read yet, by chunk key. Guarded by itself. */
     private final Long2ObjectOpenHashMap<LevelChunk> unread = new Long2ObjectOpenHashMap<>();
+    /** Keys of the chunks to read next, in this order. Some may be read or unloaded already. Guarded by {@link #unread}. */
+    private final LongLinkedOpenHashSet readQueue = new LongLinkedOpenHashSet();
 
     LevelVisibility(final ServerLevel level) {
         this.level = level;
@@ -83,12 +96,19 @@ public final class LevelVisibility {
         final int cx = chunk.getPos().x();
         final int cz = chunk.getPos().z();
         if (LAZY_MASKS) {
+            final long key = CoordinateUtils.getChunkKey(cx, cz);
             synchronized (this.unread) {
-                if (!this.world.hasChunk(cx, cz) && !this.isNearPlayer(cx, cz)) {
-                    this.unread.put(CoordinateUtils.getChunkKey(cx, cz), chunk);
-                    return;
+                if (!this.world.hasChunk(cx, cz) && !this.isNearPlayer(cx, cz, NEAR_READ_RADIUS)) {
+                    final boolean wanted = this.isNearPlayer(cx, cz, Integer.MAX_VALUE);
+                    if (!wanted || READ_BUDGET_NANOS > 0L) {
+                        this.unread.put(key, chunk);
+                        if (wanted) {
+                            this.readQueue.add(key);
+                        }
+                        return;
+                    }
                 }
-                this.unread.remove(CoordinateUtils.getChunkKey(cx, cz));
+                this.unread.remove(key);
             }
         }
         this.readChunk(chunk);
@@ -105,9 +125,10 @@ public final class LevelVisibility {
         return Math.clamp(PlatformHooks.get().getSendViewDistance(player), 2, 32) + READ_MARGIN;
     }
 
-    private boolean isNearPlayer(final int cx, final int cz) {
+    /** Whether a player needs the masks of the chunk and is at most {@code maxDistance} chunks away. */
+    private boolean isNearPlayer(final int cx, final int cz, final int maxDistance) {
         for (final ServerPlayer player : this.level.players()) {
-            final int radius = readRadius(player);
+            final int radius = Math.min(readRadius(player), maxDistance);
             if (Math.abs((player.getBlockX() >> 4) - cx) <= radius && Math.abs((player.getBlockZ() >> 4) - cz) <= radius) {
                 return true;
             }
@@ -115,7 +136,10 @@ public final class LevelVisibility {
         return false;
     }
 
-    /** Reads the unread chunks around a player. Does nothing unless the player changed chunk or view distance. */
+    /**
+     * Reads the unread chunks close to a player and queues the others around them, closest first. Does nothing unless the
+     * player changed chunk or view distance.
+     */
     void readAround(final PlayerVisibility state) {
         if (!LAZY_MASKS) {
             return;
@@ -135,11 +159,21 @@ public final class LevelVisibility {
             if (this.unread.isEmpty()) {
                 return;
             }
-            for (int cz = centerZ - radius; cz <= centerZ + radius; cz++) {
-                for (int cx = centerX - radius; cx <= centerX + radius; cx++) {
-                    final LevelChunk chunk = this.unread.remove(CoordinateUtils.getChunkKey(cx, cz));
-                    if (chunk != null) {
-                        chunks.add(chunk);
+            for (int distance = 0; distance <= radius; distance++) {
+                final boolean now = distance <= NEAR_READ_RADIUS || READ_BUDGET_NANOS <= 0L;
+                for (int dz = -distance; dz <= distance; dz++) {
+                    // The ring at this distance: whole rows at both ends, and the two outer chunks of the rows between.
+                    final int step = Math.abs(dz) == distance ? 1 : 2 * distance;
+                    for (int dx = -distance; dx <= distance; dx += step) {
+                        final long key = CoordinateUtils.getChunkKey(centerX + dx, centerZ + dz);
+                        if (now) {
+                            final LevelChunk chunk = this.unread.remove(key);
+                            if (chunk != null) {
+                                chunks.add(chunk);
+                            }
+                        } else if (this.unread.containsKey(key)) {
+                            this.readQueue.add(key);
+                        }
                     }
                 }
             }
@@ -147,6 +181,48 @@ public final class LevelVisibility {
         for (final LevelChunk chunk : chunks) {
             this.readChunk(chunk);
         }
+    }
+
+    /** Reads a chunk that is about to be sent and the ones around it, which its ground heights depend on. */
+    void readForSending(final LevelChunk chunk) {
+        final int cx = chunk.getPos().x();
+        final int cz = chunk.getPos().z();
+        if (LAZY_MASKS) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    final LevelChunk unread;
+                    synchronized (this.unread) {
+                        unread = this.unread.remove(CoordinateUtils.getChunkKey(cx + dx, cz + dz));
+                    }
+                    if (unread != null) {
+                        this.readChunk(unread);
+                    }
+                }
+            }
+        }
+        if (!this.world.hasChunk(cx, cz)) {
+            this.readChunk(chunk);
+        }
+    }
+
+    /** Reads queued chunks until the time for this tick is used up. */
+    private void readQueued() {
+        final long start = System.nanoTime();
+        do {
+            final LevelChunk chunk;
+            synchronized (this.unread) {
+                if (this.readQueue.isEmpty()) {
+                    return;
+                }
+                final long key = this.readQueue.removeFirstLong();
+                // A player who comes back to a chunk that is skipped here queues it again.
+                chunk = this.isNearPlayer(CoordinateUtils.getChunkX(key), CoordinateUtils.getChunkZ(key), Integer.MAX_VALUE)
+                    ? this.unread.remove(key) : null;
+            }
+            if (chunk != null) {
+                this.readChunk(chunk);
+            }
+        } while (System.nanoTime() - start < READ_BUDGET_NANOS);
     }
 
     private void readChunk(final LevelChunk chunk) {
@@ -198,6 +274,7 @@ public final class LevelVisibility {
         // Only this thread writes the counter.
         this.tick = this.tick + 1;
         this.syncNanos = 0L;
+        this.readQueued();
         final Changes changes = this.takeChanges();
         for (final ServerPlayer player : this.level.players()) {
             final PlayerVisibility state = player.fastpaper$visibility;

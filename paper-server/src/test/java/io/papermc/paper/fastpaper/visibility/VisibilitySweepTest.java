@@ -1,10 +1,12 @@
 package io.papermc.paper.fastpaper.visibility;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Random;
 import org.bukkit.support.environment.Normal;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -317,6 +319,58 @@ class VisibilitySweepTest {
             assertTrue(visible.contains(-32, -64, 47));
             assertFalse(visible.contains(3, -63, 3));
             assertFalse(visible.contains(3, 60, 3));
+        }
+    }
+
+    /** Open section layers above and below solid and cave layers, as in the sky and under a floating island. */
+    @Test
+    void matchesReferenceWithOpenSectionLayers() {
+        final Random random = new Random(11);
+        for (int round = 0; round < 60; round++) {
+            final int radius = 1 + random.nextInt(2);
+            final TestWorld world = TestWorld.random(random, 0, 0, radius, -2, 6);
+            for (int sectionY = -2; sectionY <= 3; sectionY++) {
+                if (random.nextInt(3) != 0) {
+                    world.fill(world.minX(), sectionY << 4, world.minZ(), -world.minX() + 15, (sectionY << 4) + 15, -world.minZ() + 15, false);
+                }
+            }
+            final int eyeX = random.nextInt(16);
+            final int eyeY = world.minY() - 10 + random.nextInt(116);
+            final int eyeZ = random.nextInt(16);
+            assertMatchesReference(world, randomBox(random, eyeX, eyeY, eyeZ), radius, "round " + round);
+        }
+    }
+
+    @Test
+    void sharesEqualMasksWithThePreviousResult() {
+        final Random random = new Random(12);
+        for (int round = 0; round < 40; round++) {
+            final TestWorld world = TestWorld.random(random, 0, 0, 3, -1, 3);
+            final VisibleSet previous = compute(world, boxAround(5, 12, 5, 4), 2);
+            final long[][] before = new long[75][];
+            for (int i = 0; i < before.length; i++) {
+                final long[] mask = previous.section(i % 5 - 2, i / 25 - 1, i / 5 % 5 - 2);
+                before[i] = mask == null ? null : mask.clone();
+            }
+            world.fill(4, 6, 4, 7, 14, 7, round % 2 == 0);
+            // Another window too, so that sections have to be looked up by position.
+            final EyeBox box = boxAround(5 + round % 3 * 8, 12, 5, 4);
+            final VisibleSet expected = compute(world, box, 2);
+            final VisibleSet actual = VisibilitySweep.compute(world, box, 2, -1, 1, previous);
+            for (int y = -1; y <= 1; y++) {
+                for (int z = expected.minSectionZ(); z <= expected.maxSectionZ(); z++) {
+                    for (int x = expected.minSectionX(); x <= expected.maxSectionX(); x++) {
+                        final long[] mask = actual.section(x, y, z);
+                        assertArrayEquals(expected.section(x, y, z), mask);
+                        if (mask != null && Arrays.equals(mask, previous.section(x, y, z))) {
+                            assertSame(previous.section(x, y, z), mask);
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < before.length; i++) {
+                assertArrayEquals(before[i], previous.section(i % 5 - 2, i / 25 - 1, i / 5 % 5 - 2), "a published mask was written to");
+            }
         }
     }
 

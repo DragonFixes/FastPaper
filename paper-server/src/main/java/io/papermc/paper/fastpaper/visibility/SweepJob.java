@@ -6,6 +6,7 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrays;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -30,12 +31,23 @@ final class SweepJob implements Runnable {
     /** Distance from the eye to the centre of a cell, squared, up to which valuables are shown without a test. */
     private static final double NEAR_DISTANCE_SQUARED = 4.9 * 4.9;
 
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+    /** Buffers of one worker, so that a job only allocates what it hands over. */
+    private static final class Scratch {
+        final LongArrayList reached = new LongArrayList();
+        final LongArrayList failed = new LongArrayList();
+        long[] sorting = {};
+    }
+
     /** Newly visible cells of one section. */
     record Cells(int sectionX, int sectionY, int sectionZ, long[] mask) {
     }
 
     private final LevelVisibility level;
     private final ConcurrentChainedLong2ReferenceHashTable<ChunkView> views;
+    /** The player's last result, which most masks are shared with. */
+    private final @Nullable VisibleSet previous;
     private final double eyeX;
     private final double eyeY;
     private final double eyeZ;
@@ -58,7 +70,8 @@ final class SweepJob implements Runnable {
     SweepJob(
         final LevelVisibility level, final ConcurrentChainedLong2ReferenceHashTable<ChunkView> views,
         final double eyeX, final double eyeY, final double eyeZ,
-        final @Nullable EyeBox box, final int sweepRadius, final int viewRadius, final int nearSequence, final LongArrayList valuables
+        final @Nullable EyeBox box, final int sweepRadius, final int viewRadius, final int nearSequence, final LongArrayList valuables,
+        final @Nullable VisibleSet previous
     ) {
         this.level = level;
         this.views = views;
@@ -70,6 +83,7 @@ final class SweepJob implements Runnable {
         this.viewRadius = viewRadius;
         this.nearSequence = nearSequence;
         this.valuables = valuables;
+        this.previous = previous;
     }
 
     boolean isDone() {
@@ -94,9 +108,11 @@ final class SweepJob implements Runnable {
     }
 
     private void sweep(final EyeBox box, final Long2ObjectOpenHashMap<long[]> cells) {
-        final VisibleSet visible = VisibilitySweep.compute(this.level.world, box, this.sweepRadius, this.level.minSectionY, this.level.maxSectionY);
+        final VisibleSet visible = VisibilitySweep.compute(this.level.world, box, this.sweepRadius, this.level.minSectionY, this.level.maxSectionY, this.previous);
         this.visible = visible;
-        this.valuables = new LongArrayList();
+        final Scratch scratch = SCRATCH.get();
+        final LongArrayList reached = scratch.reached;
+        reached.clear();
         // Chunks beyond the sweep's window still gain cells when their ground changes or a neighbour chunk loads.
         final int centerX = box.eyeX() >> 4;
         final int centerZ = box.eyeZ() >> 4;
@@ -109,7 +125,7 @@ final class SweepJob implements Runnable {
                 for (int sy = this.level.minSectionY; sy <= this.level.maxSectionY; sy++) {
                     final long[] missing = missing(
                         this.level.world, visible, cx, sy, cz, view.reveal.revealed(sy - this.level.minSectionY),
-                        this.eyeX, this.eyeY, this.eyeZ, this.valuables
+                        this.eyeX, this.eyeY, this.eyeZ, reached
                     );
                     if (missing != null) {
                         cells.put(SectionPos.asLong(cx, sy, cz), missing);
@@ -117,7 +133,17 @@ final class SweepJob implements Runnable {
                 }
             }
         }
-        this.valuables.sort((final long a, final long b) -> Double.compare(this.distanceToSquared(a), this.distanceToSquared(b)));
+        final int count = reached.size();
+        if (scratch.sorting.length < count) {
+            scratch.sorting = new long[reached.elements().length];
+        }
+        // The merge sort works from a copy of the elements.
+        System.arraycopy(reached.elements(), 0, scratch.sorting, 0, count);
+        LongArrays.mergeSort(
+            reached.elements(), 0, count,
+            (final long a, final long b) -> Double.compare(this.distanceToSquared(a), this.distanceToSquared(b)), scratch.sorting
+        );
+        this.valuables = reached;
     }
 
     /**
@@ -173,15 +199,19 @@ final class SweepJob implements Runnable {
 
     private void testValuables(final Long2ObjectOpenHashMap<long[]> cells) {
         final LongArrayList candidates = this.valuables;
-        final LongArrayList remaining = new LongArrayList(candidates.size());
-        final LongArrayList failed = new LongArrayList();
+        final int count = candidates.size();
+        if (count == 0) {
+            this.valuables = new LongArrayList(0);
+            this.untested = false;
+            return;
+        }
+        final RayCheck rays = new RayCheck(this.level.world);
+        final LongArrayList failed = SCRATCH.get().failed;
+        failed.clear();
         int tests = 0;
-        for (int i = 0; i < candidates.size(); i++) {
+        int i = 0;
+        for (; i < count && tests < MAX_RAY_TESTS; i++) {
             final long pos = candidates.getLong(i);
-            if (tests == MAX_RAY_TESTS) {
-                remaining.add(pos);
-                continue;
-            }
             final int x = BlockPos.getX(pos);
             final int y = BlockPos.getY(pos);
             final int z = BlockPos.getZ(pos);
@@ -190,7 +220,7 @@ final class SweepJob implements Runnable {
                 continue;
             }
             tests++;
-            if (RayCheck.canSee(this.level.world, this.eyeX, this.eyeY, this.eyeZ, x, y, z)) {
+            if (rays.canSee(this.eyeX, this.eyeY, this.eyeZ, x, y, z)) {
                 final int index = SectionBits.index(x, y, z);
                 final long[] mask = cells.computeIfAbsent(SectionPos.asLong(x >> 4, y >> 4, z >> 4), key -> new long[SectionBits.LONGS]);
                 // Masks from missing() are this job's own, except for the shared full one.
@@ -201,9 +231,12 @@ final class SweepJob implements Runnable {
                 failed.add(pos);
             }
         }
-        this.untested = !remaining.isEmpty();
-        remaining.addAll(failed);
-        this.valuables = remaining;
+        this.untested = i < count;
+        // The list may be the scratch one, so what is left always goes into a new one. The untested come first.
+        final long[] remaining = new long[count - i + failed.size()];
+        candidates.getElements(i, remaining, 0, count - i);
+        failed.getElements(0, remaining, count - i, failed.size());
+        this.valuables = LongArrayList.wrap(remaining);
     }
 
     private List<Cells> sorted(final Long2ObjectOpenHashMap<long[]> cells) {

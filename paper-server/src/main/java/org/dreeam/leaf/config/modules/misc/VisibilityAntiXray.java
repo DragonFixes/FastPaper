@@ -63,8 +63,8 @@ public class VisibilityAntiXray extends ConfigModule {
                 "正常发送的世界, 填写世界名称或维度 ID, 例如 minecraft:the_end."));
         final int configuredThreads = globalConfig.getInt(basePath() + ".threads", threads,
             globalConfig.pickStringRegionBased(
-                "Threads that work out what players can see.",
-                "用于计算玩家可见范围的线程数."));
+                "Most threads that work out what players can see. At most a third of the CPUs is used, and at least one thread.",
+                "用于计算玩家可见范围的最大线程数. 最多使用三分之一的 CPU, 且至少使用一个线程."));
         final List<String> configuredValuables = globalConfig.getList(basePath() + ".valuables", valuables,
             globalConfig.pickStringRegionBased("""
                     Blocks that are only shown once the player has a direct line of sight to them or is close to them.

@@ -1,5 +1,7 @@
 package io.papermc.paper.fastpaper.visibility;
 
+import java.util.Arrays;
+import net.minecraft.core.SectionPos;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,15 +16,25 @@ final class RayCheck {
     /** Two cell borders that a ray crosses less than this part of its length apart count as crossed at once. */
     private static final double TIE = 1.0E-9;
 
-    private final OpacitySource source;
-    private boolean cached;
-    private int cachedX;
-    private int cachedY;
-    private int cachedZ;
-    private long @Nullable [] cachedMask;
+    /** Sections remembered, a power of two: 8x8x8 neighbouring ones have a place each. */
+    private static final int CACHE_SIZE = 512;
+    /** Marks an empty cache slot. Every packed section position is valid, so the keys can not tell. */
+    private static final long[] UNREAD = {};
 
-    private RayCheck(final OpacitySource source) {
+    private final OpacitySource source;
+    private final long[] @Nullable [] cache = new long[CACHE_SIZE][];
+    /** Packed section coordinates by cache slot. */
+    private final long[] cacheKeys = new long[CACHE_SIZE];
+    private int lastX;
+    private int lastY;
+    private int lastZ;
+    private boolean hasLast;
+    private long @Nullable [] lastMask;
+
+    /** Keeps the masks it reads, so it should only live as long as one round of checks. Not thread-safe. */
+    RayCheck(final OpacitySource source) {
         this.source = source;
+        Arrays.fill(this.cache, UNREAD);
     }
 
     /**
@@ -30,26 +42,25 @@ final class RayCheck {
      * without entering an opaque cell on the way. A line through an edge or corner passes when it can get around it
      * through open cells on either side. The cell the eye is in never blocks, and the target's own opacity is ignored.
      */
-    static boolean canSee(final OpacitySource src, final double eyeX, final double eyeY, final double eyeZ, final int x, final int y, final int z) {
+    boolean canSee(final double eyeX, final double eyeY, final double eyeZ, final int x, final int y, final int z) {
         final int cellX = floor(eyeX);
         final int cellY = floor(eyeY);
         final int cellZ = floor(eyeZ);
         if (cellX == x && cellY == y && cellZ == z) {
             return true;
         }
-        final RayCheck check = new RayCheck(src);
         final int faceX = eyeX < x ? -1 : eyeX > x + 1.0 ? 1 : 0;
         final int faceY = eyeY < y ? -1 : eyeY > y + 1.0 ? 1 : 0;
         final int faceZ = eyeZ < z ? -1 : eyeZ > z + 1.0 ? 1 : 0;
         // The cell in front of a face is the last one a line to that face crosses.
-        final boolean seesX = faceX != 0 && check.passable(x + faceX, y, z, cellX, cellY, cellZ);
-        final boolean seesY = faceY != 0 && check.passable(x, y + faceY, z, cellX, cellY, cellZ);
-        final boolean seesZ = faceZ != 0 && check.passable(x, y, z + faceZ, cellX, cellY, cellZ);
+        final boolean seesX = faceX != 0 && this.passable(x + faceX, y, z, cellX, cellY, cellZ);
+        final boolean seesY = faceY != 0 && this.passable(x, y + faceY, z, cellX, cellY, cellZ);
+        final boolean seesZ = faceZ != 0 && this.passable(x, y, z + faceZ, cellX, cellY, cellZ);
         for (final double a : SAMPLES) {
             for (final double b : SAMPLES) {
-                if (seesX && check.reaches(eyeX, eyeY, eyeZ, faceX < 0 ? x : x + 1.0, y + a, z + b, x + faceX, y, z)
-                    || seesY && check.reaches(eyeX, eyeY, eyeZ, x + a, faceY < 0 ? y : y + 1.0, z + b, x, y + faceY, z)
-                    || seesZ && check.reaches(eyeX, eyeY, eyeZ, x + a, y + b, faceZ < 0 ? z : z + 1.0, x, y, z + faceZ)) {
+                if (seesX && this.reaches(eyeX, eyeY, eyeZ, faceX < 0 ? x : x + 1.0, y + a, z + b, x + faceX, y, z)
+                    || seesY && this.reaches(eyeX, eyeY, eyeZ, x + a, faceY < 0 ? y : y + 1.0, z + b, x, y + faceY, z)
+                    || seesZ && this.reaches(eyeX, eyeY, eyeZ, x + a, y + b, faceZ < 0 ? z : z + 1.0, x, y, z + faceZ)) {
                     return true;
                 }
             }
@@ -72,10 +83,10 @@ final class RayCheck {
         final int stepX = Integer.signum(endX - x);
         final int stepY = Integer.signum(endY - y);
         final int stepZ = Integer.signum(endZ - z);
+        double timeX = crossing(eyeX, toX, x, endX);
+        double timeY = crossing(eyeY, toY, y, endY);
+        double timeZ = crossing(eyeZ, toZ, z, endZ);
         while (x != endX || y != endY || z != endZ) {
-            final double timeX = crossing(eyeX, toX, x, endX);
-            final double timeY = crossing(eyeY, toY, y, endY);
-            final double timeZ = crossing(eyeZ, toZ, z, endZ);
             final double limit = Math.min(timeX, Math.min(timeY, timeZ)) + TIE;
             final int dx = timeX <= limit ? stepX : 0;
             final int dy = timeY <= limit ? stepY : 0;
@@ -83,9 +94,18 @@ final class RayCheck {
             if (!this.passes(x, y, z, dx, dy, dz)) {
                 return false;
             }
-            x += dx;
-            y += dy;
-            z += dz;
+            if (dx != 0) {
+                x += dx;
+                timeX = crossing(eyeX, toX, x, endX);
+            }
+            if (dy != 0) {
+                y += dy;
+                timeY = crossing(eyeY, toY, y, endY);
+            }
+            if (dz != 0) {
+                z += dz;
+                timeZ = crossing(eyeZ, toZ, z, endZ);
+            }
         }
         return true;
     }
@@ -121,14 +141,24 @@ final class RayCheck {
         final int sectionX = x >> 4;
         final int sectionY = y >> 4;
         final int sectionZ = z >> 4;
-        if (!this.cached || sectionX != this.cachedX || sectionY != this.cachedY || sectionZ != this.cachedZ) {
-            this.cachedMask = this.source.opaque(sectionX, sectionY, sectionZ);
-            this.cachedX = sectionX;
-            this.cachedY = sectionY;
-            this.cachedZ = sectionZ;
-            this.cached = true;
+        if (sectionX != this.lastX || sectionY != this.lastY || sectionZ != this.lastZ || !this.hasLast) {
+            this.lastMask = this.mask(sectionX, sectionY, sectionZ);
+            this.lastX = sectionX;
+            this.lastY = sectionY;
+            this.lastZ = sectionZ;
+            this.hasLast = true;
         }
-        return SectionBits.get(this.cachedMask, x, y, z);
+        return SectionBits.get(this.lastMask, x, y, z);
+    }
+
+    private long @Nullable [] mask(final int sectionX, final int sectionY, final int sectionZ) {
+        final int slot = (sectionX & 7) << 6 | (sectionY & 7) << 3 | sectionZ & 7;
+        final long key = SectionPos.asLong(sectionX, sectionY, sectionZ);
+        if (this.cacheKeys[slot] != key || this.cache[slot] == UNREAD) {
+            this.cache[slot] = this.source.opaque(sectionX, sectionY, sectionZ);
+            this.cacheKeys[slot] = key;
+        }
+        return this.cache[slot];
     }
 
     private static int floor(final double value) {

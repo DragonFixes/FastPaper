@@ -57,6 +57,8 @@ final class WorldVisibility implements OpacitySource {
         this.minSectionY = level.getMinSectionY();
         this.sectionCount = level.getSectionsCount();
         this.minY = level.getMinY();
+        // Takes a while, so it happens at startup and not when the first player joins.
+        stateFlags();
     }
 
     /** Sets which blocks are valuable. Masks that already exist keep the earlier choice, so call it before any level loads. */
@@ -285,6 +287,12 @@ final class WorldVisibility implements OpacitySource {
 
         final long[] opaque = new long[SectionBits.LONGS];
         final long[] valuables = new long[SectionBits.LONGS];
+        if (bits == 4) {
+            readNibbles(storage.getRaw(), lookup, opaque, valuables);
+            out[0] = ChunkReveal.normalize(opaque);
+            out[1] = ChunkReveal.normalize(valuables);
+            return;
+        }
         final int perLong = 64 / bits;
         final long valueMask = (1L << bits) - 1L;
         int index = 0;
@@ -306,6 +314,33 @@ final class WorldVisibility implements OpacitySource {
         }
         out[0] = ChunkReveal.normalize(opaque);
         out[1] = ChunkReveal.normalize(valuables);
+    }
+
+    /**
+     * The masks of a section with four bits per cell, which most sections have. It looks up two cells at a time; every
+     * {@code long} holds 16 cells, so four of them make up one word of a mask.
+     */
+    private static void readNibbles(final long[] raw, final byte[] lookup, final long[] opaque, final long[] valuables) {
+        // Bits 0 and 1: whether the lower and the upper cell are opaque. Bits 16 and 17: whether they are valuable.
+        final int[] pairs = new int[256];
+        for (int pair = 0; pair < 256; pair++) {
+            final int low = lookup[pair & 15];
+            final int high = lookup[pair >> 4];
+            pairs[pair] = low & OPAQUE | (high & OPAQUE) << 1 | (low & VALUABLE) << 15 | (high & VALUABLE) << 16;
+        }
+        for (int i = 0; i < 256; i++) {
+            final long packed = raw[i];
+            final int flags = pairs[(int) packed & 255]
+                | pairs[(int) (packed >>> 8) & 255] << 2
+                | pairs[(int) (packed >>> 16) & 255] << 4
+                | pairs[(int) (packed >>> 24) & 255] << 6
+                | pairs[(int) (packed >>> 32) & 255] << 8
+                | pairs[(int) (packed >>> 40) & 255] << 10
+                | pairs[(int) (packed >>> 48) & 255] << 12
+                | pairs[(int) (packed >>> 56)] << 14;
+            opaque[i >> 2] |= (flags & 0xFFFFL) << (i << 4);
+            valuables[i >> 2] |= (long) (flags >>> 16) << (i << 4);
+        }
     }
 
     /** Finds the highest opaque cell of all 256 columns; true if any differs from before. */

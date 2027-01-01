@@ -6,24 +6,22 @@ import ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2
 import ca.spottedleaf.moonrise.common.PlatformHooks;
 import ca.spottedleaf.moonrise.common.util.CoordinateUtils;
 import ca.spottedleaf.moonrise.common.util.TickThread;
-import it.unimi.dsi.fastutil.longs.Long2LongMap;
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -61,9 +59,26 @@ public final class PlayerVisibility {
     private static final int MIN_DIRTY_INTERVAL = 4;
     private static final int STALE_INTERVAL = 20;
 
-    private static final int REVEALS_PER_TICK = 64;
-    private static final int HIDES_PER_TICK = 8;
-    private static final int RESENDS_PER_TICK = 16;
+    /** {@code fastpaper.visibilityPacketLimit}: whether what is shown and hidden per tick is limited by its size. */
+    private static final boolean LIMIT_PACKETS = Boolean.parseBoolean(System.getProperty("fastpaper.visibilityPacketLimit", "true"));
+    /** Far above what one tick can send, and safe to add to. */
+    private static final int NO_LIMIT = Integer.MAX_VALUE / 2;
+
+    /**
+     * Most bytes, before compression, of block changes sent per tick for sections that came into sight further away than
+     * {@link #NEAR_REVEAL_DISTANCE}. A large cave is several megabytes, which would hold up every other packet of the
+     * player if it was sent at once.
+     */
+    private static final int REVEAL_BYTES_PER_TICK = LIMIT_PACKETS ? 48 << 10 : NO_LIMIT;
+    /** The same for block changes and light together. */
+    private static final int BYTES_PER_TICK = LIMIT_PACKETS ? 72 << 10 : NO_LIMIT;
+    /** Hiding is never urgent, so it gets less, and nothing while there is something to show. */
+    private static final int HIDE_BYTES_PER_TICK = LIMIT_PACKETS ? 16 << 10 : NO_LIMIT;
+    /** Sections within this many blocks of the eye are shown at once, whatever their size. */
+    private static final int NEAR_REVEAL_DISTANCE = 16;
+    /** Light further away waits this many ticks for more changes around it, so that it is sent once and not with each. */
+    private static final int RELIGHT_DELAY = 5;
+    private static final int RESENDS_PER_TICK = 8;
     /** Every view is checked for hiding once in this many ticks. */
     private static final int HIDE_CHECK_TICKS = 20;
 
@@ -128,8 +143,10 @@ public final class PlayerVisibility {
 
     private int hideCursor;
 
-    /** Lowest and highest section index to send the light of again, by chunk key. */
-    private final Long2LongOpenHashMap relights = new Long2LongOpenHashMap();
+    /** Light to send again, by chunk key. */
+    private final Long2ObjectOpenHashMap<Relight> relights = new Long2ObjectOpenHashMap<>();
+    /** Size of what was sent since the end of the last tick, before compression. */
+    private int sentBytes;
 
     /** When each entity was last seen, by entity id. Used by tracker threads. */
     private final ConcurrentChainedLong2LongHashTable seenEntities = new ConcurrentChainedLong2LongHashTable();
@@ -139,6 +156,14 @@ public final class PlayerVisibility {
 
     /** The thread that is sending this class's own packets, which are not filtered. */
     private volatile @Nullable Thread sender;
+
+    /**
+     * Light sections of one chunk that the client does not have or may have wrong.
+     *
+     * @param since the tick the first of them was noted
+     */
+    private record Relight(BitSet sections, int since) {
+    }
 
     PlayerVisibility(final ServerPlayer player, final LevelVisibility level) {
         this.player = player;
@@ -173,9 +198,7 @@ public final class PlayerVisibility {
         }
         final WorldVisibility world = this.level.world;
         this.level.readAround(this);
-        if (!world.hasChunk(cx, cz)) {
-            world.chunkLoaded(chunk);
-        }
+        this.level.readForSending(chunk);
 
         final Vec3 eye = this.player.getEyePosition();
         if (chunkDistance(cx, cz, eye) <= NEAR_RADIUS) {
@@ -200,6 +223,8 @@ public final class PlayerVisibility {
             reveal.set(i, mask);
         }
         this.addView(new ChunkView(reveal, this.level.currentTick()));
+        // The packet has the light of everything that is shown.
+        this.relights.remove(CoordinateUtils.getChunkKey(cx, cz));
         // The next sweep collects the valuables in this chunk.
         this.dirty = true;
         return MaskedChunkPackets.create(chunk, world, reveal);
@@ -262,14 +287,17 @@ public final class PlayerVisibility {
             this.sweepAfterChange(now, eye);
         }
 
-        for (int applied = 0; applied < REVEALS_PER_TICK && this.pendingIndex < this.pending.size(); this.pendingIndex++) {
-            if (this.reveal(this.pending.get(this.pendingIndex))) {
-                applied++;
+        for (; this.pendingIndex < this.pending.size(); this.pendingIndex++) {
+            final SweepJob.Cells cells = this.pending.get(this.pendingIndex);
+            if (this.sentBytes >= REVEAL_BYTES_PER_TICK && !isNear(cells.sectionX(), cells.sectionY(), cells.sectionZ(), eye)) {
+                break;
             }
+            this.reveal(cells);
         }
         this.startJob(now, eye);
         this.hideUnseen(now, eye);
-        this.sendRelights();
+        this.sendRelights(now, eye);
+        this.sentBytes = 0;
         if (now % 100 == 0) {
             this.forgetEntities(now);
         }
@@ -393,8 +421,8 @@ public final class PlayerVisibility {
     }
 
     /**
-     * Sweeps the surroundings of the player and reveals the result, as far as this tick's time budget allows. A full sweep
-     * follows. True if anything was revealed.
+     * Sweeps the surroundings of the player and reveals what is close, as far as this tick's time budget allows. A full
+     * sweep follows and brings the rest. True if there was anything new in sight.
      */
     private boolean sweepNear(final Vec3 eye, final boolean urgent) {
         if (!this.level.maySweepNow(urgent)) {
@@ -410,13 +438,13 @@ public final class PlayerVisibility {
         final WorldVisibility world = this.level.world;
         final EyeBox box = this.eyeBox(eye);
         this.nearChangeCount = world.changeCount();
-        final VisibleSet visible = VisibilitySweep.compute(world, box, NEAR_RADIUS, this.level.minSectionY, this.level.maxSectionY);
+        final VisibleSet visible = VisibilitySweep.compute(world, box, NEAR_RADIUS, this.level.minSectionY, this.level.maxSectionY, this.near);
         this.near = visible;
         this.nearBox = box;
         this.nearSequence++;
         this.nearTick = this.level.currentTick();
 
-        boolean revealed = false;
+        boolean found = false;
         for (int cz = visible.minSectionZ(); cz <= visible.maxSectionZ(); cz++) {
             for (int cx = visible.minSectionX(); cx <= visible.maxSectionX(); cx++) {
                 final ChunkView view = this.views.get(CoordinateUtils.getChunkKey(cx, cz));
@@ -428,16 +456,16 @@ public final class PlayerVisibility {
                         world, visible, cx, sy, cz, view.reveal.revealed(sy - this.level.minSectionY), eye.x, eye.y, eye.z, null
                     );
                     if (missing != null) {
-                        revealed |= this.reveal(cx, sy, cz, missing);
+                        found |= !isNear(cx, sy, cz, eye) || this.reveal(cx, sy, cz, missing);
                     }
                 }
             }
         }
 
-        this.urgent |= urgent | revealed;
+        this.urgent |= urgent | found;
         this.dirty = true;
         this.level.addSyncTime(System.nanoTime() - start);
-        return revealed;
+        return found;
     }
 
     private void startJob(final int now, final Vec3 eye) {
@@ -459,11 +487,12 @@ public final class PlayerVisibility {
             this.sweepRadius = radius;
             this.sweepEye = eye;
             this.job = new SweepJob(
-                this.level, this.views, eye.x, eye.y, eye.z, this.eyeBox(eye), radius, viewRadius, this.nearSequence, this.valuables
+                this.level, this.views, eye.x, eye.y, eye.z, this.eyeBox(eye), radius, viewRadius, this.nearSequence, this.valuables,
+                this.full
             );
         } else if (waited >= interval && !this.valuables.isEmpty() && this.pendingIndex >= this.pending.size()
             && (this.untestedValuables || hasMoved(this.rayEye, eye, 0.05))) {
-            this.job = new SweepJob(this.level, this.views, eye.x, eye.y, eye.z, null, 0, 0, this.nearSequence, this.valuables);
+            this.job = new SweepJob(this.level, this.views, eye.x, eye.y, eye.z, null, 0, 0, this.nearSequence, this.valuables, null);
         } else {
             return;
         }
@@ -516,11 +545,15 @@ public final class PlayerVisibility {
         if (cells == null) {
             return false;
         }
-        final boolean wasHidden = !view.reveal.anyRevealed(index);
+        // Light section i shows with any of the sections i - 2 to i. The client has no light yet where none did.
+        for (int light = index; light <= index + 2; light++) {
+            if (!view.reveal.anyRevealed(light - 2) && !view.reveal.anyRevealed(light - 1) && !view.reveal.anyRevealed(light)) {
+                this.markLight(sx, light, sz);
+            }
+        }
         view.reveal.set(index, SectionBits.or(revealed, cells));
         view.lastSeen[index] = this.level.currentTick();
-        MaskedChunkPackets.reveal(chunk, index, cells, wasHidden, this::send);
-        this.markLight(chunk, index, cells, false);
+        this.sent(MaskedChunkPackets.reveal(chunk, index, cells, this::send), sx, index, sz);
         return true;
     }
 
@@ -531,8 +564,8 @@ public final class PlayerVisibility {
             return;
         }
         final VisibleSet near = this.near;
-        int hidden = 0;
-        for (int i = this.viewList.size() / HIDE_CHECK_TICKS; i >= 0 && hidden < HIDES_PER_TICK; i--) {
+        final int limit = this.pendingIndex < this.pending.size() ? 0 : Math.min(this.sentBytes + HIDE_BYTES_PER_TICK, BYTES_PER_TICK);
+        for (int i = this.viewList.size() / HIDE_CHECK_TICKS; i >= 0; i--) {
             this.hideCursor = this.hideCursor + 1 < this.viewList.size() ? this.hideCursor + 1 : 0;
             final ChunkView view = this.viewList.get(this.hideCursor);
             final int cx = view.reveal.cx;
@@ -543,105 +576,82 @@ public final class PlayerVisibility {
                 final int sy = this.level.minSectionY + index;
                 if (keep || full.section(cx, sy, cz) != null || near != null && near.section(cx, sy, cz) != null) {
                     view.lastSeen[index] = now;
-                } else if (now - view.lastSeen[index] >= delay && view.reveal.anyRevealed(index) && hidden < HIDES_PER_TICK) {
+                } else if (now - view.lastSeen[index] >= delay && view.reveal.anyRevealed(index) && this.sentBytes < limit) {
                     view.lastSeen[index] = now;
-                    if (this.hide(view, index)) {
-                        hidden++;
-                    }
+                    this.hide(view, index);
                 }
             }
         }
     }
 
-    private boolean hide(final ChunkView view, final int index) {
+    private void hide(final ChunkView view, final int index) {
         final int cx = view.reveal.cx;
         final int cz = view.reveal.cz;
         final LevelChunk chunk = this.level.level.getChunkIfLoaded(cx, cz);
         final long[] revealed = view.reveal.revealed(index);
         final long[] cells = SectionBits.andNot(revealed, this.level.world.alwaysVisible(cx, this.level.minSectionY + index, cz));
         if (chunk == null || cells == null) {
-            return false;
+            return;
         }
         view.reveal.set(index, SectionBits.andNot(revealed, cells));
-        MaskedChunkPackets.hide(chunk, this.level.world, index, cells, this::send);
-        this.markLight(chunk, index, cells, true);
-        return true;
+        this.sent(MaskedChunkPackets.hide(chunk, this.level.world, index, cells, this::send), cx, index, cz);
+    }
+
+    /** Counts what was sent for a section and notes the light to send again. */
+    private void sent(final MaskedChunkPackets.Sent sent, final int cx, final int index, final int cz) {
+        this.sentBytes += sent.bytes();
+        for (int bits = sent.disturbed(); bits != 0; bits &= bits - 1) {
+            final int bit = Integer.numberOfTrailingZeros(bits);
+            this.markLight(cx + bit % 3 - 1, index + bit / 9, cz + bit / 3 % 3 - 1);
+        }
+    }
+
+    /** Notes that the client needs a light section. Light section {@code i + 1} belongs to section {@code i}. */
+    private void markLight(final int cx, final int lightSection, final int cz) {
+        final long key = CoordinateUtils.getChunkKey(cx, cz);
+        if (this.views.get(key) == null) {
+            return;
+        }
+        Relight relight = this.relights.get(key);
+        if (relight == null) {
+            relight = new Relight(new BitSet(), this.level.currentTick());
+            this.relights.put(key, relight);
+        }
+        relight.sections().set(lightSection);
     }
 
     /**
-     * Notes which chunks need their light again after cells changed for the client. It clears the light of a changed cell
-     * and everything lit through it, up to as far as the light level reaches, and can not always restore it itself.
+     * Sends the noted light, which must happen after the block changes that disturbed it. Chunks next to the player get it
+     * at once. Others get it closest first within the tick's limit, and at least one of them does.
      */
-    private void markLight(final LevelChunk chunk, final int index, final long[] cells, final boolean includeChunk) {
-        final int cx = chunk.getPos().x();
-        final int cz = chunk.getPos().z();
-        final SectionPos pos = SectionPos.of(chunk.getPos(), this.level.minSectionY + index);
-        final boolean hasSky = this.level.level.dimensionType().hasSkyLight();
-        final DataLayer sky = hasSky ? this.level.level.getLightEngine().getLayerListener(LightLayer.SKY).getDataLayerData(pos) : null;
-        final DataLayer block = this.level.level.getLightEngine().getLayerListener(LightLayer.BLOCK).getDataLayerData(pos);
-        // Sky light without data comes from the sections above and may be at any level.
-        final boolean unknown = hasSky && sky == null;
-        final boolean skyDark = sky == null || sky.isEmpty();
-        final boolean blockDark = block == null || block.isEmpty();
-        if (!unknown && skyDark && blockDark) {
-            return;
-        }
-
-        // Bit (dz + 1) * 3 + dx + 1 stands for the chunk at that offset.
-        int reached = unknown ? 0b111_111_111 : 0;
-        for (int word = 0; word < SectionBits.LONGS && reached != 0b111_111_111; word++) {
-            for (long bits = cells[word]; bits != 0L; bits &= bits - 1L) {
-                final int cell = word << 6 | Long.numberOfTrailingZeros(bits);
-                final int x = cell & 15;
-                final int y = cell >> 8;
-                final int z = cell >> 4 & 15;
-                final int light = Math.max(skyDark ? 0 : sky.get(x, y, z), blockDark ? 0 : block.get(x, y, z));
-                if (light == 0) {
-                    continue;
-                }
-                for (int dz = -1; dz <= 1; dz++) {
-                    final int distanceZ = dz < 0 ? z + 1 : dz > 0 ? 16 - z : 0;
-                    for (int dx = -1; dx <= 1; dx++) {
-                        final int distanceX = dx < 0 ? x + 1 : dx > 0 ? 16 - x : 0;
-                        if (light > distanceX + distanceZ) {
-                            reached |= 1 << (dz + 1) * 3 + dx + 1;
-                        }
-                    }
-                }
-            }
-        }
-
-        for (int dz = -1; dz <= 1; dz++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                final long key = CoordinateUtils.getChunkKey(cx + dx, cz + dz);
-                if ((reached >>> (dz + 1) * 3 + dx + 1 & 1) == 0 || (dx | dz) == 0 && !includeChunk || this.views.get(key) == null) {
-                    continue;
-                }
-                int min = index - 1;
-                int max = index + 1;
-                if (this.relights.containsKey(key)) {
-                    final long range = this.relights.get(key);
-                    min = Math.min(min, (int) (range >> 32));
-                    max = Math.max(max, (int) range);
-                }
-                this.relights.put(key, (long) min << 32 | max & 0xFFFFFFFFL);
-            }
-        }
-    }
-
-    private void sendRelights() {
+    private void sendRelights(final int now, final Vec3 eye) {
         if (this.relights.isEmpty()) {
             return;
         }
-        for (final Long2LongMap.Entry entry : this.relights.long2LongEntrySet()) {
+        final boolean settled = this.pendingIndex >= this.pending.size();
+        final LongArrayList due = new LongArrayList();
+        for (final Long2ObjectMap.Entry<Relight> entry : this.relights.long2ObjectEntrySet()) {
             final long key = entry.getLongKey();
+            if (settled || now - entry.getValue().since() >= RELIGHT_DELAY || chunkDistance(key, eye) <= 1) {
+                due.add(key);
+            }
+        }
+        due.sort((final long a, final long b) -> Integer.compare(chunkDistance(a, eye), chunkDistance(b, eye)));
+        boolean any = false;
+        for (int i = 0; i < due.size(); i++) {
+            final long key = due.getLong(i);
+            final boolean adjacent = chunkDistance(key, eye) <= 1;
+            if (any && !adjacent && this.sentBytes >= BYTES_PER_TICK) {
+                break;
+            }
+            any |= !adjacent;
+            final Relight relight = this.relights.remove(key);
             final ChunkView view = this.views.get(key);
             final LevelChunk chunk = view == null ? null : this.level.level.getChunkIfLoaded(view.reveal.cx, view.reveal.cz);
             if (chunk != null) {
-                MaskedChunkPackets.relight(chunk, view.reveal, (int) (entry.getLongValue() >> 32), (int) entry.getLongValue(), this::send);
+                this.sentBytes += MaskedChunkPackets.relight(chunk, view.reveal, relight.sections(), this::send);
             }
         }
-        this.relights.clear();
     }
 
     /**
@@ -666,6 +676,7 @@ public final class PlayerVisibility {
         if (!this.isInSweptBox(eye)) {
             this.updateSpeed(eye);
             this.sweepNear(eye, true);
+            this.sendRelights(this.level.currentTick(), eye);
         }
     }
 
@@ -702,10 +713,7 @@ public final class PlayerVisibility {
         this.resends = loader == null ? new LongArrayList() : new LongArrayList(loader.getSentChunksRaw());
         final Vec3 eye = this.player.getEyePosition();
         // Taken from the end, so the closest chunk is last.
-        this.resends.sort((final long a, final long b) -> Integer.compare(
-            chunkDistance(CoordinateUtils.getChunkX(b), CoordinateUtils.getChunkZ(b), eye),
-            chunkDistance(CoordinateUtils.getChunkX(a), CoordinateUtils.getChunkZ(a), eye)
-        ));
+        this.resends.sort((final long a, final long b) -> Integer.compare(chunkDistance(b, eye), chunkDistance(a, eye)));
     }
 
     private void resendChunks() {
@@ -733,6 +741,17 @@ public final class PlayerVisibility {
 
     private static int chunkDistance(final int cx, final int cz, final Vec3 eye) {
         return Math.max(Math.abs(cx - (Mth.floor(eye.x) >> 4)), Math.abs(cz - (Mth.floor(eye.z) >> 4)));
+    }
+
+    private static int chunkDistance(final long key, final Vec3 eye) {
+        return chunkDistance(CoordinateUtils.getChunkX(key), CoordinateUtils.getChunkZ(key), eye);
+    }
+
+    /** Whether any part of the section is within {@link #NEAR_REVEAL_DISTANCE} of the eye on every axis. */
+    private static boolean isNear(final int sx, final int sy, final int sz, final Vec3 eye) {
+        return Math.abs((sx << 4) + 8 - eye.x) <= 8 + NEAR_REVEAL_DISTANCE
+            && Math.abs((sy << 4) + 8 - eye.y) <= 8 + NEAR_REVEAL_DISTANCE
+            && Math.abs((sz << 4) + 8 - eye.z) <= 8 + NEAR_REVEAL_DISTANCE;
     }
 
     private static boolean isInWindow(final @Nullable VisibleSet visible, final int cx, final int cz) {

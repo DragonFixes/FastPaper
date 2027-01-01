@@ -4,6 +4,7 @@ import java.util.Random;
 import org.bukkit.support.environment.Normal;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RayCheckTest {
 
     private static boolean canSee(final TestWorld world, final double eyeX, final double eyeY, final double eyeZ, final int x, final int y, final int z) {
-        return RayCheck.canSee(world, eyeX, eyeY, eyeZ, x, y, z);
+        return new RayCheck(world).canSee(eyeX, eyeY, eyeZ, x, y, z);
     }
 
     @Test
@@ -55,6 +56,30 @@ class RayCheckTest {
         assertTrue(canSee(world, 0.5, 5.5, 0.5, 2, 5, 2), "one side open");
         world.set(0, 5, 1, true);
         assertFalse(canSee(world, 0.5, 5.5, 0.5, 2, 5, 2), "no gap between two blocks that share an edge");
+    }
+
+    /** One check is used for many cells and remembers the sections between them, in every octant around the origin. */
+    @Test
+    void reusedCheckAgreesWithFreshOnes() {
+        final Random random = new Random(13);
+        for (int round = 0; round < 20; round++) {
+            final TestWorld world = TestWorld.random(random, 0, 0, 5, -5, 10);
+            world.fill(-2, -2, -2, 1, 1, 1, false);
+            final RayCheck reused = new RayCheck(world);
+            for (int i = 0; i < 2000; i++) {
+                final int x = random.nextInt(160) - 80;
+                final int y = random.nextInt(160) - 80;
+                final int z = random.nextInt(160) - 80;
+                assertEquals(canSee(world, -0.3, 0.4, -0.6, x, y, z), reused.canSee(-0.3, 0.4, -0.6, x, y, z));
+            }
+        }
+    }
+
+    @Test
+    void solidSectionAtMinusOneBlocks() {
+        final TestWorld world = new TestWorld(-2, -2, -2, 4, 4, 4);
+        world.fill(-16, -16, -16, -1, -1, -1, true);
+        assertFalse(canSee(world, 2.5, 2.5, 2.5, -18, -18, -18));
     }
 
     @Test

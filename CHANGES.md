@@ -1173,7 +1173,7 @@ Under `misc.visibility-anti-xray` in `config/leaf-global.yml`. A change to `enab
 | `max-sweep-radius` | `12` | Chunks around the player within which places below the surface are shown (3 to 32) |
 | `update-interval-ticks` | `2` | Least ticks between two calculations for one player (1 to 20) |
 | `rehide-after-seconds` | `30` | A section out of sight this long is hidden again; 0 or less keeps it shown |
-| `threads` | `2` | Worker threads for the calculation |
+| `threads` | `2` | Most worker threads for the calculation. At most a third of the CPUs is used, and at least one thread |
 | `valuables` | ores, containers, spawners, ... | Blocks that also need an exact line of sight (see below); `*` stands for any text |
 
 ### Why a player never runs into a block that is not there
@@ -1212,6 +1212,19 @@ The client gets less data: 329 chunks of normal terrain took 233 KB on the netwo
 (`visibility-check -Mode stats`, one run each).
 
 Chunk packets are built per player while the feature is on, because each player is shown something else.
+
+The work is spread out, so that it does not hold up a player's other packets or the tick:
+
+- **Packets:** sections within 16 blocks of the eye are shown at once. The rest follows closest first, about 72 KB per
+  tick before compression, and the light of a chunk is sent once, after its blocks. The far parts of a very large cave
+  take about 4 seconds to fill in. Teleporting into one sent a bot 594 KB in its busiest second instead of 1,631 KB.
+  `-Dfastpaper.visibilityPacketLimit=false` removes the limits per tick.
+- **Reading chunks:** chunks within 4 of a player are read at once, the others closest first for about 2 ms per tick
+  and level. Teleporting to 841 loaded chunks that were not read yet took 61 to 76 ms in one tick, and now takes 2.5 to
+  3.7 ms. `-Dfastpaper.visibilityReadMicros` sets the time in microseconds; 0 reads all of them at once.
+- **Workers:** they use at most a third of the CPUs, since Linux gives them the same priority as the tick thread. A
+  calculation shares the masks that did not change with the one before it: 232 KB of new memory instead of 1,298 KB on
+  the surface of a world with caves (median, radius 12).
 
 ### Known limits
 

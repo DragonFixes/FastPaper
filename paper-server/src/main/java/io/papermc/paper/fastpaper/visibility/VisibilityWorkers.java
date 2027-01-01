@@ -14,10 +14,19 @@ final class VisibilityWorkers {
     private VisibilityWorkers() {
     }
 
+    /**
+     * Linux ignores thread priorities by default, so workers compete with the tick and network threads as equals. They get
+     * at most a third of the processors, or a burst of jobs would slow everyone down.
+     */
+    private static int threadCount() {
+        return Math.clamp(Runtime.getRuntime().availableProcessors() / 3, 1, VisibilityAntiXray.threads);
+    }
+
     private static ThreadPoolExecutor create() {
+        final int threads = threadCount();
         final AtomicInteger count = new AtomicInteger();
         final ThreadPoolExecutor executor = new ThreadPoolExecutor(
-            VisibilityAntiXray.threads, VisibilityAntiXray.threads, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+            threads, threads, 60L, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
             task -> {
                 final Thread thread = new Thread(task, "FastPaper Visibility Worker #" + count.incrementAndGet());
                 thread.setDaemon(true);
